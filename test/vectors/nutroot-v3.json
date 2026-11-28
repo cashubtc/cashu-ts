@@ -702,5 +702,115 @@
         "562fc5b49cf68d9f3d8d9d7ddc3e1f52b4df5cae5258def2bdecc1155b01b4b8"
       ]
     ]
+  },
+  "rejections": {
+    "comment": "Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.",
+    "leaves": {
+      "threshold_missing_n": "000104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+      "after_missing_time": "00020200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+      "hashlock_missing_hash": "00030200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+      "threshold_n_zero": "000102000004002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+      "threshold_same_x_keys": "00010200010204004202f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f903f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"
+    },
+    "witnesses": {
+      "key_path": {
+        "secret": "0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9",
+        "input_digest": "88a664e4f25fbd76baf5846221aa8f9d95beb0341f67d5458332e4f6809abcde",
+        "valid": "{\"signatures\":[\"3c2ce5dc36aea01a9b9f44287ef12e67a7fb0e0113720c3a000b5942835426e6635b09c087dbd30bde77ddf03b43b87858b3d2bf29d4b3ca7895f73e4839d3c2\"]}",
+        "unknown_member": "{\"signatures\":[\"3c2ce5dc36aea01a9b9f44287ef12e67a7fb0e0113720c3a000b5942835426e6635b09c087dbd30bde77ddf03b43b87858b3d2bf29d4b3ca7895f73e4839d3c2\"],\"memo\":\"x\"}",
+        "null_member": "{\"signatures\":[\"3c2ce5dc36aea01a9b9f44287ef12e67a7fb0e0113720c3a000b5942835426e6635b09c087dbd30bde77ddf03b43b87858b3d2bf29d4b3ca7895f73e4839d3c2\"],\"leaf\":null}"
+      },
+      "script_path_signs_input_digest": {
+        "lock_key": "034b15129a9c665f37fbe9f6c80a7fe6ec0c809f34edde98d298aff94a1e8af276",
+        "input_digest": "7c0b3967b3b7ba4e5daa7e8ea11607cff36062d6ff24863c8bdf31ee8346f8e4",
+        "script_digest": "d522db4366f326e882d0a83986b918e3c618ced7b0a503201a5254ace168141f",
+        "witness": {
+          "leaf": "00010200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+          "control": {
+            "K": "028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407",
+            "path": []
+          },
+          "signatures": [
+            "b0656dbde143bd6825e141551cae68f1428a62ee1d74c0f8df8f735d5841471d6f20f3946658bdad225b6b30dc90cea956a0aede132edf6eb1415f95afb30ca2"
+          ]
+        }
+      }
+    },
+    "spend_info": {
+      "k_with_E": {
+        "secret": "0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9",
+        "spend_info": {
+          "k": "930c88ad9dc8531c147862d4ef9c0981200ff1f510c0a9e1c024db725a1d56c6",
+          "E": "022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4"
+        }
+      },
+      "k_with_u": {
+        "secret": "0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9",
+        "spend_info": {
+          "k": "930c88ad9dc8531c147862d4ef9c0981200ff1f510c0a9e1c024db725a1d56c6",
+          "u": "0000000000000000000000000000000000000000000000000000000000000007"
+        }
+      },
+      "k_with_other_K": {
+        "secret": "0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9",
+        "spend_info": {
+          "k": "930c88ad9dc8531c147862d4ef9c0981200ff1f510c0a9e1c024db725a1d56c6",
+          "K": "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"
+        }
+      },
+      "empty_tree": {
+        "secret": "028f86ae14b1a813b7093473faf7b1024979dd6da4db0790126daa2922331afce0",
+        "spend_info": {
+          "K": "028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407",
+          "u": "0000000000000000000000000000000000000000000000000000000000000007",
+          "tree": []
+        }
+      },
+      "u_without_tree": {
+        "secret": "028f86ae14b1a813b7093473faf7b1024979dd6da4db0790126daa2922331afce0",
+        "spend_info": {
+          "K": "028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407",
+          "u": "0000000000000000000000000000000000000000000000000000000000000007"
+        }
+      },
+      "u_without_K": {
+        "secret": "028f86ae14b1a813b7093473faf7b1024979dd6da4db0790126daa2922331afce0",
+        "spend_info": {
+          "u": "0000000000000000000000000000000000000000000000000000000000000007",
+          "tree": [
+            "00010200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+            "000408002064451ff981aa92887b070762e97302df00a0ab97a853c323394b0a9cfaf46fae"
+          ]
+        }
+      },
+      "tree_without_key": {
+        "secret": "028f86ae14b1a813b7093473faf7b1024979dd6da4db0790126daa2922331afce0",
+        "spend_info": {
+          "tree": [
+            "00010200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+            "000408002064451ff981aa92887b070762e97302df00a0ab97a853c323394b0a9cfaf46fae"
+          ]
+        }
+      }
+    },
+    "nut18_substituted_key": {
+      "request": {
+        "k": "0250929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0",
+        "l": [
+          "00020200010104002102e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd1306000468a3be80"
+        ],
+        "b": ["02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13"]
+      },
+      "owner_privkey": "0000000000000000000000000000000000000000000000000000000000000004",
+      "secret": "02d8c1a2b8dfb450e12c7bbabf07b26b14c06d8bf695a2fa36a813b6eac64be6e7",
+      "spend_info": {
+        "E": "022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4",
+        "K": "028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407",
+        "u": "0000000000000000000000000000000000000000000000000000000000000007",
+        "tree": [
+          "00020200010104002103fff97bd5755eeea420453a14355235d382f6472f8568a18b2f057a146029755606000468a3be80"
+        ]
+      }
+    }
   }
 }

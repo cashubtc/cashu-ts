@@ -50,6 +50,7 @@ import {
   type NutrootConditionLeaf,
   selectRequiredLeafSignatures,
 } from '../../src/crypto/nutroot';
+import { verifyTransactionInputWitness } from '../../src/crypto/transcript';
 import { compareBytes } from '../../src/utils/bytes';
 import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 import vectors from '../vectors/nutroot-v3.json';
@@ -1736,5 +1737,51 @@ describe('validation fails closed (constructor and verifier guards)', () => {
 
   test('recoverReceiverKeyedSecretKey returns undefined on undecodable inputs', () => {
     expect(recoverReceiverKeyedSecretKey(P1, 'zz', bytesToHex(K1))).toBeUndefined();
+  });
+});
+
+describe('rejection vectors (NUT-00, NUT-10, NUT-18)', () => {
+  const v = vectors.rejections;
+
+  test.each(Object.entries(v.leaves))('leaf %s is malformed', (_name, leaf) => {
+    expect(() => parseNutrootLeaf(hexToBytes(leaf))).toThrow();
+  });
+
+  test('a key-path witness with an unknown or null member is refused', () => {
+    const { secret, input_digest, valid, unknown_member, null_member } = v.witnesses.key_path;
+    const digest = hexToBytes(input_digest);
+    expect(verifyTransactionInputWitness(digest, secret, valid)).toBe(true);
+    expect(verifyTransactionInputWitness(digest, secret, unknown_member)).toBe(false);
+    expect(verifyTransactionInputWitness(digest, secret, null_member)).toBe(false);
+  });
+
+  test('a script-path signature over the input digest does not verify', () => {
+    const { input_digest, script_digest, witness } = v.witnesses.script_path_signs_input_digest;
+    const leaf = hexToBytes(witness.leaf);
+    expect(bytesToHex(nutrootScriptDigest(hexToBytes(input_digest), leaf))).toBe(script_digest);
+    const { keys } = parseNutrootLeaf(leaf) as NutrootConditionLeaf;
+    const key = hexToBytes(keys[0]).subarray(1);
+    const signature = hexToBytes(witness.signatures[0]);
+    expect(schnorr.verify(signature, hexToBytes(input_digest), key)).toBe(true);
+    expect(schnorr.verify(signature, hexToBytes(script_digest), key)).toBe(false);
+  });
+
+  test.each(Object.entries(v.spend_info))('spend info %s is refused', (_name, entry) => {
+    expect(() => verifyNutrootSpendInfo(entry.secret, entry.spend_info)).toThrow();
+  });
+
+  test("a payer's own key in a blind-me slot is caught only by that key's owner", () => {
+    const { request, owner_privkey, secret, spend_info } = v.nut18_substituted_key;
+    const option = {
+      receiverKey: request.k,
+      leaves: request.l.map(parseNutrootLeafHex),
+      blindKeys: request.b,
+    };
+    // The proof reconstructs and the tree matches one-to-one, so a checker without the key passes it.
+    expect(verifyNutrootSpendInfo(secret, spend_info)).toBe('receiver-keyed');
+    expect(() => verifyNutrootRequestTree(option, spend_info)).not.toThrow();
+    expect(() => verifyNutrootRequestTree(option, spend_info, [owner_privkey])).toThrow(
+      /owned blind-me leaf keys/,
+    );
   });
 });
