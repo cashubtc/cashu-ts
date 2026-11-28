@@ -146,6 +146,8 @@ export class MintInfo {
       if (next.method_name == null) {
         next.method_name = deriveMethodName(next.method);
       }
+      // An open-ended string per NUT-04/05: any other type reads as unspecified.
+      if (next.network != null && typeof next.network !== 'string') next.network = null;
       return next as SwapMethod;
     });
   }
@@ -662,7 +664,8 @@ export class MintInfo {
   /**
    * Returns the mint's advertised settings for a (method, unit) pair for the given operation
    * (`'mint'` → NUT-4, `'melt'` → NUT-5), or `undefined` when the pair is unsupported or the
-   * operation is disabled. The result carries the `min_amount`/`max_amount` limits and `options`.
+   * operation is disabled. The result carries the `min_amount`/`max_amount` limits, `network` and
+   * `options`.
    */
   getMintMeltMethod(op: 'mint' | 'melt', method: string, unit: string): SwapMethod | undefined {
     return this.supportedMethods(op).find((m) => m.method === method && m.unit === unit);
