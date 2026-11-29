@@ -74,6 +74,28 @@ const decoderThrows = [
     buf: Uint8Array.from([0x5b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x02]),
     throws: /Byte string length exceeds data length/,
   },
+  {
+    name: 'break byte outside an indefinite-length item',
+    buf: new Uint8Array([0xff]),
+    throws: /Unexpected break byte/,
+  },
+  {
+    name: 'indefinite-length array that never ends',
+    buf: new Uint8Array([0x9f, 0x01]),
+    throws: /Unexpected end of data/,
+  },
+  {
+    // 0x5f 0x61 0x01 0xff: an indefinite byte string holding a text string chunk.
+    name: 'chunk of another type in an indefinite-length string',
+    buf: new Uint8Array([0x5f, 0x61, 0x01, 0xff]),
+    throws: /Invalid chunk/,
+  },
+  {
+    // 0x5f 0x5f 0x41 0x01 0xff 0xff: a chunk that is itself of indefinite length.
+    name: 'chunk of indefinite length in an indefinite-length string',
+    buf: new Uint8Array([0x5f, 0x5f, 0x41, 0x01, 0xff, 0xff]),
+    throws: /Invalid chunk/,
+  },
 ];
 
 describe('cbor decoder', () => {
@@ -173,6 +195,33 @@ describe('cbor decoder', () => {
     buf[2] = (itemCount >>> 16) & 0xff;
     buf[3] = (itemCount >>> 8) & 0xff;
     buf[4] = itemCount & 0xff;
+
+    expect(() => decodeCBOR(buf)).toThrow(/budget|too many|limit/i);
+  });
+
+  test('decodes indefinite-length arrays, maps and strings', () => {
+    // 0x9f 0x01 0x82 0x02 0x03 0xbf 0x61 0x61 0x01 0xff 0xff: [1, [2, 3], { "a": 1 }] with the
+    // outer array and the map of indefinite length, the inner array not.
+    const nested = Uint8Array.from([
+      0x9f, 0x01, 0x82, 0x02, 0x03, 0xbf, 0x61, 0x61, 0x01, 0xff, 0xff,
+    ]);
+    expect(decodeCBOR(nested)).toEqual([1, [2, 3], { a: 1 }]);
+
+    // 0x5f 0x41 0x01 0x42 0x02 0x03 0xff: the byte string 0x010203 in two chunks.
+    const bytes = Uint8Array.from([0x5f, 0x41, 0x01, 0x42, 0x02, 0x03, 0xff]);
+    expect(decodeCBOR(bytes)).toEqual(new Uint8Array([1, 2, 3]));
+
+    // 0x7f 0x61 0xe2 0x61 0x82 0x61 0xac 0xff: U+20AC, one byte of its three per chunk.
+    const text = Uint8Array.from([0x7f, 0x61, 0xe2, 0x61, 0x82, 0x61, 0xac, 0xff]);
+    expect(decodeCBOR(text)).toBe('€');
+  });
+
+  test('rejects an indefinite-length array one item past the node budget', () => {
+    // No declared count to reject up front: the budget has to hold while the items arrive.
+    const itemCount = MAX_CBOR_NODES + 1;
+    const buf = new Uint8Array(1 + itemCount);
+    buf[0] = 0x9f;
+    // Each remaining byte is a one-byte item (unsigned 0).
 
     expect(() => decodeCBOR(buf)).toThrow(/budget|too many|limit/i);
   });
@@ -767,21 +816,6 @@ describe('CBOR Test Vectors', () => {
   test.each(_vectorRows)('%s', (_title, vector, _index) => {
     const { hex } = vector;
 
-    // Skip vectors that contain indefinite/streaming markers (these are
-    // outside the current decoder scope). This matches test vectors that
-    // use indefinite-length arrays/maps/strings (initial bytes 0x5f, 0x7f,
-    // 0x9f, 0xbf) which our decoder doesn't support yet.
-    const hexLower = (hex as string).toLowerCase();
-    if (
-      hexLower.includes('5f') ||
-      hexLower.includes('7f') ||
-      hexLower.includes('9f') ||
-      hexLower.includes('bf')
-    ) {
-      // skip this vector
-      return;
-    }
-
     // Skip CBOR tag vectors (major type 6) — our decoder doesn't currently
     // implement semantic tags. Major type is the top 3 bits of the first byte.
     let skipEncode = false;
@@ -833,6 +867,16 @@ describe('CBOR Test Vectors', () => {
       }
     } catch {
       // encode not byte-identical for this vector; decode still asserted below
+    }
+
+    // A JSON integer beyond the safe range has lost precision in the fixture, so there is no
+    // exact value to compare the decoded bigint with.
+    if (
+      typeof vector.decoded === 'number' &&
+      Number.isInteger(vector.decoded) &&
+      !Number.isSafeInteger(vector.decoded)
+    ) {
+      return;
     }
 
     // Always attempt decode to surface decode-time errors for every vector

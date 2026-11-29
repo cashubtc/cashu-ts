@@ -15,15 +15,15 @@ import { MAX_CBOR_NODES } from './limits';
  *   values and for number values >= 2^32 (delegated to the bigint path).
  * - Floating point: decoder supports float16/float32/float64. Encoder emits
  *   float64 for non-integers.
+ * - Indefinite lengths (RFC 8949, section 3.2): the decoder reads indefinite-length
+ *   arrays, maps, byte strings and text strings. The encoder always writes definite
+ *   lengths.
  * - Guardrails: explicit throws for unsupported types and sizes (e.g. huge
  *   strings/byte arrays/arrays/maps > 2**32-1, integers larger than 32-bit for
  *   encoding). DataView out-of-bounds reads are normalized to
  *   "Unexpected end of data" for clearer errors.
  *
  * Not implemented / intentionally out of scope
- * - Indefinite-length (streaming) containers (indefinite-length arrays,
- *   maps, byte/text strings) are not supported. Test vectors with streaming
- *   markers are skipped in the test harness.
  * - Semantic tags (major type 6) are not interpreted; tagged values are
  *   skipped in encode-roundtrip tests. Implementing tags should return a
  *   wrapper object or otherwise surface the tag + value.
@@ -35,9 +35,6 @@ import { MAX_CBOR_NODES } from './limits';
  *   non-integers to keep the implementation small.
  *
  * Guidance for contributors
- * - To add streaming support, implement indefinite-length decoders that
- *   concatenate chunks until the break byte (0xff) and update decodeItem
- *   accordingly.
  * - To add CBOR bignum tag support (tag 2/3), implement semantic tag
  *   handling in the decoder and emit the appropriate tags in the encoder.
  */
@@ -321,6 +318,11 @@ export function decodeCBOR(data: Uint8Array): ResultValue {
 // overflowing the stack. Real tokens and payment requests nest only a few levels.
 const MAX_CBOR_DEPTH = 64;
 
+// Additional info 31 opens an item of indefinite length (an array, map or string closed by a
+// break byte). As major type 7 the same byte is the break itself.
+const INDEFINITE = 0x1f;
+const BREAK = 0xff;
+
 // Running total of array items + map entries across one recursive decode, so a wide (not deep)
 // payload is bounded like a deep one.
 type DecodeBudget = { nodes: number };
@@ -433,6 +435,9 @@ function decodeByteString(
   offset: number,
   additionalInfo: number,
 ): DecodeResult<Uint8Array> {
+  if (additionalInfo === INDEFINITE) {
+    return decodeIndefiniteString(view, offset, 2);
+  }
   const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
   const len = Number(length);
   if (newOffset + len > view.byteLength) {
@@ -447,14 +452,61 @@ function decodeString(
   offset: number,
   additionalInfo: number,
 ): DecodeResult<string> {
+  const { value: bytes, offset: newOffset } =
+    additionalInfo === INDEFINITE
+      ? decodeIndefiniteString(view, offset, 3)
+      : decodeStringBytes(view, offset, additionalInfo);
+  return { value: decodeUtf8Field(bytes), offset: newOffset };
+}
+
+function decodeStringBytes(
+  view: DataView,
+  offset: number,
+  additionalInfo: number,
+): DecodeResult<Uint8Array> {
   const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
   const len = Number(length);
   if (newOffset + len > view.byteLength) {
     throw new CTSError('String length exceeds data length');
   }
-  const bytes = new Uint8Array(view.buffer, view.byteOffset + newOffset, len);
-  const value = decodeUtf8Field(bytes);
+  const value = new Uint8Array(view.buffer, view.byteOffset + newOffset, len);
   return { value, offset: newOffset + len };
+}
+
+// The bytes of an indefinite-length string of `majorType` (2: byte string, 3: text string):
+// definite-length chunks of the same type, up to the break byte.
+function decodeIndefiniteString(
+  view: DataView,
+  offset: number,
+  majorType: number,
+): DecodeResult<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let currentOffset = offset;
+  while (!isBreak(view, currentOffset)) {
+    const header = view.getUint8(currentOffset++);
+    if (header >> 5 !== majorType || (header & 0x1f) === INDEFINITE) {
+      throw new CTSError('Invalid chunk in an indefinite-length string');
+    }
+    const chunk = decodeStringBytes(view, currentOffset, header & 0x1f);
+    chunks.push(chunk.value);
+    total += chunk.value.byteLength;
+    currentOffset = chunk.offset;
+  }
+  // One copy for the whole string: a UTF-8 sequence may span two chunks.
+  const value = new Uint8Array(total);
+  let position = 0;
+  for (const chunk of chunks) {
+    value.set(chunk, position);
+    position += chunk.byteLength;
+  }
+  return { value, offset: currentOffset + 1 };
+}
+
+// Whether the byte at `offset` is the break that closes the item being read.
+function isBreak(view: DataView, offset: number): boolean {
+  ensureAvailable(view, offset, 1);
+  return view.getUint8(offset) === BREAK;
 }
 
 function checkNodeBudget(budget: DecodeBudget) {
@@ -471,11 +523,18 @@ function decodeArray(
   depth: number,
   budget: DecodeBudget,
 ): DecodeResult<ResultValue[]> {
-  const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
+  // Of indefinite length, the items run up to the break byte instead of a count.
+  const indefinite = additionalInfo === INDEFINITE;
+  const { value: length, offset: newOffset } = indefinite
+    ? { value: 0, offset }
+    : decodeLength(view, offset, additionalInfo);
   const len = Number(length);
   const array = [];
   let currentOffset = newOffset;
-  for (let i = 0; i < len; i++) {
+  for (let i = 0; indefinite || i < len; i++) {
+    if (indefinite && isBreak(view, currentOffset)) {
+      return { value: array, offset: currentOffset + 1 };
+    }
     checkNodeBudget(budget);
     const result = decodeItem(view, currentOffset, depth + 1, budget);
     array.push(result.value);
@@ -491,11 +550,18 @@ function decodeMap(
   depth: number,
   budget: DecodeBudget,
 ): DecodeResult<Record<string, ResultValue>> {
-  const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
+  // Of indefinite length, the entries run up to the break byte instead of a count.
+  const indefinite = additionalInfo === INDEFINITE;
+  const { value: length, offset: newOffset } = indefinite
+    ? { value: 0, offset }
+    : decodeLength(view, offset, additionalInfo);
   const len = Number(length);
   const map: { [key: string]: ResultValue } = {};
   let currentOffset = newOffset;
-  for (let i = 0; i < len; i++) {
+  for (let i = 0; indefinite || i < len; i++) {
+    if (indefinite && isBreak(view, currentOffset)) {
+      return { value: map, offset: currentOffset + 1 };
+    }
     checkNodeBudget(budget);
     const keyResult = decodeItem(view, currentOffset, depth + 1, budget);
     if (!isResultKeyType(keyResult.value)) {
@@ -537,6 +603,10 @@ function decodeSimpleAndFloat(
   offset: number,
   additionalInfo: number,
 ): DecodeResult<SimpleValue | number> {
+  // Only an indefinite-length item's loop consumes a break; anywhere else it is malformed.
+  if (additionalInfo === INDEFINITE) {
+    throw new CTSError('Unexpected break byte');
+  }
   if (additionalInfo < 24) {
     switch (additionalInfo) {
       case 20:
