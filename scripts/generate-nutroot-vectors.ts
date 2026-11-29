@@ -31,6 +31,7 @@ import {
   inputDigest,
   transactionDigest,
   transcriptContainers,
+  verifyTransactionInputWitness,
 } from '../src/crypto/transcript';
 import type { TransactionShape } from '../src/crypto/transcript';
 import { Amount } from '../src/model/Amount';
@@ -44,6 +45,8 @@ import {
   serializeNutrootLeaf,
   type NutrootLeaf,
   NUTROOT_NUMS_KEY,
+  verifyNutrootRequestTree,
+  verifyNutrootSpendInfo,
 } from '../src/crypto/nutroot';
 import { ScriptPath, type ScriptPathSigningPackage } from '../src/model/ScriptPath';
 import { deriveKeysetId, getEncodedToken } from '../src/utils/core';
@@ -731,6 +734,117 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
   for (const str of [d.signing_package.package_string, d.signing_package.signed_string]) {
     ScriptPath.deserializePackage(str);
   }
+}
+// Rejection vectors (NUT-00, NUT-10, NUT-18), each checked against the library before it is written.
+{
+  const refuses = (label: string, run: () => unknown) => {
+    try {
+      run();
+    } catch {
+      return;
+    }
+    throw new Error(`rejections: ${label} was accepted`);
+  };
+  const t1of1: string = d.leaf_forms.threshold_1of1;
+  const key3 = t1of1.slice(18);
+  const leaves = {
+    threshold_missing_n: '0001' + t1of1.slice(12),
+    after_missing_time: '0002' + t1of1.slice(4),
+    hashlock_missing_hash: '0003' + t1of1.slice(4),
+    threshold_n_zero: '0001' + '020000' + t1of1.slice(12),
+    threshold_same_x_keys:
+      '0001' + '02000102' + '040042' + '02' + key3.slice(2) + '03' + key3.slice(2),
+  };
+  for (const [name, leaf] of Object.entries(leaves)) refuses(name, () => parseNutrootLeafHex(leaf));
+
+  const swap = d.transcript.swap;
+  const secret: string = d.nut13_v3.outputs[0].secret;
+  const keyPath = {
+    secret,
+    input_digest: swap.input_digest,
+    valid: JSON.stringify({ signatures: [swap.signature] }),
+    unknown_member: JSON.stringify({ signatures: [swap.signature], memo: 'x' }),
+    null_member: JSON.stringify({ signatures: [swap.signature], leaf: null }),
+  };
+  const digest = hexToBytes(swap.input_digest);
+  if (!verifyTransactionInputWitness(digest, secret, keyPath.valid))
+    throw new Error('rejections: the valid key-path witness does not verify');
+  for (const name of ['unknown_member', 'null_member'] as const) {
+    if (verifyTransactionInputWitness(digest, secret, keyPath[name]))
+      throw new Error(`rejections: key-path witness ${name} was accepted`);
+  }
+
+  // The signing package's script-path spend, signed over the input digest as a key path would be.
+  const sp = d.signing_package;
+  const wrongSig = schnorr.sign(hexToBytes(sp.input_digest), bigTo32(3n), AUX0);
+  if (schnorr.verify(wrongSig, hexToBytes(sp.script_digest), hexToBytes(key3).subarray(1)))
+    throw new Error('rejections: the input digest signature verifies over the script digest');
+
+  const commit = d.commit_leaf;
+  const tree = [commit.leaf_threshold, commit.leaf_commit];
+  const bearerK: string = d.nut13_v3.outputs[0].secret_key;
+  const spendInfo = {
+    k_with_E: { secret, spend_info: { k: bearerK, E: d.receiver_keyed_refund.ephemeral_pub } },
+    k_with_u: { secret, spend_info: { k: bearerK, u: commit.u } },
+    k_with_other_K: { secret, spend_info: { k: bearerK, K: d.receiver_keyed_refund.carol_pub } },
+    empty_tree: { secret: commit.secret, spend_info: { K: commit.K, u: commit.u, tree: [] } },
+    u_without_tree: { secret: commit.secret, spend_info: { K: commit.K, u: commit.u } },
+    u_without_K: { secret: commit.secret, spend_info: { u: commit.u, tree } },
+    tree_without_key: { secret: commit.secret, spend_info: { tree } },
+  };
+  for (const [name, entry] of Object.entries(spendInfo)) {
+    refuses(name, () => verifyNutrootSpendInfo(entry.secret, entry.spend_info));
+  }
+  verifyNutrootSpendInfo(commit.secret, { K: commit.K, u: commit.u, tree });
+
+  // NUT-18: the NUMS request of the 18 vectors, paid with the payer's own key (test key 6) in the
+  // blind-me slot instead of key 4's blinding.
+  const refund = d.receiver_keyed_refund;
+  const request = { k: NUTROOT_NUMS_KEY, l: [refund.leaf_after], b: [refund.alice_refund_pub] };
+  const payerKey = bytesToHex(getPubKeyFromPrivKey(bigTo32(6n)));
+  const built = buildNutrootSecret(
+    NUTROOT_NUMS_KEY,
+    [parseNutrootLeafHex(refund.leaf_after.replace(refund.alice_refund_pub, payerKey))],
+    { u: U7 },
+  );
+  const substituted = {
+    E: refund.ephemeral_pub,
+    K: built.K!,
+    u: bytesToHex(U7),
+    tree: built.tree!,
+  };
+  const option = {
+    receiverKey: request.k,
+    leaves: request.l.map(parseNutrootLeafHex),
+    blindKeys: request.b,
+  };
+  verifyNutrootSpendInfo(built.secret, substituted);
+  verifyNutrootRequestTree(option, substituted);
+  refuses('nut18_substituted_key', () =>
+    verifyNutrootRequestTree(option, substituted, [refund.alice_refund_priv]),
+  );
+
+  d.rejections = {
+    comment:
+      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
+    leaves,
+    witnesses: {
+      key_path: keyPath,
+      script_path_signs_input_digest: {
+        lock_key: sp.lock_key,
+        input_digest: sp.input_digest,
+        script_digest: sp.script_digest,
+        witness: { ...sp.witness, signatures: [bytesToHex(wrongSig)] },
+      },
+    },
+    spend_info: spendInfo,
+    nut18_substituted_key: {
+      request,
+      owner_privkey: refund.alice_refund_priv,
+      secret: built.secret,
+      spend_info: substituted,
+    },
+  };
 }
 writeFileSync(PATH, JSON.stringify(d, null, 2) + '\n');
 console.log(
