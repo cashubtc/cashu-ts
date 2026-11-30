@@ -16,8 +16,8 @@ import { MAX_CBOR_NODES } from './limits';
  * - Floating point: decoder supports float16/float32/float64. Encoder emits
  *   float64 for non-integers.
  * - Indefinite lengths (RFC 8949, section 3.2): the decoder reads indefinite-length
- *   arrays, maps, byte strings and text strings. The encoder always writes definite
- *   lengths.
+ *   arrays, maps, byte strings and text strings; their items and chunks count against
+ *   the node budget. The encoder always writes definite lengths.
  * - Guardrails: explicit throws for unsupported types and sizes (e.g. huge
  *   strings/byte arrays/arrays/maps > 2**32-1, integers larger than 32-bit for
  *   encoding). DataView out-of-bounds reads are normalized to
@@ -349,9 +349,9 @@ function decodeItem(
     case 1:
       return decodeSigned(view, offset, additionalInfo);
     case 2:
-      return decodeByteString(view, offset, additionalInfo);
+      return decodeByteString(view, offset, additionalInfo, budget);
     case 3:
-      return decodeString(view, offset, additionalInfo);
+      return decodeString(view, offset, additionalInfo, budget);
     case 4:
       return decodeArray(view, offset, additionalInfo, depth, budget);
     case 5:
@@ -434,66 +434,78 @@ function decodeByteString(
   view: DataView,
   offset: number,
   additionalInfo: number,
+  budget: DecodeBudget,
 ): DecodeResult<Uint8Array> {
   if (additionalInfo === INDEFINITE) {
-    return decodeIndefiniteString(view, offset, 2);
+    return decodeIndefiniteByteString(view, offset, budget);
   }
-  const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
-  const len = Number(length);
-  if (newOffset + len > view.byteLength) {
-    throw new CTSError('Byte string length exceeds data length');
-  }
-  const value = new Uint8Array(view.buffer, view.byteOffset + newOffset, len);
-  return { value, offset: newOffset + len };
+  return decodeStringBytes(view, offset, additionalInfo, 2);
 }
 
 function decodeString(
   view: DataView,
   offset: number,
   additionalInfo: number,
+  budget: DecodeBudget,
 ): DecodeResult<string> {
-  const { value: bytes, offset: newOffset } =
-    additionalInfo === INDEFINITE
-      ? decodeIndefiniteString(view, offset, 3)
-      : decodeStringBytes(view, offset, additionalInfo);
+  if (additionalInfo === INDEFINITE) {
+    return decodeIndefiniteTextString(view, offset, budget);
+  }
+  const { value: bytes, offset: newOffset } = decodeStringBytes(view, offset, additionalInfo, 3);
   return { value: decodeUtf8Field(bytes), offset: newOffset };
 }
 
+// The bytes of a definite-length string of `majorType` (2: byte string, 3: text string).
 function decodeStringBytes(
   view: DataView,
   offset: number,
   additionalInfo: number,
+  majorType: number,
 ): DecodeResult<Uint8Array> {
   const { value: length, offset: newOffset } = decodeLength(view, offset, additionalInfo);
   const len = Number(length);
   if (newOffset + len > view.byteLength) {
-    throw new CTSError('String length exceeds data length');
+    throw new CTSError(
+      majorType === 2
+        ? 'Byte string length exceeds data length'
+        : 'String length exceeds data length',
+    );
   }
   const value = new Uint8Array(view.buffer, view.byteOffset + newOffset, len);
   return { value, offset: newOffset + len };
 }
 
-// The bytes of an indefinite-length string of `majorType` (2: byte string, 3: text string):
-// definite-length chunks of the same type, up to the break byte.
-function decodeIndefiniteString(
+// One chunk of an indefinite-length string of `majorType`: a definite-length string of that
+// type (RFC 8949, section 3.2.3), counted against the node budget like an array item.
+function decodeStringChunk(
   view: DataView,
   offset: number,
   majorType: number,
+  budget: DecodeBudget,
+): DecodeResult<Uint8Array> {
+  checkNodeBudget(budget);
+  const header = view.getUint8(offset++);
+  if (header >> 5 !== majorType || (header & 0x1f) === INDEFINITE) {
+    throw new CTSError('Invalid chunk in an indefinite-length string');
+  }
+  return decodeStringBytes(view, offset, header & 0x1f, majorType);
+}
+
+// An indefinite-length byte string: its chunks, joined.
+function decodeIndefiniteByteString(
+  view: DataView,
+  offset: number,
+  budget: DecodeBudget,
 ): DecodeResult<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let total = 0;
   let currentOffset = offset;
   while (!isBreak(view, currentOffset)) {
-    const header = view.getUint8(currentOffset++);
-    if (header >> 5 !== majorType || (header & 0x1f) === INDEFINITE) {
-      throw new CTSError('Invalid chunk in an indefinite-length string');
-    }
-    const chunk = decodeStringBytes(view, currentOffset, header & 0x1f);
+    const chunk = decodeStringChunk(view, currentOffset, 2, budget);
     chunks.push(chunk.value);
     total += chunk.value.byteLength;
     currentOffset = chunk.offset;
   }
-  // One copy for the whole string: a UTF-8 sequence may span two chunks.
   const value = new Uint8Array(total);
   let position = 0;
   for (const chunk of chunks) {
@@ -501,6 +513,23 @@ function decodeIndefiniteString(
     position += chunk.byteLength;
   }
   return { value, offset: currentOffset + 1 };
+}
+
+// An indefinite-length text string. Every chunk is read as UTF-8 on its own: one that starts
+// inside a code point is malformed (RFC 8949, section 3.2.3).
+function decodeIndefiniteTextString(
+  view: DataView,
+  offset: number,
+  budget: DecodeBudget,
+): DecodeResult<string> {
+  const chunks: string[] = [];
+  let currentOffset = offset;
+  while (!isBreak(view, currentOffset)) {
+    const chunk = decodeStringChunk(view, currentOffset, 3, budget);
+    chunks.push(decodeUtf8Field(chunk.value));
+    currentOffset = chunk.offset;
+  }
+  return { value: chunks.join(''), offset: currentOffset + 1 };
 }
 
 // Whether the byte at `offset` is the break that closes the item being read.

@@ -96,6 +96,19 @@ const decoderThrows = [
     buf: new Uint8Array([0x5f, 0x5f, 0x41, 0x01, 0xff, 0xff]),
     throws: /Invalid chunk/,
   },
+  {
+    // 0x7f 0x61 0xe2 0x61 0x82 0x61 0xac 0xff: U+20AC one byte per chunk. A chunk can only
+    // start at a code point boundary, so each of these is malformed UTF-8 on its own.
+    name: 'code point split over the chunks of an indefinite-length text string',
+    buf: Uint8Array.from([0x7f, 0x61, 0xe2, 0x61, 0x82, 0x61, 0xac, 0xff]),
+    throws: /Malformed UTF-8/,
+  },
+  {
+    // 0x5f 0x42 0x01: a byte string chunk of two bytes, with one left in the data.
+    name: 'byte string chunk longer than the data',
+    buf: Uint8Array.from([0x5f, 0x42, 0x01]),
+    throws: /Byte string length exceeds data length/,
+  },
 ];
 
 describe('cbor decoder', () => {
@@ -211,19 +224,32 @@ describe('cbor decoder', () => {
     const bytes = Uint8Array.from([0x5f, 0x41, 0x01, 0x42, 0x02, 0x03, 0xff]);
     expect(decodeCBOR(bytes)).toEqual(new Uint8Array([1, 2, 3]));
 
-    // 0x7f 0x61 0xe2 0x61 0x82 0x61 0xac 0xff: U+20AC, one byte of its three per chunk.
-    const text = Uint8Array.from([0x7f, 0x61, 0xe2, 0x61, 0x82, 0x61, 0xac, 0xff]);
-    expect(decodeCBOR(text)).toBe('€');
+    // 0x7f 0x61 0x61 0x63 0xe2 0x82 0xac 0xff: "a€" in two chunks, the second a whole code point.
+    const text = Uint8Array.from([0x7f, 0x61, 0x61, 0x63, 0xe2, 0x82, 0xac, 0xff]);
+    expect(decodeCBOR(text)).toBe('a€');
   });
 
-  test('rejects an indefinite-length array one item past the node budget', () => {
-    // No declared count to reject up front: the budget has to hold while the items arrive.
-    const itemCount = MAX_CBOR_NODES + 1;
-    const buf = new Uint8Array(1 + itemCount);
-    buf[0] = 0x9f;
-    // Each remaining byte is a one-byte item (unsigned 0).
+  test('bounds indefinite-length items by the node budget, with no count to check', () => {
+    // Each byte after the header is one node: 0x00 an array item (unsigned 0), 0x40 an empty
+    // byte string chunk, 0x60 an empty text string chunk.
+    const nodes: Array<[number, number, unknown]> = [
+      [0x9f, 0x00, new Array(MAX_CBOR_NODES).fill(0)],
+      [0x5f, 0x40, new Uint8Array(0)],
+      [0x7f, 0x60, ''],
+    ];
+    for (const [header, node, atLimit] of nodes) {
+      const over = new Uint8Array(2 + MAX_CBOR_NODES);
+      over[0] = header;
+      over.fill(node, 1);
+      expect(() => decodeCBOR(over)).toThrow(/budget|too many|limit/i);
 
-    expect(() => decodeCBOR(buf)).toThrow(/budget|too many|limit/i);
+      // One node fewer, closed by the break byte, decodes.
+      const limit = new Uint8Array(2 + MAX_CBOR_NODES);
+      limit[0] = header;
+      limit.fill(node, 1, 1 + MAX_CBOR_NODES);
+      limit[limit.length - 1] = 0xff;
+      expect(decodeCBOR(limit)).toEqual(atLimit);
+    }
   });
 
   test('decodeMap does not let a __proto__ key reparent or pollute the result', () => {
@@ -870,21 +896,20 @@ describe('CBOR Test Vectors', () => {
     }
 
     // A JSON integer beyond the safe range has lost precision in the fixture, so there is no
-    // exact value to compare the decoded bigint with.
-    if (
+    // exact value to compare the decoded bigint with. It is still decoded.
+    const incomparable =
       typeof vector.decoded === 'number' &&
       Number.isInteger(vector.decoded) &&
-      !Number.isSafeInteger(vector.decoded)
-    ) {
-      return;
-    }
+      !Number.isSafeInteger(vector.decoded);
 
     // Always attempt decode to surface decode-time errors for every vector
     const decodedResult = decodeCBOR(Buffer.from(hex, 'hex'));
 
     // If the vector provides an expected decoded value, assert equality
     if ('decoded' in vector) {
-      expect(decodedResult).toEqual(vector.decoded);
+      if (!incomparable) {
+        expect(decodedResult).toEqual(vector.decoded);
+      }
 
       // Only run encode round-trip assertions for vectors that explicitly opt-in
       if (!vector.roundtrip) return;
