@@ -751,7 +751,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     threshold_missing_n: '0001' + t1of1.slice(12),
     after_missing_time: '0002' + t1of1.slice(4),
     hashlock_missing_hash: '0003' + t1of1.slice(4),
-    threshold_n_zero: '0001' + '020000' + t1of1.slice(12),
+    threshold_n_zero: '0001' + '02000100' + t1of1.slice(12),
     threshold_same_x_keys:
       '0001' + '02000102' + '040042' + '02' + key3.slice(2) + '03' + key3.slice(2),
   };
