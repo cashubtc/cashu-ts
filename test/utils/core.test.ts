@@ -330,6 +330,20 @@ describe('test decode token', () => {
     const result = utils.getDecodedToken(token, ['009a1f293253e41e']);
     expect(result).toStrictEqual(v3Token);
   });
+  test('testing v4 Token with multi keyset and indefinite-length CBOR', () => {
+    // The token above as kotlinx-serialization writes it by default: every array and map of
+    // indefinite length (RFC 8949, section 3.2), the fields in the order m, u, t.
+    const token =
+      'cashuBv2FtdWh0dHA6Ly9sb2NhbGhvc3Q6MzMzOGF1Y3NhdGF0n79haUgA_9SLj17PgGFwn79hYQFhc3hAYWNjMTI0MzVlN2I4NDg0YzNjZjE4NTAxNDkyMThhZjkwZjcxNmE1MmJmNGE1ZWQzNDdlNDhlY2MxM2Y3NzM4OGFjWCECRFODGd5IXVW-07KaZCvuWHk3WrnnpiDhHki6SCQh88____-_YWlIAK0mjE0fWCZhcJ-_YWECYXN4QDEzMjNkM2Q0NzA3YTU4YWQyZTIzYWRhNGU5ZjFmNDlmNWE1YjRhYzdiNzA4ZWIwZDYxZjczOGY0ODMwN2U4ZWVhY1ghAjRWqhENhLSsdHrr2Cw7AFrKUL9Ffr1XN6RBT6w659lN_79hYQFhc3hANTZiY2JjYmI3Y2M2NDA2YjNmYTVkNTdkMjE3NGY0ZWZmOGI0NDAyYjE3NjkyNmQzYTU3ZDNjM2RjYmI1OWQ1N2FjWCECcxKcVxnlmTeal0piY2PDM8Vsr8Dm0Bq-RtWAgoB4nGP______w';
+
+    const keysetIds = ['009a1f293253e41e'];
+    expect(utils.getDecodedToken(token, keysetIds)).toStrictEqual(
+      utils.getDecodedToken(
+        'cashuBo2F0gqJhaUgA_9SLj17PgGFwgaNhYQFhc3hAYWNjMTI0MzVlN2I4NDg0YzNjZjE4NTAxNDkyMThhZjkwZjcxNmE1MmJmNGE1ZWQzNDdlNDhlY2MxM2Y3NzM4OGFjWCECRFODGd5IXVW-07KaZCvuWHk3WrnnpiDhHki6SCQh88-iYWlIAK0mjE0fWCZhcIKjYWECYXN4QDEzMjNkM2Q0NzA3YTU4YWQyZTIzYWRhNGU5ZjFmNDlmNWE1YjRhYzdiNzA4ZWIwZDYxZjczOGY0ODMwN2U4ZWVhY1ghAjRWqhENhLSsdHrr2Cw7AFrKUL9Ffr1XN6RBT6w659lNo2FhAWFzeEA1NmJjYmNiYjdjYzY0MDZiM2ZhNWQ1N2QyMTc0ZjRlZmY4YjQ0MDJiMTc2OTI2ZDNhNTdkM2MzZGNiYjU5ZDU3YWNYIQJzEpxXGeWZN5qXSmJjY8MzxWyvwObQGr5G1YCCgHicY2FtdWh0dHA6Ly9sb2NhbGhvc3Q6MzMzOGF1Y3NhdA==',
+        keysetIds,
+      ),
+    );
+  });
 });
 
 describe('test getTokenMetadata', () => {

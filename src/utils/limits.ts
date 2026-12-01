@@ -112,7 +112,8 @@ export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 export const U64_MAX = 2n ** 64n - 1n;
 
 /**
- * Total array items + map entries `decodeCBOR` accepts from one payload.
+ * Total array items, map entries and indefinite-length string chunks `decodeCBOR` accepts from one
+ * payload.
  *
  * @remarks
  * A v4 proof with both a DLEQ and a witness costs about 9 nodes (1 array slot, the 5-entry proof
