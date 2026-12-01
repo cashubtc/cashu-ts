@@ -80,6 +80,75 @@ const decoderThrows = [
     buf: Uint8Array.from([0x5b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x02]),
     throws: /Byte string length exceeds data length/,
   },
+  {
+    name: 'break byte outside an indefinite-length item',
+    buf: new Uint8Array([0xff]),
+    throws: /Unexpected break byte/,
+  },
+  {
+    name: 'indefinite-length array that never ends',
+    buf: new Uint8Array([0x9f, 0x01]),
+    throws: /Unexpected end of data/,
+  },
+  {
+    // 0x5f 0x61 0x01 0xff: an indefinite byte string holding a text string chunk.
+    name: 'chunk of another type in an indefinite-length string',
+    buf: new Uint8Array([0x5f, 0x61, 0x01, 0xff]),
+    throws: /Invalid chunk/,
+  },
+  {
+    // 0x7f 0x41 0x61 0xff: the mirror case, a text string holding a byte string chunk.
+    name: 'byte string chunk in an indefinite-length text string',
+    buf: new Uint8Array([0x7f, 0x41, 0x61, 0xff]),
+    throws: /Invalid chunk/,
+  },
+  {
+    // 0x5f 0x5f 0x41 0x01 0xff 0xff: a chunk that is itself of indefinite length.
+    name: 'chunk of indefinite length in an indefinite-length string',
+    buf: new Uint8Array([0x5f, 0x5f, 0x41, 0x01, 0xff, 0xff]),
+    throws: /Invalid chunk/,
+  },
+  {
+    // 0x7f 0x61 0xe2 0x61 0x82 0x61 0xac 0xff: U+20AC one byte per chunk. A chunk can only
+    // start at a code point boundary, so each of these is malformed UTF-8 on its own.
+    name: 'code point split over the chunks of an indefinite-length text string',
+    buf: Uint8Array.from([0x7f, 0x61, 0xe2, 0x61, 0x82, 0x61, 0xac, 0xff]),
+    throws: /Malformed UTF-8/,
+  },
+  {
+    // 0x5f 0x42 0x01: a byte string chunk of two bytes, with one left in the data.
+    name: 'byte string chunk longer than the data',
+    buf: Uint8Array.from([0x5f, 0x42, 0x01]),
+    throws: /Byte string length exceeds data length/,
+  },
+  {
+    name: 'break byte as an item of a definite-length array',
+    buf: new Uint8Array([0x81, 0xff]),
+    throws: /Unexpected break byte/,
+  },
+  {
+    name: 'break byte as a key of a definite-length map',
+    buf: new Uint8Array([0xa1, 0xff]),
+    throws: /Unexpected break byte/,
+  },
+  {
+    // 0xbf 0x01 0xff: the key 1, then the break where its value should be.
+    name: 'break byte in place of a value in an indefinite-length map',
+    buf: new Uint8Array([0xbf, 0x01, 0xff]),
+    throws: /Unexpected break byte/,
+  },
+  {
+    // 0xbf 0x61 0x61 0x01 0x61 0x61 0x02 0xff: { "a": 1, "a": 2 }.
+    name: 'duplicate key in an indefinite-length map',
+    buf: new Uint8Array([0xbf, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02, 0xff]),
+    throws: /Duplicate map key/,
+  },
+  {
+    // 0xbf 0x41 0x01 0x01 0xff: a byte string as the key.
+    name: 'invalid key type in an indefinite-length map',
+    buf: new Uint8Array([0xbf, 0x41, 0x01, 0x01, 0xff]),
+    throws: /Invalid key type/,
+  },
 ];
 
 describe('cbor decoder', () => {
@@ -183,6 +252,88 @@ describe('cbor decoder', () => {
     expect(() => decodeCBOR(buf)).toThrow(/budget|too many|limit/i);
   });
 
+  test('decodes indefinite-length arrays, maps and strings', () => {
+    // 0x9f 0x01 0x82 0x02 0x03 0xbf 0x61 0x61 0x01 0xff 0xff: [1, [2, 3], { "a": 1 }] with the
+    // outer array and the map of indefinite length, the inner array not.
+    const nested = Uint8Array.from([
+      0x9f, 0x01, 0x82, 0x02, 0x03, 0xbf, 0x61, 0x61, 0x01, 0xff, 0xff,
+    ]);
+    expect(decodeCBOR(nested)).toEqual([1, [2, 3], { a: 1 }]);
+
+    // 0x5f 0x41 0x01 0x42 0x02 0x03 0xff: the byte string 0x010203 in two chunks.
+    const bytes = Uint8Array.from([0x5f, 0x41, 0x01, 0x42, 0x02, 0x03, 0xff]);
+    expect(decodeCBOR(bytes)).toEqual(new Uint8Array([1, 2, 3]));
+
+    // 0x7f 0x61 0x61 0x63 0xe2 0x82 0xac 0xff: "a€" in two chunks, the second a whole code point.
+    const text = Uint8Array.from([0x7f, 0x61, 0x61, 0x63, 0xe2, 0x82, 0xac, 0xff]);
+    expect(decodeCBOR(text)).toBe('a€');
+
+    // With the break straight after the header, each is empty.
+    expect(decodeCBOR(Uint8Array.from([0x9f, 0xff]))).toEqual([]);
+    expect(decodeCBOR(Uint8Array.from([0xbf, 0xff]))).toEqual({});
+    expect(decodeCBOR(Uint8Array.from([0x5f, 0xff]))).toEqual(new Uint8Array(0));
+    expect(decodeCBOR(Uint8Array.from([0x7f, 0xff]))).toBe('');
+  });
+
+  test('bounds indefinite-length items by the node budget, with no count to check', () => {
+    // Each byte after the header is one node: 0x00 an array item (unsigned 0), 0x40 an empty
+    // byte string chunk, 0x60 an empty text string chunk.
+    const nodes: Array<[number, number, unknown]> = [
+      [0x9f, 0x00, new Array(MAX_CBOR_NODES).fill(0)],
+      [0x5f, 0x40, new Uint8Array(0)],
+      [0x7f, 0x60, ''],
+    ];
+    for (const [header, node, atLimit] of nodes) {
+      const over = new Uint8Array(2 + MAX_CBOR_NODES);
+      over[0] = header;
+      over.fill(node, 1);
+      expect(() => decodeCBOR(over)).toThrow(/budget|too many|limit/i);
+
+      // One node fewer, closed by the break byte, decodes.
+      const limit = new Uint8Array(2 + MAX_CBOR_NODES);
+      limit[0] = header;
+      limit.fill(node, 1, 1 + MAX_CBOR_NODES);
+      limit[limit.length - 1] = 0xff;
+      expect(decodeCBOR(limit)).toEqual(atLimit);
+    }
+  });
+
+  test('bounds an indefinite-length map by the node budget', () => {
+    // 0xbf, then unique uint32 keys with null values (one node per entry), then the break.
+    const mapOf = (entryCount: number) => {
+      const buf = new Uint8Array(2 + entryCount * 6);
+      const view = new DataView(buf.buffer);
+      buf[0] = 0xbf;
+      for (let i = 0; i < entryCount; i++) {
+        buf[1 + i * 6] = 0x1a;
+        view.setUint32(2 + i * 6, i);
+        buf[6 + i * 6] = 0xf6;
+      }
+      buf[buf.length - 1] = 0xff;
+      return buf;
+    };
+    expect(() => decodeCBOR(mapOf(MAX_CBOR_NODES + 1))).toThrow(/budget|too many|limit/i);
+    const atLimit = decodeCBOR(mapOf(MAX_CBOR_NODES)) as Record<string, unknown>;
+    expect(Object.keys(atLimit).length).toBe(MAX_CBOR_NODES);
+  });
+
+  test('counts string chunks and the array items around them against one node budget', () => {
+    // 0x9f, then byte strings of one empty chunk each (0x5f 0x40 0xff), then the break: two
+    // nodes per item, one for the array slot and one for the chunk.
+    const arrayOf = (itemCount: number) => {
+      const buf = new Uint8Array(2 + itemCount * 3);
+      buf[0] = 0x9f;
+      for (let i = 0; i < itemCount; i++) {
+        buf.set([0x5f, 0x40, 0xff], 1 + i * 3);
+      }
+      buf[buf.length - 1] = 0xff;
+      return buf;
+    };
+    const half = MAX_CBOR_NODES / 2;
+    expect(() => decodeCBOR(arrayOf(half + 1))).toThrow(/budget|too many|limit/i);
+    expect(decodeCBOR(arrayOf(half))).toHaveLength(half);
+  });
+
   test('decodeMap does not let a __proto__ key reparent or pollute the result', () => {
     // CBOR for {"__proto__": {"polluted": true}}. Assigning this key with `map[k] = v`
     // would hit the prototype setter and reparent the decoded object.
@@ -199,13 +350,22 @@ describe('cbor decoder', () => {
     expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(true);
   });
 
-  test('deeply nested input fails with a CTSError, not a stack overflow', () => {
-    // 0x81 = "array of length 1"; nesting it far past the depth cap must throw a CTSError
-    // rather than a RangeError that a decode-on-paste consumer would not catch.
+  test.each([
+    // 0x81: an array of length 1.
+    { name: 'definite-length arrays', level: [0x81] },
+    { name: 'indefinite-length arrays', level: [0x9f] },
+    // 0xbf 0x00: a map whose key 0 holds the next level.
+    { name: 'indefinite-length maps, nested as the value', level: [0xbf, 0x00] },
+    // 0xbf alone: a map whose first key is the next level.
+    { name: 'indefinite-length maps, nested as the key', level: [0xbf] },
+  ])('deeply nested $name fail with a CTSError, not a stack overflow', ({ level }) => {
+    // Nesting far past the depth cap must throw a CTSError rather than a RangeError that a
+    // decode-on-paste consumer would not catch.
     const depth = 60000;
-    const buf = new Uint8Array(depth + 1);
-    buf.fill(0x81, 0, depth);
-    buf[depth] = 0x00;
+    const buf = new Uint8Array(depth * level.length + 1);
+    for (let i = 0; i < depth; i++) {
+      buf.set(level, i * level.length);
+    }
     expect(() => decodeCBOR(buf)).toThrow(/nesting exceeds the maximum depth/);
   });
 
@@ -757,27 +917,19 @@ describe('CBOR Test Vectors', () => {
   const testVectorsPath = resolve(__dirname, 'cbor-test-vectors/appendix_a.json');
   const _vectors: any[] = JSON.parse(readFileSync(testVectorsPath, 'utf-8'));
 
+  // The fixture holds these two 64-bit integers exactly, but `JSON.parse` reads them as doubles
+  // and rounds them. Compare them with the exact value instead.
+  const exactIntegers = new Map<string, bigint>([
+    ['1bffffffffffffffff', 18446744073709551615n],
+    ['3bffffffffffffffff', -18446744073709551616n],
+  ]);
+
   // Create one vitest test per vector so failures are reported individually.
   // Use the vector's `cbor` (base64) in the test title so it's obvious which vector is running.
   const _vectorRows = _vectors.map((v, i) => [`CBOR vector ${v.cbor}`, v, i]);
 
   test.each(_vectorRows)('%s', (_title, vector, _index) => {
     const { hex } = vector;
-
-    // Skip vectors that contain indefinite/streaming markers (these are
-    // outside the current decoder scope). This matches test vectors that
-    // use indefinite-length arrays/maps/strings (initial bytes 0x5f, 0x7f,
-    // 0x9f, 0xbf) which our decoder doesn't support yet.
-    const hexLower = (hex as string).toLowerCase();
-    if (
-      hexLower.includes('5f') ||
-      hexLower.includes('7f') ||
-      hexLower.includes('9f') ||
-      hexLower.includes('bf')
-    ) {
-      // skip this vector
-      return;
-    }
 
     // Skip CBOR tag vectors (major type 6) — our decoder doesn't currently
     // implement semantic tags. Major type is the top 3 bits of the first byte.
@@ -837,7 +989,7 @@ describe('CBOR Test Vectors', () => {
 
     // If the vector provides an expected decoded value, assert equality
     if ('decoded' in vector) {
-      expect(decodedResult).toEqual(vector.decoded);
+      expect(decodedResult).toEqual(exactIntegers.get(hex as string) ?? vector.decoded);
 
       // Only run encode round-trip assertions for vectors that explicitly opt-in
       if (!vector.roundtrip) return;
