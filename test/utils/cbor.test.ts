@@ -60,6 +60,22 @@ const decoderThrows = [
     throws: /Unexpected end of data/,
   },
   {
+    name: 'unexpected end in a one-byte simple value',
+    buf: new Uint8Array([0xf8]),
+    throws: /Unexpected end of data/,
+  },
+  {
+    // 0xf8 0x18: simple value 24, the first of the reserved range 24..31.
+    name: 'reserved simple value in the two-byte form',
+    buf: new Uint8Array([0xf8, 0x18]),
+    throws: /Invalid extended simple value/,
+  },
+  {
+    name: 'unexpected end in a float16',
+    buf: new Uint8Array([0xf9, 0x3c]),
+    throws: /Unexpected end of data/,
+  },
+  {
     name: 'unknown simple value additionalInfo0',
     buf: new Uint8Array([0xe0]),
     throws: /Unknown simple value: 0/,
@@ -331,6 +347,31 @@ describe('cbor decoder', () => {
     const half = MAX_CBOR_NODES / 2;
     expect(() => decodeCBOR(arrayOf(half + 1))).toThrow(/budget|too many|limit/i);
     expect(decodeCBOR(arrayOf(half))).toHaveLength(half);
+  });
+
+  test('a decoded map is an ordinary object: its entries can be changed and removed', () => {
+    // 0xa1 0x61 0x61 0x01: { "a": 1 }
+    const result = decodeCBOR(new Uint8Array([0xa1, 0x61, 0x61, 0x01])) as Record<string, unknown>;
+    result.a = 2;
+    expect(result.a).toBe(2);
+    expect(delete result.a).toBe(true);
+    expect('a' in result).toBe(false);
+  });
+
+  test('an unsigned 8-byte value is a number up to MAX_SAFE_INTEGER and a bigint past it', () => {
+    // 0x1b 0x001fffffffffffff is 2^53 - 1, 0x1b 0x0020000000000000 is 2^53.
+    const atLimit = Uint8Array.from([0x1b, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    const pastLimit = Uint8Array.from([0x1b, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    expect(decodeCBOR(atLimit)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(decodeCBOR(pastLimit)).toBe(2n ** 53n);
+  });
+
+  test('a negative 8-byte value is a number down to MIN_SAFE_INTEGER and a bigint past it', () => {
+    // 0x3b 0x001ffffffffffffe is 1 - 2^53, 0x3b 0x001fffffffffffff is -(2^53).
+    const atLimit = Uint8Array.from([0x3b, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe]);
+    const pastLimit = Uint8Array.from([0x3b, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(decodeCBOR(atLimit)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(decodeCBOR(pastLimit)).toBe(-(2n ** 53n));
   });
 
   test('decodeMap does not let a __proto__ key reparent or pollute the result', () => {
@@ -932,6 +973,32 @@ describe('CBOR Test Vectors', () => {
     ['3bffffffffffffffff', -18446744073709551616n],
   ]);
 
+  // Vectors the fixture gives in diagnostic notation only, with the value `decodeCBOR` returns:
+  // a number key becomes a string key, an unassigned simple value its number.
+  const diagnosticOnly = new Map<string, unknown>([
+    ['f97c00', Infinity],
+    ['f97e00', NaN],
+    ['f9fc00', -Infinity],
+    ['fa7f800000', Infinity],
+    ['fa7fc00000', NaN],
+    ['faff800000', -Infinity],
+    ['fb7ff0000000000000', Infinity],
+    ['fb7ff8000000000000', NaN],
+    ['fbfff0000000000000', -Infinity],
+    ['f7', undefined],
+    ['f8ff', 255],
+    ['40', new Uint8Array(0)],
+    ['4401020304', new Uint8Array([1, 2, 3, 4])],
+    ['a201020304', { 1: 2, 3: 4 }],
+    ['5f42010243030405ff', new Uint8Array([1, 2, 3, 4, 5])],
+  ]);
+
+  test('every exact and diagnostic-only expectation names a vector in the fixture', () => {
+    const hexes = new Set(_vectors.map((v) => v.hex as string));
+    const named = [...exactIntegers.keys(), ...diagnosticOnly.keys()];
+    expect(named.filter((hex) => !hexes.has(hex))).toEqual([]);
+  });
+
   // Create one vitest test per vector so failures are reported individually.
   // Use the vector's `cbor` (base64) in the test title so it's obvious which vector is running.
   const _vectorRows = _vectors.map((v, i) => [`CBOR vector ${v.cbor}`, v, i]);
@@ -994,6 +1061,10 @@ describe('CBOR Test Vectors', () => {
 
     // Always attempt decode to surface decode-time errors for every vector
     const decodedResult = decodeCBOR(Buffer.from(hex, 'hex'));
+
+    if (diagnosticOnly.has(hex as string)) {
+      expect(decodedResult).toEqual(diagnosticOnly.get(hex as string));
+    }
 
     // If the vector provides an expected decoded value, assert equality
     if ('decoded' in vector) {

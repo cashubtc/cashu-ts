@@ -19,6 +19,7 @@ Pure functions:
 - `nullish`: a `null` optional field decodes the same as an absent one, for every field the NUTs mark optional.
 - `selection`: coin selectors and `sendOffline` partition the input exactly and cover the target.
 - `aliasing`: builders and derivers share no mutable state with their callers.
+- `cbor`: `decodeCBOR` on raw bytes. Every well-formed encoding of an item (definite or indefinite length, chunked strings, any head width) decodes to it; truncated, extended and malformed encodings are rejected.
 
 Wallet against a mint (`mint/`):
 

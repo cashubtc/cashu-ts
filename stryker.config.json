@@ -9,6 +9,7 @@
     "src/model/**/*.ts",
     "src/wallet/**/*.ts",
     "src/mint/**/*.ts",
+    "src/utils/cbor.ts",
     "!src/**/index.ts"
   ],
   "reporters": ["html", "json", "clear-text", "progress"],
