@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.14.1](https://github.com/cashubtc/cashu-ts/compare/v4.14.0...v4.14.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **utils:** decode indefinite-length CBOR arrays, maps and strings ([#1572](https://github.com/cashubtc/cashu-ts/issues/1572)) ([d6eb658](https://github.com/cashubtc/cashu-ts/commit/d6eb658b1e361ae06fdbe52b39a375ad14359738))
+
 ## [4.14.0](https://github.com/cashubtc/cashu-ts/compare/v4.13.1...v4.14.0) (2026-11-24)
 
 
