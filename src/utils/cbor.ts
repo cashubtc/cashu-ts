@@ -323,8 +323,8 @@ const MAX_CBOR_DEPTH = 64;
 const INDEFINITE = 0x1f;
 const BREAK = 0xff;
 
-// Running total of array items + map entries across one recursive decode, so a wide (not deep)
-// payload is bounded like a deep one.
+// Running total of array items, map entries and string chunks across one recursive decode, so a
+// wide (not deep) payload is bounded like a deep one.
 type DecodeBudget = { nodes: number };
 
 function decodeItem(
