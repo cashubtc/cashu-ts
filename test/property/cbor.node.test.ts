@@ -16,6 +16,7 @@ import { expectValidOrRejected } from './arbitraries';
 type Item =
   | { kind: 'int'; value: bigint; pad: number }
   | { kind: 'float'; value: number; narrow: boolean }
+  | { kind: 'half'; bits: number }
   | { kind: 'simple'; value: boolean | null | undefined }
   | { kind: 'bytes'; chunks: Uint8Array[]; chunked: boolean; pad: number }
   | TextItem
@@ -68,6 +69,17 @@ function floatBytes(value: number, narrow: boolean): number[] {
   return [single ? 0xfa : 0xfb, ...new Uint8Array(view.buffer)];
 }
 
+// The value of a half-precision float, as RFC 8949 Appendix D computes it.
+function halfValue(bits: number): number {
+  const exponent = (bits >> 10) & 0x1f;
+  const mantissa = bits & 0x3ff;
+  let value: number;
+  if (exponent === 0) value = mantissa * 2 ** -24;
+  else if (exponent !== 31) value = (mantissa + 1024) * 2 ** (exponent - 25);
+  else value = mantissa === 0 ? Infinity : NaN;
+  return bits & 0x8000 ? -value : value;
+}
+
 function simpleByte(value: boolean | null | undefined): number {
   if (value === null) return 0xf6;
   if (value === undefined) return 0xf7;
@@ -80,6 +92,8 @@ function bytesOf(item: Item): number[] {
       return item.value >= 0n ? head(0, item.value, item.pad) : head(1, -1n - item.value, item.pad);
     case 'float':
       return floatBytes(item.value, item.narrow);
+    case 'half':
+      return [0xf9, item.bits >> 8, item.bits & 0xff];
     case 'simple':
       return [simpleByte(item.value)];
     case 'bytes':
@@ -116,6 +130,8 @@ function valueOf(item: Item): unknown {
     case 'float':
     case 'simple':
       return item.value;
+    case 'half':
+      return halfValue(item.bits);
     case 'bytes':
       return Uint8Array.from(item.chunks.flatMap((c) => [...c]));
     case 'text':
@@ -142,6 +158,15 @@ const leaf: fc.Arbitrary<Item> = fc.oneof(
     value: fc.oneof(
       fc.integer().map(BigInt),
       fc.maxSafeInteger().map(BigInt),
+      // Either side of the number/bigint split, and the ends of the 64-bit range.
+      fc.constantFrom(
+        2n ** 53n - 1n,
+        2n ** 53n,
+        1n - 2n ** 53n,
+        -(2n ** 53n),
+        2n ** 64n - 1n,
+        -(2n ** 64n),
+      ),
       fc.bigInt({ min: -(2n ** 64n), max: 2n ** 64n - 1n }),
     ),
     pad,
@@ -151,6 +176,7 @@ const leaf: fc.Arbitrary<Item> = fc.oneof(
     value: fc.oneof(fc.double(), fc.float()),
     narrow: fc.boolean(),
   }),
+  fc.record({ kind: fc.constant('half' as const), bits: fc.integer({ min: 0, max: 0xffff }) }),
   fc.record({
     kind: fc.constant('simple' as const),
     value: fc.constantFrom(true, false, null, undefined),
@@ -217,8 +243,12 @@ const defect: fc.Arbitrary<number[]> = fc.oneof(
       [0x1f],
       [0x3e],
       [0xe0],
-      [0xf8, 0x00],
     ),
+  },
+  {
+    // A simple value below 32 in the two-byte form.
+    weight: 1,
+    arbitrary: fc.integer({ min: 0, max: 31 }).map((simple) => [0xf8, simple]),
   },
   {
     // A map that writes one key twice, the second time in the other string form.
@@ -257,6 +287,15 @@ const broken: fc.Arbitrary<number[]> = fc.letrec<{ broken: number[] }>((tie) => 
         .tuple(textItem, tie('broken'), fc.boolean(), pad)
         .map(([key, bad, indefinite, width]) =>
           container(5, 1, [...bytesOf(key), ...bad], { indefinite, pad: width }),
+        ),
+    },
+    {
+      // In place of a map key.
+      weight: 1,
+      arbitrary: fc
+        .tuple(tie('broken'), fc.boolean(), pad)
+        .map(([bad, indefinite, width]) =>
+          container(5, 1, [...bad, 0x00], { indefinite, pad: width }),
         ),
     },
   ),

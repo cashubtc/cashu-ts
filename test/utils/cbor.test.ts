@@ -65,6 +65,12 @@ const decoderThrows = [
     throws: /Unexpected end of data/,
   },
   {
+    // 0xf8 0x18: simple value 24, the first of the reserved range 24..31.
+    name: 'reserved simple value in the two-byte form',
+    buf: new Uint8Array([0xf8, 0x18]),
+    throws: /Invalid extended simple value/,
+  },
+  {
     name: 'unexpected end in a float16',
     buf: new Uint8Array([0xf9, 0x3c]),
     throws: /Unexpected end of data/,
@@ -358,6 +364,14 @@ describe('cbor decoder', () => {
     const pastLimit = Uint8Array.from([0x1b, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     expect(decodeCBOR(atLimit)).toBe(Number.MAX_SAFE_INTEGER);
     expect(decodeCBOR(pastLimit)).toBe(2n ** 53n);
+  });
+
+  test('a negative 8-byte value is a number down to MIN_SAFE_INTEGER and a bigint past it', () => {
+    // 0x3b 0x001ffffffffffffe is 1 - 2^53, 0x3b 0x001fffffffffffff is -(2^53).
+    const atLimit = Uint8Array.from([0x3b, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe]);
+    const pastLimit = Uint8Array.from([0x3b, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(decodeCBOR(atLimit)).toBe(Number.MIN_SAFE_INTEGER);
+    expect(decodeCBOR(pastLimit)).toBe(-(2n ** 53n));
   });
 
   test('decodeMap does not let a __proto__ key reparent or pollute the result', () => {
@@ -978,6 +992,12 @@ describe('CBOR Test Vectors', () => {
     ['a201020304', { 1: 2, 3: 4 }],
     ['5f42010243030405ff', new Uint8Array([1, 2, 3, 4, 5])],
   ]);
+
+  test('every exact and diagnostic-only expectation names a vector in the fixture', () => {
+    const hexes = new Set(_vectors.map((v) => v.hex as string));
+    const named = [...exactIntegers.keys(), ...diagnosticOnly.keys()];
+    expect(named.filter((hex) => !hexes.has(hex))).toEqual([]);
+  });
 
   // Create one vitest test per vector so failures are reported individually.
   // Use the vector's `cbor` (base64) in the test title so it's obvious which vector is running.
