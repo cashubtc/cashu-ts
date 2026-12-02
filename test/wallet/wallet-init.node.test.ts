@@ -10,12 +10,13 @@ import {
   MintQuoteState,
   MintInfo,
   Amount,
+  deriveKeysetId,
   setGlobalRequestOptions,
   type RequestFetch,
   type RequestFn,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
-import { MINTCACHE } from '../consts';
+import { MINTCACHE, PUBKEYS } from '../consts';
 
 import {
   mintUrl,
@@ -723,6 +724,51 @@ describe('bindKeyset & withKeyset', () => {
     const spy = vi.spyOn(wallet.keyChain, 'getKeyset').mockReturnValueOnce(ks(eurId, 'eur', true));
     expect(() => wallet.bindKeyset(eurId)).toThrow('Keyset unit does not match wallet unit');
     expect(spy).toHaveBeenCalledWith(eurId);
+  });
+
+  test('withKeyset keeps the wallet unit and refuses a keyset of another unit', () => {
+    const keysetFor = (u: string) => ({
+      id: deriveKeysetId(PUBKEYS, { versionByte: 1, unit: u, input_fee_ppk: 0 }),
+      unit: u,
+      active: true,
+      input_fee_ppk: 0,
+      keys: PUBKEYS,
+    });
+    const usd = keysetFor('usd');
+    const sat = keysetFor('sat');
+    const wallet = new Wallet(mintUrl, { unit: 'usd' });
+    wallet.loadMintFromCache(mintInfoResp, { mintUrl, savedAt: Date.now(), keysets: [usd, sat] });
+
+    expect(wallet.withKeyset(usd.id).unit).toBe('usd');
+    expect(() => wallet.withKeyset(sat.id)).toThrow('Keyset unit does not match wallet unit');
+  });
+
+  test('withKeyset carries the selector, hash-to-curve and denomination target', async () => {
+    const selectProofs = vi.fn(() => ({ keep: [], send: [] }));
+    const hashToCurve = vi.fn(() => 'custom-y');
+    const wallet = new Wallet(mint, { unit, selectProofs, hashToCurve, denominationTarget: 1 });
+    await wallet.loadMint();
+    const child = wallet.withKeyset(wallet.keysetId);
+
+    child.selectProofsToSend([], 1);
+    expect(selectProofs).toHaveBeenCalledTimes(1);
+    expect(child.computeY('secret', child.keysetId)).toBe('custom-y');
+
+    // With a holding of one 1-sat proof, a target of 1 keeps no further 1s; the default 3 would.
+    const proofs = ['a', 'b'].map((secret) => ({
+      id: child.keysetId,
+      amount: Amount.from(2),
+      secret,
+      C: PUBKEYS[1],
+    }));
+    const keepAmounts = async (w: Wallet) => {
+      const preview = await w.prepareSwapToReceive(proofs, { proofsWeHave: [{ amount: 1 }] });
+      return preview.keepOutputs!.map((o) => o.blindedMessage.amount.toString());
+    };
+    expect(await keepAmounts(child)).toStrictEqual(await keepAmounts(wallet));
+    const fresh = new Wallet(mint, { unit });
+    await fresh.loadMint();
+    expect(await keepAmounts(child)).not.toStrictEqual(await keepAmounts(fresh));
   });
 
   test('withKeyset returns a new wallet without mutating the original', async () => {
