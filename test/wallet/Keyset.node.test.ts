@@ -1,6 +1,7 @@
 import { test, describe, expect } from 'vitest';
 
-import { Keyset, type MintKeys, type Keys } from '../../src';
+import { bytesToHex, Keyset, type MintKeys, type Keys } from '../../src';
+import { getG2PubKeyFromPrivKey } from '../../src/crypto';
 import { deriveKeysetId } from '../../src/utils';
 import { PUBKEYS } from '../consts';
 
@@ -56,6 +57,26 @@ describe('Keyset.verifyKeysetId', () => {
       keys: duplicated,
     };
     expect(Keyset.verifyKeysetId(mk)).toBe(false);
+  });
+
+  test('returns false for uppercase hex in a v3 key, which derives the same id', () => {
+    const sk = new Uint8Array(32).fill(7);
+    const keys = { 1: bytesToHex(getG2PubKeyFromPrivKey(sk)) };
+    const id = deriveKeysetId(keys, { versionByte: 2, unit: 'sat' });
+    const upper = { 1: keys[1].toUpperCase() };
+    expect(upper[1]).not.toBe(keys[1]);
+    expect(deriveKeysetId(upper, { versionByte: 2, unit: 'sat' })).toBe(id);
+
+    expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys })).toBe(true);
+    expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: upper })).toBe(false);
+  });
+
+  test('accepts uppercase hex in a pre-v3 key', () => {
+    const upper = Object.fromEntries(
+      Object.entries(PUBKEYS).map(([amount, key]) => [amount, key.toUpperCase()]),
+    );
+    const mk: MintKeys = { id: GENUINE_ID, unit: 'sat', active: true, keys: upper };
+    expect(Keyset.verifyKeysetId(mk)).toBe(true);
   });
 
   test('returns false when derived id does not match a tampered key', () => {
