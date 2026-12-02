@@ -10,6 +10,7 @@ import {
   MAX_P2PK_PUBKEYS,
   MAX_P2PK_SIGNATURES,
   MAX_WITNESS_LENGTH,
+  NUTROOT_MAX_SLOTS,
 } from '../utils/limits';
 import { type NUT10Option } from '../wallet/types/payment-requests';
 
@@ -226,12 +227,16 @@ export function normalizeHashlock(hashlock: string): string {
  * Dedupes pubkeys by their x-only portion (last 64 chars).
  *
  * @remarks
- * Pubkeys are normalized before dedupe.
+ * Pubkeys are normalized before dedupe. The list is capped at {@link NUTROOT_MAX_SLOTS} entries,
+ * duplicates included, as no lock can hold more.
  * @param keys - Raw key strings.
- * @throws If any key is malformed.
+ * @throws If any key is malformed, or the list is over the cap.
  * @internal
  */
 export function dedupeP2PKPubkeys(keys: string[]): string[] {
+  if (keys.length > NUTROOT_MAX_SLOTS) {
+    throw new CTSError(`Too many pubkeys: ${keys.length}, maximum is ${NUTROOT_MAX_SLOTS}`);
+  }
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of keys) {
