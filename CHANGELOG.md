@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.14.2](https://github.com/cashubtc/cashu-ts/compare/v4.14.1...v4.14.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **wallet:** keep the wallet unit and options in withKeyset ([#1580](https://github.com/cashubtc/cashu-ts/issues/1580)) ([bf1bf9d](https://github.com/cashubtc/cashu-ts/commit/bf1bf9d22ade268260be98a695b559975adfc7c2))
+
 ## [4.14.1](https://github.com/cashubtc/cashu-ts/compare/v4.14.0...v4.14.1) (2026-12-01)
 
 
