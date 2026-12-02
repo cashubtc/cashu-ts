@@ -124,7 +124,7 @@ export class Keyset {
    * Verifies that a MintKeys DTO has a correct id for its keys/unit/expiry.
    *
    * @returns True if verification succeeds, false otherwise (e.g: no keys, too many keys, one key
-   *   serving two denominations, or mismatch).
+   *   serving two denominations, uppercase hex in a v3 key, or mismatch).
    */
   static verifyKeysetId(keys: MintKeys): boolean {
     try {
@@ -137,6 +137,11 @@ export class Keyset {
 
       const isDeprecatedBase64 = isLegacyKeysetId(keys.id);
       const versionByte = !isDeprecatedBase64 && isValidHex(keys.id) ? hexToBytes(keys.id)[0] : 0;
+      // NUT-00: BLS point hex is lowercase only, and a v3 id is derived from the key bytes, so it
+      // cannot tell spellings apart.
+      if (versionByte === 2 && Object.values(keys.keys).some((k) => k !== k.toLowerCase())) {
+        return false;
+      }
       const derivedId = deriveKeysetId(keys.keys, {
         input_fee_ppk: keys.input_fee_ppk,
         expiry: keys.final_expiry,
