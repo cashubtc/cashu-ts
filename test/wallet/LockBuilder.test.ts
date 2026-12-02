@@ -2,7 +2,14 @@ import { schnorr } from '@noble/curves/secp256k1.js';
 import { bytesToHex } from '@noble/curves/utils.js';
 import { describe, it, expect } from 'vitest';
 
-import { LockBuilder, lockToP2PKOptions, p2pkToLockOptions, type P2PKOptions } from '../../src/';
+import {
+  LockBuilder,
+  lockToP2PKOptions,
+  p2pkToLockOptions,
+  type LockOptions,
+  type P2PKOptions,
+} from '../../src/';
+import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 
 // The original P2PKBuilder specs, preserved as end-to-end coverage of LockBuilder plus the two
 // wire converters: build semantically, assert on the NUT-11 encoding exactly as before.
@@ -157,6 +164,19 @@ describe('P2PKBuilder.toOptions()', () => {
     }
     expect(() => base().lockUntil(new Date(NaN))).toThrow(/locktime/i);
   });
+
+  it.each(['mainKeys', 'refundKeys', 'blindKeys'] as const)(
+    'fromOptions rejects an oversized %s list',
+    (field) => {
+      const lock: LockOptions = {
+        mainKeys: [comp('a')],
+        refundKeys: [comp('b')],
+        locktime: 4_102_444_800,
+        [field]: Array<string>(NUTROOT_MAX_SLOTS + 1).fill(comp('c')),
+      };
+      expect(() => LockBuilder.fromOptions(lock)).toThrow(/Too many pubkeys/);
+    },
+  );
 
   it('fromOptions preserves a canonical seconds locktime >= 1e12 (no ms heuristic on replay)', () => {
     // A locktime already in seconds must round-trip exactly; lockUntil's ms heuristic

@@ -42,6 +42,7 @@ import {
 } from '../../src/crypto';
 import { ConsoleLogger, type Logger, NULL_LOGGER } from '../../src/logger';
 import { type Proof, type P2PKWitness } from '../../src/model/types';
+import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 
 const PRIVKEY = schnorr.utils.randomSecretKey();
 const PUBKEY = bytesToHex(getPubKeyFromPrivKey(PRIVKEY));
@@ -2202,6 +2203,18 @@ describe('pubkey and hashlock format checks', () => {
     // Post-clear the gate still validates and still rejects.
     expect(dedupeP2PKPubkeys([p.toHex(true)])).toHaveLength(1);
     expect(() => dedupeP2PKPubkeys([_xonly('s')])).toThrow(/prepend '02'/);
+  });
+
+  test('caps the list length, duplicates included, before reading any key', () => {
+    const k = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    expect(dedupeP2PKPubkeys(Array<string>(NUTROOT_MAX_SLOTS).fill(k))).toStrictEqual([k]);
+    expect(() => dedupeP2PKPubkeys(Array<string>(NUTROOT_MAX_SLOTS + 1).fill(k))).toThrow(
+      /Too many pubkeys: 122/,
+    );
+    // Malformed entries past the cap are never parsed, so the cap is what throws.
+    expect(() => dedupeP2PKPubkeys(Array<string>(NUTROOT_MAX_SLOTS + 1).fill('zz'))).toThrow(
+      /Too many pubkeys/,
+    );
   });
 
   test('normalizeHashlock rejects 65 hex chars (regex anchored both ends)', () => {
