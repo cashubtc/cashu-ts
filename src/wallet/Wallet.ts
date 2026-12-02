@@ -1001,9 +1001,12 @@ class Wallet {
    */
   public withKeyset(id: string, opts?: { counterSource?: CounterSource }): Wallet {
     const newWallet = new Wallet(this.mint, {
+      unit: this._unit,
       keysetId: id,
       bip39seed: this._seed,
       secretsPolicy: this._secretsPolicy,
+      denominationTarget: this._denominationTarget,
+      selectProofs: this._selectProofs,
       outputDataCreator: this._outputDataCreator,
       requireSigDleq: this._requireSigDleq,
       logger: this._logger,
