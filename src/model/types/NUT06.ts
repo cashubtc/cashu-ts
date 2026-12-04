@@ -25,6 +25,10 @@ export type GetInfoResponse = {
    * Max length the mint accepts for any array in a request (`inputs`, `outputs`, `Ys`).
    */
   max_array_length?: number;
+  /**
+   * `true` if the mint's ecash is not backed by real funds (eg a fake or regtest backend).
+   */
+  demo?: boolean;
   contact: MintContactInfo[];
   nuts: {
     '4': {
@@ -118,6 +122,11 @@ export type SwapMethod = {
   method: string;
   unit: string;
   method_name?: string | null;
+  /**
+   * Network the method's payments settle on (eg `bitcoin`, `signet`), per NUT-04/05. Open-ended:
+   * null or absent means unspecified, and `MintInfo` reads a non-string value as null.
+   */
+  network?: string | null;
   min_amount?: AmountLike | null;
   max_amount?: AmountLike | null;
   description?: boolean; //added this for Nutshell =>0.16.4 compatibility, see https://github.com/cashubtc/nutshell/pull/783

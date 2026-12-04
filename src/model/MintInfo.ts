@@ -63,6 +63,7 @@ export class MintInfo {
     const log = logger ?? NULL_LOGGER;
     this._mintInfo = MintInfo.normalizeInfo(info, log);
     this._maxArrayLength = MintInfo.resolveMaxArrayLength(info.max_array_length, log);
+    if (this.demo) log.warn('MintInfo: demo mint, its ecash is not backed by real funds');
 
     const pe22 = this.toEndpoints(this._mintInfo?.nuts?.[22]?.protected_endpoints, log);
     this._protected22 = this.buildIndex(pe22);
@@ -145,6 +146,8 @@ export class MintInfo {
       if (next.method_name == null) {
         next.method_name = deriveMethodName(next.method);
       }
+      // An open-ended string per NUT-04/05: any other type reads as unspecified.
+      if (next.network != null && typeof next.network !== 'string') next.network = null;
       return next as SwapMethod;
     });
   }
@@ -623,6 +626,13 @@ export class MintInfo {
   get maxArrayLength(): number {
     return this._maxArrayLength;
   }
+  /**
+   * NUT-06: `true` if the mint says its ecash is not backed by real funds (eg a fake or regtest
+   * backend). Warn the user before using such a mint.
+   */
+  get demo(): boolean {
+    return this._mintInfo.demo === true;
+  }
 
   /**
    * Checks if the mint supports creating invoices/offers with a description for the specified
@@ -654,7 +664,8 @@ export class MintInfo {
   /**
    * Returns the mint's advertised settings for a (method, unit) pair for the given operation
    * (`'mint'` → NUT-4, `'melt'` → NUT-5), or `undefined` when the pair is unsupported or the
-   * operation is disabled. The result carries the `min_amount`/`max_amount` limits and `options`.
+   * operation is disabled. The result carries the `min_amount`/`max_amount` limits, `network` and
+   * `options`.
    */
   getMintMeltMethod(op: 'mint' | 'melt', method: string, unit: string): SwapMethod | undefined {
     return this.supportedMethods(op).find((m) => m.method === method && m.unit === unit);

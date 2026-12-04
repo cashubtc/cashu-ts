@@ -66,6 +66,25 @@ if (melt) {
 }
 ```
 
+The same settings carry `network` when the mint names the network a method settles on (eg `bitcoin`, `signet`, `regtest`). The value is open-ended, and absent or `null` means the mint did not say.
+
+```ts
+const network = info.getMintMeltMethod('melt', 'bolt11', 'sat')?.network;
+if (network && network !== 'bitcoin') {
+  console.log(`This mint pays bolt11 invoices on ${network}`);
+}
+```
+
+## Warn on demo mints
+
+`info.demo` is `true` when the mint says its ecash is not backed by real funds, for example one running a fake or regtest backend. Warn the user before they use such a mint. The library also logs a warning each time it reads such a mint's info.
+
+```ts
+if (info.demo) {
+  console.warn('Demo mint: this ecash has no real value');
+}
+```
+
 ## Work offline from a stored response
 
 `MintInfo` does not need a live connection: its constructor accepts any persisted
