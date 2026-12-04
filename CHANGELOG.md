@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.0.0-rc.16](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.15...v5.0.0-rc.16) (2026-12-04)
+
+
+### Bug Fixes
+
+* **keyset:** refuse uppercase hex in v3 keyset keys ([#1577](https://github.com/cashubtc/cashu-ts/issues/1577)) ([6dedb66](https://github.com/cashubtc/cashu-ts/commit/6dedb667f1163a98257e9e78885126b0b082e979))
+* **p2pk:** cap the pubkey list length before normalizing ([#1578](https://github.com/cashubtc/cashu-ts/issues/1578)) ([62f7339](https://github.com/cashubtc/cashu-ts/commit/62f733911624ac0181b500f00c7dcbe1b476ba44))
+* **wallet:** keep the wallet unit and options in withKeyset ([#1579](https://github.com/cashubtc/cashu-ts/issues/1579)) ([02cb045](https://github.com/cashubtc/cashu-ts/commit/02cb0455f731e80d6606bf4b5d31048901c9a623))
+
 ## [5.0.0-rc.15](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.14...v5.0.0-rc.15) (2026-12-01)
 
 
