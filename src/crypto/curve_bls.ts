@@ -125,15 +125,13 @@ export function assertV3PointSecret(secret: Uint8Array | string): void {
 }
 
 /**
- * Reject encodings whose field-coordinate value (with flag bits cleared) is `>= p`.
+ * Reject non-compressed encodings and encodings whose field-coordinate value (with flag bits
+ * cleared) is `>= p`.
  *
  * @remarks
- * @noble/curves silently reduces field coordinates modulo `p` rather than rejecting non-canonical
- * encodings ("`fromBytes()` reduces modulo q instead of rejecting non-canonical encodings"). The
- * BLS12-381 Pairing-Friendly Curves draft and the BLS Signatures draft both require a strict `< p`
- * check, and NUT-00 Point Validation makes it MUST for v3. Without this, two distinct byte strings
- * can decode to the same point (fine for pairing equality, but breaks canonicality for anything
- * that hashes over compressed bytes such as Fiat-Shamir transcripts or future byte-level commits).
+ * NUT-00 Point Validation requires fixed-width compressed BLS12-381 encodings (48-byte G1, 96-byte
+ * G2) with canonical field coordinates strictly below `p`. `@noble/curves` also parses uncompressed
+ * encodings and reduces coordinates modulo `p`, so this guard enforces both invariants upfront.
  */
 function assertCanonicalCoordinates(
   bytes: Uint8Array,
@@ -141,7 +139,9 @@ function assertCanonicalCoordinates(
   coordCount: 1 | 2,
   label: string,
 ): void {
-  if (bytes.length !== width) return; // wrong length is noble's job to flag
+  if (bytes.length !== width) {
+    throw new CTSError(`${label} point must be ${width} bytes (compressed), got ${bytes.length}`);
+  }
   const cleared = new Uint8Array(bytes);
   cleared[0] &= 0b0001_1111; // strip the three top flag bits
   const coordWidth = width / coordCount;
