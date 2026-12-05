@@ -243,7 +243,8 @@ function convertToShortKeysetId(proofs: Proof[]) {
 }
 
 /**
- * Encodes a {@link Token} as a cashu token string.
+ * Encodes a {@link Token} as a cashu token string. Trailing slashes are stripped from `token.mint`
+ * per NUT-00.
  */
 export function getEncodedToken(token: Token, opts?: { removeDleq?: boolean }): string {
   // Normalize amounts for untyped (JS) callers who may pass JSON.parse'd tokens directly.
@@ -327,9 +328,20 @@ const V4_SI_KEYS = ['k', 'e', 'i', 'u', 't'];
 type HeldSpendInfo = SpendInfo & { [UNKNOWN_SI]?: Record<string, unknown> };
 
 function toV4CborTemplate(token: Token): TokenV4Template {
+  if (typeof token.mint !== 'string') {
+    throw new CTSError('Invalid token: mint must be a non-empty string');
+  }
+  // Scan from the end rather than using /\/+$/ so long interior slash runs stay linear.
+  let end = token.mint.length;
+  while (end > 0 && token.mint[end - 1] === '/') {
+    end--;
+  }
+  const mint = token.mint.slice(0, end);
+  if (mint.length === 0) {
+    throw new CTSError('Invalid token: mint must be a non-empty string');
+  }
   // Keyed by token-supplied IDs, so a plain object would resolve `__proto__` etc. to inherited members.
   const idMap = Object.create(null) as { [id: string]: Proof[] };
-  const mint = token.mint;
   for (let i = 0; i < token.proofs.length; i++) {
     const proof = token.proofs[i];
     if (idMap[proof.id]) {
@@ -1108,7 +1120,8 @@ function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof
 }
 
 /**
- * Encodes a {@link Token} as a raw binary token (`craw` + `B` + CBOR).
+ * Encodes a {@link Token} as a raw binary token (`craw` + `B` + CBOR). Trailing slashes are stripped
+ * from `token.mint` per NUT-00.
  */
 export function getEncodedTokenBinary(token: Token): Uint8Array {
   const utf8Encoder = new TextEncoder();
