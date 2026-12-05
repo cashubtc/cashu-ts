@@ -579,4 +579,13 @@ describe('restore', () => {
     // a fractional gap would leave the probe width and gap count fractional
     await expect(wallet.batchRestore({ gapLimit: 2.5 })).rejects.toThrow(/gapLimit/);
   });
+
+  test('gapLimit Infinity needs a maxCounter to end the scan', async () => {
+    const wallet = new Wallet(mint, { unit, bip39seed: randomBytes(64) });
+    await wallet.loadMint();
+    const restore = vi.spyOn(wallet.mint, 'restore');
+    await expect(wallet.batchRestore({ gapLimit: Infinity })).rejects.toThrow(/needs a maxCounter/);
+    await expect(wallet.restoreAll({ gapLimit: Infinity })).rejects.toThrow(/needs a maxCounter/);
+    expect(restore).not.toHaveBeenCalled();
+  });
 });
