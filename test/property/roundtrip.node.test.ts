@@ -20,13 +20,13 @@ import { DUMMY_TEST_KEYSET } from '../consts';
 
 import { amount, creqAOptions, creqBOptions, hex, proof, text, token } from './arbitraries';
 
-// Tokens group proofs by keyset and carry witnesses as JSON text, so compare in that form.
+// Tokens strip trailing slashes from mint (NUT-00), group proofs by keyset, and carry witnesses as JSON text.
 function asTransported(t: Token): Token {
   const proofs = t.proofs.map((p): Proof => {
     if (p.witness === undefined || typeof p.witness === 'string') return p;
     return { ...p, witness: JSON.stringify(p.witness) };
   });
-  return { ...t, proofs: bySecret(proofs) };
+  return { ...t, mint: t.mint.replace(/\/+$/, ''), proofs: bySecret(proofs) };
 }
 
 // creqB strings cap at 1023 characters; how oversize requests fail is a rejection property.
