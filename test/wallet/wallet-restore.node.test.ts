@@ -101,6 +101,27 @@ describe('Restoring deterministic proofs', () => {
   });
 });
 
+describe('batchRestore arguments', () => {
+  test.each([
+    ['an unbounded gapLimit', Infinity, 50],
+    ['a zero gapLimit', 0, 50],
+    ['a fractional gapLimit', 2.5, 50],
+    ['a NaN gapLimit', NaN, 50],
+    ['a zero batchSize', 100, 0],
+    ['a negative batchSize', 100, -5],
+    ['a fractional batchSize', 100, 0.5],
+    ['an unbounded batchSize', 100, Infinity],
+  ])('rejects %s without scanning', async (_, gapLimit, batchSize) => {
+    const wallet = new Wallet(mint);
+    await wallet.loadMint();
+    const mockRestore = vi.spyOn(wallet, 'restore').mockResolvedValue({ proofs: [] });
+    await expect(wallet.batchRestore(gapLimit, batchSize)).rejects.toThrow(
+      /must be positive integers/,
+    );
+    expect(mockRestore).not.toHaveBeenCalled();
+  });
+});
+
 describe('restore', () => {
   test('sends zero-amount blanks and maps signatures to proofs', async () => {
     const wallet = new Wallet(mint, { unit, bip39seed: randomBytes(32), logger });

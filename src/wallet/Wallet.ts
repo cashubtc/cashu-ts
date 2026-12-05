@@ -2260,6 +2260,11 @@ class Wallet {
     keysetId?: string,
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
     const size = batchSize ?? this.maxArrayLength;
+    // A zero batch never advances the counter and an unbounded gap never closes.
+    this.failIf(
+      !Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(gapLimit) || gapLimit < 1,
+      'batchSize and gapLimit must be positive integers',
+    );
     const requiredEmptyBatches = Math.ceil(gapLimit / size);
     // Pin the scan: a keychain repair mid-scan can rebind an auto-bound wallet
     const scanKeyset = keysetId ?? this.keysetId;
