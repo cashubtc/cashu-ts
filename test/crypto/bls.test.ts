@@ -108,19 +108,52 @@ describe('point parsing rejects the identity', () => {
     expect(() => pointFromHexG2(G2_ZERO_HEX)).toThrow(/G2 point at infinity/);
   });
 
-  test('over-length G1 hex defers to noble, not the canonical-range check', () => {
-    // Wrong-length input must skip the canonical check (that is noble's job to flag). First 48
-    // bytes here exceed p, so dropping the length guard would misreport it as non-canonical
-    // (CTSError) instead of letting noble's decoder reject the length (plain Error).
+  test('over-length G1 hex throws CTSError on length, not the canonical-range check', () => {
+    // Wrong-length input must fail the compressed-width check before the coordinate range check.
+    // First 48 bytes here exceed p, so dropping the length guard would misreport it as
+    // non-canonical instead of wrong length.
     const overlong = 'ff'.repeat(48) + '00'.repeat(12); // 60 bytes; first 48 (top bits cleared) >= p
-    let err: unknown;
-    try {
-      pointFromHexG1(overlong);
-    } catch (e) {
-      err = e;
-    }
-    expect(err).toBeInstanceOf(Error);
-    expect(err).not.toBeInstanceOf(CTSError);
+    expect(() => pointFromHexG1(overlong)).toThrow(CTSError);
+    expect(() => pointFromHexG1(overlong)).toThrow(
+      /G1 point must be 48 bytes \(compressed\), got 60/,
+    );
+  });
+
+  test('under-length G1 and G2 hex throw CTSError on length', () => {
+    const shortG1 = '00'.repeat(33);
+    const shortG2 = '00'.repeat(48);
+    expect(() => pointFromHexG1(shortG1)).toThrow(CTSError);
+    expect(() => pointFromHexG1(shortG1)).toThrow(
+      /G1 point must be 48 bytes \(compressed\), got 33/,
+    );
+    expect(() => pointFromHexG2(shortG2)).toThrow(CTSError);
+    expect(() => pointFromHexG2(shortG2)).toThrow(
+      /G2 point must be 96 bytes \(compressed\), got 48/,
+    );
+  });
+
+  test('pointFromHexG1 rejects uncompressed 96-byte G1 points (C and B_)', () => {
+    const uncompressedC = bytesToHex(pointFromHexG1(NUTS_C_HEX).toBytes(false));
+    const uncompressedB_ = bytesToHex(pointFromHexG1(NUTS_B_HEX).toBytes(false));
+    expect(uncompressedC).toHaveLength(192);
+    expect(uncompressedB_).toHaveLength(192);
+    expect(() => pointFromHexG1(uncompressedC)).toThrow(CTSError);
+    expect(() => pointFromHexG1(uncompressedC)).toThrow(
+      /G1 point must be 48 bytes \(compressed\), got 96/,
+    );
+    expect(() => pointFromHexG1(uncompressedB_)).toThrow(CTSError);
+    expect(() => pointFromHexG1(uncompressedB_)).toThrow(
+      /G1 point must be 48 bytes \(compressed\), got 96/,
+    );
+  });
+
+  test('pointFromHexG2 rejects uncompressed 192-byte G2 points (K2)', () => {
+    const uncompressedK2 = bytesToHex(pointFromHexG2(NUTS_K_HEX).toBytes(false));
+    expect(uncompressedK2).toHaveLength(384);
+    expect(() => pointFromHexG2(uncompressedK2)).toThrow(CTSError);
+    expect(() => pointFromHexG2(uncompressedK2)).toThrow(
+      /G2 point must be 96 bytes \(compressed\), got 192/,
+    );
   });
 
   // NUT-00 Point Validation: encodings whose stripped field coordinate is >= p must be rejected.
