@@ -73,6 +73,15 @@ export function proof(id: fc.Arbitrary<string>, amounts = amount): fc.Arbitrary<
   );
 }
 
+// V4 tokens strip trailing slashes from mint (NUT-00), so an all-slash mint has no valid form.
+// Append 0–3 trailing slashes explicitly so round-trip properties exercise slash stripping.
+const mint = fc
+  .tuple(
+    text.filter((s) => !s.endsWith('/')),
+    fc.integer({ min: 0, max: 3 }),
+  )
+  .map(([base, slashes]) => base + '/'.repeat(slashes));
+
 /**
  * Tokens with distinct secrets and keyset ids that stay distinct when shortened to 8 bytes.
  */
@@ -83,7 +92,7 @@ export const token: fc.Arbitrary<{ token: Token; keysetIds: string[] }> = fc
       keysetIds: fc.constant(keysetIds),
       token: fc.record(
         {
-          mint: text,
+          mint,
           unit: text,
           memo: text,
           proofs: fc.uniqueArray(proof(fc.constantFrom(...keysetIds)), {
