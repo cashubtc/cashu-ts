@@ -2699,6 +2699,11 @@ class Wallet {
         gapLimit < 1,
       `batchSize must be a positive integer up to ${this.maxArrayLength} and gapLimit a positive integer or Infinity`,
     );
+    // With the gap rule off, only maxCounter can end the scan.
+    this.failIf(
+      gapLimit === Infinity && config?.maxCounter == null,
+      'gapLimit: Infinity needs a maxCounter to end the scan',
+    );
     const probeSize = Math.min(gapLimit, this.maxArrayLength);
     const restoredProofs: Proof[] = [];
 

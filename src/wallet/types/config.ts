@@ -22,7 +22,7 @@ export type RestoreConfig = {
 export type BatchRestoreConfig = {
   /**
    * Consecutive empty counters that end the scan. A floor, not an exact ceiling: batches already in
-   * flight past it are still processed. `Infinity` disables the gap rule (use with `maxCounter`).
+   * flight past it are still processed. `Infinity` disables the gap rule and requires `maxCounter`.
    * Default is `300`
    */
   gapLimit?: number;
