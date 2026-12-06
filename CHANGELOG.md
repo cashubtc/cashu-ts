@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.14.2](https://github.com/cashubtc/cashu-ts/compare/v4.14.1...v4.14.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **wallet:** keep the wallet unit and options in withKeyset ([#1580](https://github.com/cashubtc/cashu-ts/issues/1580)) ([bf1bf9d](https://github.com/cashubtc/cashu-ts/commit/bf1bf9d22ade268260be98a695b559975adfc7c2))
+* **wallet:** validate batchRestore gapLimit and batchSize ([#1590](https://github.com/cashubtc/cashu-ts/issues/1590)) ([24e9393](https://github.com/cashubtc/cashu-ts/commit/24e939302949e06c4cb09510a67d3f9567ed9ca3))
+
 ## [4.14.1](https://github.com/cashubtc/cashu-ts/compare/v4.14.0...v4.14.1) (2026-12-01)
 
 
