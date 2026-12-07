@@ -3200,11 +3200,10 @@ class Wallet {
     },
   ): Promise<string | undefined> {
     this.failIf(!this._seed, 'recoverQuoteLockKey requires a seeded wallet');
-    const mintPubkey = this.quoteLockScanScope(options);
-    const found = await scanQuoteLockKey(pubkey, mintPubkey, this._nutrootState(), options);
-    if (!found) return undefined;
-    if (!mintPubkey) return found.privkey;
-    const counterKey = quoteCounterKey(mintPubkey);
+    const published = this.getMintInfo().pubkey;
+    const found = await scanQuoteLockKey(pubkey, published, this._nutrootState(), options);
+    if (!found?.counterKey) return found?.privkey;
+    const { counterKey } = found;
     const before = await this.counters.peekNext(counterKey);
     if (found.counter >= before) {
       // The key was handed out before, so the cursor must not hand it out again.
@@ -3213,30 +3212,6 @@ class Wallet {
       this.on._emitCountersReserved({ counterKey, start: before, count: next - before, next });
     }
     return found.privkey;
-  }
-
-  /**
-   * The mint identity key a quote lock scan runs under, or undefined for the NUT-20 BIP-32 path.
-   */
-  private quoteLockScanScope(options?: {
-    mintPubkey?: string;
-    derivation?: 'hmac' | 'bip32';
-  }): string | undefined {
-    const derivation = options?.derivation ?? 'hmac';
-    this.failIf(
-      derivation !== 'hmac' && derivation !== 'bip32',
-      "recoverQuoteLockKey: derivation must be 'hmac' or 'bip32'",
-    );
-    if (derivation === 'hmac') {
-      return options?.mintPubkey
-        ? normalizeSecpPubkey(options.mintPubkey)
-        : this.requireMintIdentity('recoverQuoteLockKey');
-    }
-    this.failIf(
-      !!options?.mintPubkey,
-      'recoverQuoteLockKey: mintPubkey does not apply to the bip32 derivation',
-    );
-    return undefined;
   }
 
   /**

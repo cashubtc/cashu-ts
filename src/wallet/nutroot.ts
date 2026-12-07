@@ -564,17 +564,25 @@ const QUOTE_SCAN_MIN_DEPTH = 1024;
  * never derived there.
  *
  * @remarks
- * Scans the quote counter of `mintPubkey`, or the NUT-20 BIP-32 path without one. The wallet keeps
- * no cursor for that path, so by default it is scanned to the floor depth.
+ * `publishedMintPubkey` is the mint's NUT-06 `pubkey`, the default scope. `counterKey` is absent
+ * for the NUT-20 BIP-32 path, which the wallet keeps no cursor for, so by default it is scanned to
+ * the floor depth.
  */
 export async function scanQuoteLockKey(
   pubkey: string,
-  mintPubkey: string | undefined,
+  publishedMintPubkey: string | undefined,
   state: NutrootWalletState,
-  options?: { signal?: AbortSignal; minCounter?: number; maxCounter?: number },
-): Promise<{ privkey: string; counter: number } | undefined> {
+  options?: {
+    signal?: AbortSignal;
+    mintPubkey?: string;
+    derivation?: 'hmac' | 'bip32';
+    minCounter?: number;
+    maxCounter?: number;
+  },
+): Promise<{ privkey: string; counter: number; counterKey?: string } | undefined> {
   if (!state.seed) fail('recoverQuoteLockKey requires a seeded wallet', state.logger);
   const seed = state.seed;
+  const mintPubkey = quoteLockScanScope(publishedMintPubkey, options, state.logger);
   const derive = mintPubkey
     ? (counter: number) => {
         const privkey = deriveQuoteLockKey(seed, mintPubkey, counter);
@@ -582,7 +590,8 @@ export async function scanQuoteLockKey(
       }
     : createKeyPairDeriver(seed, 'QuoteLock');
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
-  const next = mintPubkey ? await state.counters.peekNext(quoteCounterKey(mintPubkey)) : 0;
+  const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;
+  const next = counterKey ? await state.counters.peekNext(counterKey) : 0;
   const depth = Math.max(next + QUOTE_SCAN_HEADROOM, QUOTE_SCAN_MIN_DEPTH);
   const first = options?.minCounter ?? 0;
   const last = options?.maxCounter ?? first + depth - 1;
@@ -598,9 +607,42 @@ export async function scanQuoteLockKey(
   for (let counter = first; counter <= last; counter++) {
     await step();
     const key = derive(counter);
-    if (key.pubkey === normalizedPubkey) return { privkey: key.privkey, counter };
+    if (key.pubkey === normalizedPubkey) return { privkey: key.privkey, counter, counterKey };
   }
   return undefined;
+}
+
+/**
+ * The mint identity key a quote lock scan runs under, or undefined for the NUT-20 BIP-32 path.
+ */
+function quoteLockScanScope(
+  publishedMintPubkey: string | undefined,
+  options: { mintPubkey?: string; derivation?: 'hmac' | 'bip32' } | undefined,
+  logger: Logger,
+): string | undefined {
+  const derivation = options?.derivation ?? 'hmac';
+  failIf(
+    derivation !== 'hmac' && derivation !== 'bip32',
+    "recoverQuoteLockKey: derivation must be 'hmac' or 'bip32'",
+    logger,
+  );
+  if (derivation === 'bip32') {
+    failIf(
+      !!options?.mintPubkey,
+      'recoverQuoteLockKey: mintPubkey does not apply to the bip32 derivation',
+      logger,
+    );
+    return undefined;
+  }
+  // The published pubkey is taken as is until mint info signatures are verified.
+  const scope = options?.mintPubkey || publishedMintPubkey;
+  if (!scope) {
+    fail(
+      'recoverQuoteLockKey: the mint publishes no NUT-06 pubkey to scope quote lock keys to',
+      logger,
+    );
+  }
+  return normalizeSecpPubkey(scope);
 }
 
 /**
