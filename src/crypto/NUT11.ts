@@ -1004,9 +1004,12 @@ export function buildP2PKSigAllMessageV0(
   quoteId?: string,
 ): string {
   const parts: string[] = [];
-  // Concat inputs: secret_0 || C_0 ...
+  // Concat inputs: secret_0 || C_0 ... C is lowercase, as the wallet sends it (NUT-11).
   for (const p of inputs) {
-    parts.push(p.secret, p.C);
+    if (typeof p.C !== 'string') {
+      throw new CTSError('SIG_ALL input C must be a hex string');
+    }
+    parts.push(p.secret, p.C.toLowerCase());
   }
   // Concat outputs: amount_0 ||  B_0 ...
   for (const o of outputs) {

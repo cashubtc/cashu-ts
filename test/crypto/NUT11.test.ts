@@ -966,13 +966,13 @@ describe('buildP2PKSigAllMessageV0, SIG_ALL aggregation', () => {
     ({ blindedMessage: { amount, B_ } }) as any;
 
   test('concatenates inputs then outputs, no separators, in given order', () => {
-    const inputs = [mkProof('sA', 'CA'), mkProof('sB', 'CB')];
+    const inputs = [mkProof('sA', 'ca'), mkProof('sB', 'cb')];
     const outputs = [mkOutput(2, 'B2'), mkOutput(5, 'B5')];
 
     const msg = buildP2PKSigAllMessageV0(inputs, outputs);
 
     // manual expectation, inputs first, then outputs, no separators
-    const expected = ['sA', 'CA', 'sB', 'CB', '2', 'B2', '5', 'B5'].join('');
+    const expected = ['sA', 'ca', 'sB', 'cb', '2', 'B2', '5', 'B5'].join('');
     expect(msg).toBe(expected);
   });
 

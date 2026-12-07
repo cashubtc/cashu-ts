@@ -2525,6 +2525,8 @@ class Wallet {
       const witness = this._normalizeWitness(p);
       const { dleq, p2pk_e, spend_info, ...rest } = p; // isolate the wallet-side fields
       let newProof: Proof = { ...rest, witness }; // add back normalized witness
+      // Legacy SIG_ALL signs C as text, lowercase; send the spelling that was signed.
+      if (typeof rest.C === 'string') newProof.C = rest.C.toLowerCase();
       if (keepP2pkE && p2pk_e) newProof = { ...newProof, p2pk_e };
       if (keepDleq && hasCompleteDleq(p)) newProof = { ...newProof, dleq };
       if (keepSpendInfo && spend_info) newProof = { ...newProof, spend_info };
