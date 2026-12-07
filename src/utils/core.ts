@@ -926,11 +926,14 @@ function stripTrailingSlashes(s: string): string {
  *
  *     normalizeMintUrl('https://Mint.Example.COM/'); // 'https://mint.example.com'
  *
- * @throws CTSError if the URL is invalid, non-http(s), over 2048 characters, or contains
- *   credentials, query, fragment, or percent-encoded characters in the path.
+ * @throws CTSError if the URL is not a string, invalid, non-http(s), over 2048 characters, or
+ *   contains credentials, query, fragment, or percent-encoded characters in the path.
  */
 export function normalizeMintUrl(url: string): string {
-  if (typeof url === 'string' && url.length > MAX_MINT_URL_LENGTH) {
+  if (typeof url !== 'string') {
+    throw new CTSError('Mint URL must be a string');
+  }
+  if (url.length > MAX_MINT_URL_LENGTH) {
     throw new CTSError(`Mint URL exceeds ${MAX_MINT_URL_LENGTH} characters`);
   }
   let parsed: URL;

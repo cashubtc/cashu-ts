@@ -2473,6 +2473,11 @@ describe('normalizeMintUrl', () => {
     expect(normalizeMintUrl(atLimit)).toBe(atLimit);
     expect(() => normalizeMintUrl(atLimit + 'a')).toThrow('Mint URL exceeds 2048 characters');
   });
+  test('rejects a non-string, even one that stringifies to a URL', async () => {
+    for (const bad of [undefined, null, 123, new URL('https://mint.example.com')]) {
+      expect(() => normalizeMintUrl(bad as unknown as string)).toThrow('Mint URL must be a string');
+    }
+  });
   test('throws on malformed URL', async () => {
     expect(() => normalizeMintUrl('not-a-url')).toThrow('Invalid mint URL: not-a-url');
   });
