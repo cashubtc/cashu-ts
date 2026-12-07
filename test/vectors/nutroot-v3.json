@@ -704,7 +704,7 @@
     ]
   },
   "rejections": {
-    "comment": "Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.",
+    "comment": "Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10), and script_path_signatures, a 2-of-2 with its signatures out of key order and a 1-of-2 with a second entry that does not verify (it is key 4 over the 2-of-2 script digest). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.",
     "leaves": {
       "threshold_missing_n": "000104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
       "after_missing_time": "00020200010104002102f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
@@ -732,6 +732,32 @@
           },
           "signatures": [
             "b0656dbde143bd6825e141551cae68f1428a62ee1d74c0f8df8f735d5841471d6f20f3946658bdad225b6b30dc90cea956a0aede132edf6eb1415f95afb30ca2"
+          ]
+        }
+      },
+      "script_path_signatures": {
+        "input_digest": "e1d7170b89a2b6eedec90453e32b6c320dfadd590e6a6454bddec95a0e3834cd",
+        "threshold_2of2": {
+          "leaf": "00010200010204004202f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f902e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13",
+          "script_digest": "607bf71498a28e7dcfbb70972288fd91a993a156e854184330dbb9f3df64d5c5",
+          "valid": [
+            "828e384961cb05a019d18a9b0512e7ca83aa2c243d42f91ed674073a3712433c6c5a2c2a3618a24f6d819b81ce3a78403a21fd0f0f8664487ef06cf98ef45275",
+            "f1c05e1cebb17b327f4905626a2226831346c2e1d18150c6d561e2f11f34112fcc4c880e39c545e36408c60fc0a792d6ff2dacfd7ea52bd14b805e459cb835de"
+          ],
+          "out_of_order": [
+            "f1c05e1cebb17b327f4905626a2226831346c2e1d18150c6d561e2f11f34112fcc4c880e39c545e36408c60fc0a792d6ff2dacfd7ea52bd14b805e459cb835de",
+            "828e384961cb05a019d18a9b0512e7ca83aa2c243d42f91ed674073a3712433c6c5a2c2a3618a24f6d819b81ce3a78403a21fd0f0f8664487ef06cf98ef45275"
+          ]
+        },
+        "threshold_1of2": {
+          "leaf": "00010200010104004202f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f902e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13",
+          "script_digest": "beb3672bc48b171417205e80e9729d961a5a26d32972a4b0f5c4ad82bde6db9c",
+          "valid": [
+            "5c8e2a2f05a0bb83ac4e5b0e1843c075be39796ef923728905e60616b48905c0364da419e21264de404280cfed6c384988471e31455fa69a81deef7259454708"
+          ],
+          "entry_does_not_verify": [
+            "5c8e2a2f05a0bb83ac4e5b0e1843c075be39796ef923728905e60616b48905c0364da419e21264de404280cfed6c384988471e31455fa69a81deef7259454708",
+            "f1c05e1cebb17b327f4905626a2226831346c2e1d18150c6d561e2f11f34112fcc4c880e39c545e36408c60fc0a792d6ff2dacfd7ea52bd14b805e459cb835de"
           ]
         }
       }
