@@ -681,6 +681,48 @@ describe('transcript input guards', () => {
     ).toThrow(/>= 0|non-negative/);
   });
 
+  test('a repeated output B_ is refused, whatever its amount', () => {
+    expect(() =>
+      buildTransactionTranscript({
+        proofInputs: [input],
+        blindedOutputs: [out, { ...out, amount: 2n }],
+      }),
+    ).toThrow('repeats a blinded output');
+  });
+
+  test('a repeat spelled in another hex case is still a repeat', () => {
+    expect(() =>
+      buildTransactionTranscript({
+        proofInputs: [input],
+        blindedOutputs: [out, { ...out, B_: out.B_.toUpperCase() }],
+      }),
+    ).toThrow('repeats a blinded output');
+    expect(() =>
+      buildTransactionTranscript({
+        proofInputs: [input, { ...input, Y: input.Y.toUpperCase() }],
+        blindedOutputs: [out],
+      }),
+    ).toThrow('repeats a proof input');
+  });
+
+  test('a repeated melt quote id is refused', () => {
+    const quote = { amount: 1n, quoteId: 'q1' };
+    expect(() =>
+      buildTransactionTranscript({
+        proofInputs: [input],
+        meltQuoteOutputs: [quote, { ...quote, amount: 2n }],
+      }),
+    ).toThrow('repeats a melt quote output');
+    // Distinct quotes and outputs still build.
+    expect(
+      buildTransactionTranscript({
+        proofInputs: [input],
+        blindedOutputs: [out, { ...out, B_: 'cc'.repeat(48) }],
+        meltQuoteOutputs: [quote, { ...quote, quoteId: 'q2' }],
+      }).length,
+    ).toBeGreaterThan(0);
+  });
+
   test('an empty quote id is refused', () => {
     expect(() =>
       buildTransactionTranscript({

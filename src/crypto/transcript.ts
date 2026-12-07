@@ -217,19 +217,27 @@ export function buildTransactionTranscript(tx: TransactionShape): Uint8Array {
   if (blinded.length + meltQuotes.length === 0) {
     throw new CTSError('Transaction requires at least one output');
   }
-  // NUT-00: the same proof or quote twice would sign one input digest for two inputs.
-  if (new Set(proofs.map((p) => p.Y)).size !== proofs.length) {
+  // Built first so every Y and B_ is known hex before the repeat checks compare them.
+  const records = [
+    ...proofs.map(proofInputContainer),
+    ...mintQuotes.map(mintQuoteInputContainer),
+    ...blinded.map(blindedOutputContainer),
+    ...meltQuotes.map(meltQuoteOutputContainer),
+  ];
+  // NUT-00 refuses a repeated element. Hex is compared without case, as the container bytes are.
+  if (new Set(proofs.map((p) => p.Y.toLowerCase())).size !== proofs.length) {
     throw new CTSError('Transaction repeats a proof input');
   }
   if (new Set(mintQuotes.map((q) => q.quoteId)).size !== mintQuotes.length) {
     throw new CTSError('Transaction repeats a mint quote input');
   }
-  return concatBytes(
-    ...proofs.map(proofInputContainer),
-    ...mintQuotes.map(mintQuoteInputContainer),
-    ...blinded.map(blindedOutputContainer),
-    ...meltQuotes.map(meltQuoteOutputContainer),
-  );
+  if (new Set(blinded.map((o) => o.B_.toLowerCase())).size !== blinded.length) {
+    throw new CTSError('Transaction repeats a blinded output');
+  }
+  if (new Set(meltQuotes.map((q) => q.quoteId)).size !== meltQuotes.length) {
+    throw new CTSError('Transaction repeats a melt quote output');
+  }
+  return concatBytes(...records);
 }
 
 /**
