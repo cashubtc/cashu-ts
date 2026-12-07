@@ -186,6 +186,16 @@ describe('swap preview replay', () => {
     expect(hasP2PKSignedProof(pub(2), wire.inputs[0], digest)).toBe(true);
   });
 
+  test('a C that is not a string goes out unchanged, for the mint to refuse', async () => {
+    const { wallet, bodies } = walletCapturingSwaps(legacyId);
+    const proof = { ...locked(createP2PKsecret(pub(2))), C: 7 } as unknown as Proof;
+    const { preview } = await wallet.prepareSwapToSend(1, [proof]);
+
+    await completeLosingResponse(wallet, preview, priv(2));
+
+    expect((JSON.parse(bodies[0]) as { inputs: Array<{ C: unknown }> }).inputs[0].C).toBe(7);
+  });
+
   test('a receiver-keyed v3 input needs the key to sign, not to replay', async () => {
     const { wallet, bodies } = walletCapturingSwaps(v3Id);
     const { secret, E } = deriveReceiverKeyedSecret(pub(2));

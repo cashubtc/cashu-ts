@@ -976,6 +976,13 @@ describe('buildP2PKSigAllMessageV0, SIG_ALL aggregation', () => {
     expect(msg).toBe(expected);
   });
 
+  test('lowercases C and refuses one that is not a string', () => {
+    expect(buildP2PKSigAllMessageV0([mkProof('s', 'CA')], [])).toBe('sca');
+    expect(() => buildP2PKSigAllMessageV0([{ secret: 's' } as never], [])).toThrow(
+      'SIG_ALL input C must be a hex string',
+    );
+  });
+
   test('appends quoteId at the end when provided', () => {
     const inputs = [mkProof('s1', 'C1')];
     const outputs = [mkOutput(1, 'B1')];
