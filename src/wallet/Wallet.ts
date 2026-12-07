@@ -3877,6 +3877,7 @@ class Wallet {
   ): Promise<Proof[]> {
     this.assertPreviewMint(mintPreview);
     const { quote, outputData, method, signature, legacySignature } = mintPreview;
+    this.assertUniqueOutputSecrets(outputData);
     const request: MintRequest = {
       quote: quote.quote,
       outputs: outputData.map((d) => d.blindedMessage),
@@ -4139,6 +4140,7 @@ class Wallet {
   ): Promise<Proof[]> {
     this.assertPreviewMint(batchPreview);
     const { method, quotes, amounts, outputData, signatures, legacySignatures } = batchPreview;
+    this.assertUniqueOutputSecrets(outputData);
     const request: BatchMintRequest = {
       quotes: quotes.map((q) => q.quote),
       quote_amounts: amounts,
