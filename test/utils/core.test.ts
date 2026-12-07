@@ -16,6 +16,7 @@ import {
   hashToCurveBls,
   blindMessageBls,
   createBlindSignatureBls,
+  pointFromHexG2,
   unblindSignatureBls,
 } from '../../src/crypto';
 import { CTSError } from '../../src/model/Errors';
@@ -1249,6 +1250,29 @@ describe('test zero-knowledge utilities', () => {
       // Wrong length (66 hex would be a secp point); pointFromHexG2 throws inside try/catch.
       const keyset = { id: v3Id, unit: 'sat', keys: { [1]: '00'.repeat(33) } };
       expect((await firstError(v3Proof, keyset))?.message).toMatch(/invalid DLEQ/);
+    });
+
+    test('verifyReceivedProofs rejects a v3 proof with an uncompressed G1 C', async () => {
+      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
+      const uncompressedC = hashToCurveBls(new TextEncoder().encode(v3Secret))
+        .multiply(2n)
+        .toHex(false);
+      expect(uncompressedC).toHaveLength(192);
+      const { valid, invalid } = await utils.verifyReceivedProofs(
+        [{ ...v3Proof, C: uncompressedC }],
+        () => keyset,
+      );
+      expect(valid).toHaveLength(0);
+      expect(invalid).toHaveLength(1);
+    });
+
+    test('verifyReceivedProofs rejects a v3 proof when keyset K2 is uncompressed G2', async () => {
+      const uncompressedK2 = bytesToHex(pointFromHexG2(v3K2).toBytes(false));
+      expect(uncompressedK2).toHaveLength(384);
+      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: uncompressedK2 } };
+      const { valid, invalid } = await utils.verifyReceivedProofs([v3Proof], () => keyset);
+      expect(valid).toHaveLength(0);
+      expect(invalid).toHaveLength(1);
     });
   });
 
