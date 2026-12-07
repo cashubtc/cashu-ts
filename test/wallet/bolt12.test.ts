@@ -525,7 +525,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
     const proof: Proof = {
       amount: Amount.from(128),
       secret: 'secret1',
-      C: 'C1',
+      C: 'c1',
       id: '00bd033559de27d0',
     };
     const res = await wallet.meltProofsBolt12(meltQuote as any, [proof]);

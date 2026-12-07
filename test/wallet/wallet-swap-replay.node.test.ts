@@ -12,13 +12,18 @@ import {
   type MeltQuoteBaseResponse,
   type Proof,
   type RequestFn,
+  type SerializedBlindedMessage,
   type SerializedSwapPreview,
   type SwapPreview,
 } from '../../src';
-import { schnorrSignDigest } from '../../src/crypto/core';
+import { computeMessageDigest, schnorrSignDigest } from '../../src/crypto/core';
 import { hashToCurveBls } from '../../src/crypto/curve_bls';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
-import { createP2PKsecret } from '../../src/crypto/NUT11';
+import {
+  buildP2PKSigAllMessageV0,
+  createP2PKsecret,
+  hasP2PKSignedProof,
+} from '../../src/crypto/NUT11';
 import { deriveReceiverKeyedSecret, type NutrootLeaf } from '../../src/crypto/nutroot';
 import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 
@@ -159,6 +164,36 @@ describe('swap preview replay', () => {
 
     expect(witnessOnWire(bodies[0])).toBeDefined();
     expect(bodies[1]).toBe(bodies[0]);
+  });
+
+  test('a SIG_ALL input with uppercase C is sent and signed in lowercase', async () => {
+    const { wallet, bodies } = walletCapturingSwaps(legacyId);
+    const secret = createP2PKsecret(pub(2), [['sigflag', 'SIG_ALL']]);
+    const proof = { ...locked(secret), C: pub(7).toUpperCase() };
+    const { preview } = await wallet.prepareSwapToSend(1, [proof]);
+
+    await completeLosingResponse(wallet, preview, priv(2));
+
+    const wire = JSON.parse(bodies[0]) as { inputs: Proof[]; outputs: SerializedBlindedMessage[] };
+    expect(wire.inputs[0].C).toBe(pub(7));
+    // The message a mint builds from the request as sent, either as written or lowercased.
+    const digest = computeMessageDigest(
+      buildP2PKSigAllMessageV0(
+        wire.inputs,
+        wire.outputs.map((blindedMessage) => ({ blindedMessage })),
+      ),
+    );
+    expect(hasP2PKSignedProof(pub(2), wire.inputs[0], digest)).toBe(true);
+  });
+
+  test('a C that is not a string goes out unchanged, for the mint to refuse', async () => {
+    const { wallet, bodies } = walletCapturingSwaps(legacyId);
+    const proof = { ...locked(createP2PKsecret(pub(2))), C: 7 } as unknown as Proof;
+    const { preview } = await wallet.prepareSwapToSend(1, [proof]);
+
+    await completeLosingResponse(wallet, preview, priv(2));
+
+    expect((JSON.parse(bodies[0]) as { inputs: Array<{ C: unknown }> }).inputs[0].C).toBe(7);
   });
 
   test('a receiver-keyed v3 input needs the key to sign, not to replay', async () => {

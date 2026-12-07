@@ -132,6 +132,16 @@ describe('SigAll — computeDigests', () => {
   });
 });
 
+describe('SigAll — input C case', () => {
+  test('a co-signer signs the lowercase C a wallet sends, whatever case the package carries', () => {
+    const upper = { secret: sigAllSecret, C: dummyC.toUpperCase() };
+    const lower = { secret: sigAllSecret, C: dummyC };
+    expect(SigAll.computeDigests([upper], [dummyBlindedMessage]).v0).toBe(
+      SigAll.computeDigests([lower], [dummyBlindedMessage]).v0,
+    );
+  });
+});
+
 describe('SigAll — extractSwapPackage', () => {
   test('produces valid package shape', () => {
     const pkg = SigAll.extractSwapPackage(makeSwapPreview());
