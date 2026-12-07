@@ -105,6 +105,18 @@ describe('restoreSwapPreview', () => {
     expect(send.every((p) => !kept.has(p.secret))).toBe(true);
   });
 
+  test('matches a reply that echoes B_ in uppercase', async () => {
+    restoringMint((outputs) => signAll(outputs.map((o) => ({ ...o, B_: o.B_.toUpperCase() }))));
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const preview = await sendPreview();
+
+    const { keep, send } = await wallet.restoreSwapPreview(preview);
+
+    expect(total(send).equals(2)).toBe(true);
+    expect(total(keep).equals(1)).toBe(true);
+  });
+
   test('attributes a same-amount output by B_, not by amount', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();

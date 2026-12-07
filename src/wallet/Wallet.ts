@@ -61,7 +61,7 @@ import {
   isMintOperationError,
 } from '../model/Errors';
 import { MintInfo } from '../model/MintInfo';
-import { OutputData, type OutputDataLike } from '../model/OutputData';
+import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
 import { nut10ToP2PKOptions, type PaymentRequest } from '../model/PaymentRequest';
 import type {
@@ -1383,6 +1383,8 @@ class Wallet {
     // blinding factors gives different `B_`, so both get signed. It surfaces only when the first
     // spend burns the shared `Y`, mint-wide and permanently (NUT-10).
     this.assertUniqueOutputSecrets(outputData);
+    // Refuse a bad B_ now, so no preview exists for anyone to sign over.
+    outputsForWire(outputData);
     for (const [i, output] of outputData.entries()) {
       // The built-in creators already hold to this; a custom output or factory may not.
       this.failIf(
@@ -1442,7 +1444,7 @@ class Wallet {
       keepVector: sortedKeepVector,
       indices,
     } = orderOutputsForPayload(keepOutputs, sendOutputs);
-    const outputs = sortedOutputData.map((d) => d.blindedMessage);
+    const outputs = outputsForWire(sortedOutputData);
     // this._logger.debug('createSwapTransaction:', {
     //   indices,
     //   sortedKeepVector,
@@ -2150,7 +2152,13 @@ class Wallet {
     const [first, ...rest] = normalizedProofs;
     let signedFirst = first;
     const digests = [
-      computeMessageDigest(buildP2PKSigAllMessageV0(normalizedProofs, outputData, quoteId)),
+      computeMessageDigest(
+        buildP2PKSigAllMessageV0(
+          normalizedProofs,
+          outputsForWire(outputData).map((blindedMessage) => ({ blindedMessage })),
+          quoteId,
+        ),
+      ),
     ];
     for (const digest of digests) {
       signedFirst = cryptoSignP2PKProofs([signedFirst], privkey, this._logger, digest)[0];
@@ -2854,12 +2862,13 @@ class Wallet {
     }
 
     // One request per maxArrayLength outputs, merged so pairing by B_ still covers the whole range
+    const messages = outputsForWire(outputData);
     let outputs: SerializedBlindedMessage[] = [];
     let signatures: SerializedBlindedSignature[] = [];
     const limit = this.maxArrayLength;
-    for (let i = 0; i < outputData.length; i += limit) {
+    for (let i = 0; i < messages.length; i += limit) {
       const part = await this.mint.restore(
-        { outputs: outputData.slice(i, i + limit).map((d) => d.blindedMessage) },
+        { outputs: messages.slice(i, i + limit) },
         { signal: config?.signal },
       );
       outputs = outputs.concat(part.outputs);
@@ -2900,7 +2909,7 @@ class Wallet {
     this.assertUniqueOutputSecrets(outputData);
 
     const response = await this.mint.restore(
-      { outputs: outputData.map((d) => d.blindedMessage) },
+      { outputs: outputsForWire(outputData) },
       { signal: opts?.signal },
     );
     // The mint replies only for outputs it signed, in any order, so match them back by B_.
@@ -2994,10 +3003,7 @@ class Wallet {
       opts,
     );
 
-    const response = await this.mint.restore(
-      { outputs: outputs.map((d) => d.blindedMessage) },
-      { signal },
-    );
+    const response = await this.mint.restore({ outputs: outputsForWire(outputs) }, { signal });
     await this._ensureKeysetsForSignatures(response.signatures);
     // outputCounters is ascending, so the last signed index carries the highest live counter
     const { proofs, lastIndex } = await proofsFromRestoreResponse(
@@ -3744,7 +3750,7 @@ class Wallet {
     });
 
     const outputs = this.createOutputData(mintAmount, keyset, mintOT);
-    const blindedMessages = outputs.map((d) => d.blindedMessage);
+    const blindedMessages = outputsForWire(outputs);
     const v3 = this.mintsOntoV3(blindedMessages);
 
     // Sign whenever a privkey or sign callback is provided — quote.pubkey may be absent if only
@@ -3880,7 +3886,7 @@ class Wallet {
     this.assertUniqueOutputSecrets(outputData);
     const request: MintRequest = {
       quote: quote.quote,
-      outputs: outputData.map((d) => d.blindedMessage),
+      outputs: outputsForWire(outputData),
       ...(signature !== undefined ? { signature } : {}),
     };
     // TODO: Remove legacy message support
@@ -4038,7 +4044,7 @@ class Wallet {
 
     // Create consolidated output data
     const outputs = this.createOutputData(totalAmount, keyset, mintOT);
-    const blindedMessages = outputs.map((d) => d.blindedMessage);
+    const blindedMessages = outputsForWire(outputs);
     const v3 = this.mintsOntoV3(blindedMessages);
 
     // Sign each locked quote over ALL blinded messages (NUT-29).
@@ -4144,7 +4150,7 @@ class Wallet {
     const request: BatchMintRequest = {
       quotes: quotes.map((q) => q.quote),
       quote_amounts: amounts,
-      outputs: outputData.map((d) => d.blindedMessage),
+      outputs: outputsForWire(outputData),
       ...(signatures ? { signatures } : {}),
     };
     // TODO: Remove legacy message support
@@ -4735,6 +4741,7 @@ class Wallet {
     // Custom OT is definitive (no extra NUT-08 blanks)
     if (outputType.type === 'custom') {
       outputData = outputType.data;
+      outputsForWire(outputData); // refuse a bad B_ before the preview exists, as createOutputData does
     }
 
     // Create NUT-08 blanks for return of melt change (if supported)
@@ -4834,7 +4841,7 @@ class Wallet {
 
     // Extract vars from MeltPreview
     let inputs = meltPreview.inputs;
-    const outputs = meltPreview.outputData.map((d) => d.blindedMessage);
+    const outputs = outputsForWire(meltPreview.outputData);
     const quote = meltPreview.quote.quote;
 
     // Sign proofs if needed

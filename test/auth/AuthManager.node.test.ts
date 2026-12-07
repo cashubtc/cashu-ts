@@ -83,7 +83,7 @@ const fakeSig = { amount: 1, id: 'k', C_: 'C_' };
 function stubOutputs(n: number, keysetId = '00authkeyset0001') {
   return vi.spyOn(OutputData, 'createRandomData').mockImplementation((): any[] => {
     return Array.from({ length: n }, (_, i) => ({
-      blindedMessage: `BM_${i}`,
+      blindedMessage: { amount: 1, id: keysetId, B_: `b${i}` },
       toProof: () => ({
         id: keysetId,
         C: `C_${i}`,
@@ -1244,7 +1244,7 @@ test('topUp sets Clear-auth header when mint endpoint requires CAT', async () =>
   // Mint one BAT
   vi.spyOn(OutputData, 'createRandomData').mockImplementation((): any[] => [
     {
-      blindedMessage: 'BM',
+      blindedMessage: { amount: 1, id: 'k', B_: 'b0' },
       toProof: () => ({
         id: 'k',
         C: 'C',
