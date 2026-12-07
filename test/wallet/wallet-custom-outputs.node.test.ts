@@ -235,3 +235,44 @@ describe('custom outputs on a keyset other than the wallet default', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('a mint preview that repeats an output secret', () => {
+  const quote = {
+    quote: 'quote-id',
+    unit: 'sat',
+    amount_paid: Amount.from(0),
+    amount_issued: Amount.from(0),
+  };
+  // Same secret, fresh blinding: two B_ the mint would sign, unblinding to one proof.
+  function repeated(): OutputData[] {
+    const [first] = OutputData.createDeterministicData(Amount.from(8), seed, 0, keysFor(dear));
+    const again = OutputData.createSingleRandomData(Amount.from(8), dear.keysetId);
+    return [first, new OutputData(again.blindedMessage, again.blindingFactor, first.secret)];
+  }
+
+  test('is refused by completeMint before the mint is called', async () => {
+    const { wallet, calls } = makeWallet();
+    const data = OutputData.createDeterministicData(Amount.from(16), seed, 0, keysFor(dear));
+    const preview = await wallet.prepareMint('bolt11', 16, quote, undefined, {
+      type: 'custom',
+      data,
+    });
+    await expect(wallet.completeMint({ ...preview, outputData: repeated() })).rejects.toThrow(
+      /Duplicate output secret at index 1/,
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  test('is refused by completeBatchMint before the mint is called', async () => {
+    const { wallet, calls } = makeWallet();
+    const data = OutputData.createDeterministicData(Amount.from(16), seed, 0, keysFor(dear));
+    const preview = await wallet.prepareBatchMint('bolt11', [{ amount: 16, quote }], undefined, {
+      type: 'custom',
+      data,
+    });
+    await expect(wallet.completeBatchMint({ ...preview, outputData: repeated() })).rejects.toThrow(
+      /Duplicate output secret at index 1/,
+    );
+    expect(calls).toHaveLength(0);
+  });
+});
