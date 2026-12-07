@@ -48,16 +48,20 @@ const needed = getP2PKExpectedWitnessPubkeys(proof.secret); // [] when unlocked,
 
 ## NUT-20: lock a mint quote
 
-```typescript
-import { deriveKeyPair } from '@cashu/cashu-ts';
+A seeded wallet derives quote lock keys itself, scoped to the mint (NUT-13 type `0x04`), and tracks the counter for you. It does not issue them on the BIP-32 path above.
 
-const counter = 0; // your next unused quote-lock counter
-const { pubkey, privkey } = deriveKeyPair(seed, 'QuoteLock', counter);
+```typescript
+const { pubkey, privkey } = await wallet.createQuoteLockKey();
 
 const quote = await wallet.createMintQuoteBolt11(64, pubkey);
 // ...pay the quote's BOLT11 invoice...
 const proofs = await wallet.ops.mintBolt11(64, quote).privkey(privkey).run();
+
+// Lost the key? Re-derive it from the seed and the quote's lock pubkey:
+const recovered = await wallet.recoverQuoteLockKey(pubkey);
 ```
+
+The `'QuoteLock'` purpose of `deriveKeyPair` is the NUT-20 BIP-32 path. Use it only to recover a quote another wallet locked on the same seed: `wallet.recoverQuoteLockKey(pubkey, { derivation: 'bip32' })` scans it for you.
 
 ## Counters
 

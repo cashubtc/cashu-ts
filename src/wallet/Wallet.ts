@@ -3147,9 +3147,6 @@ class Wallet {
    * estimation) that must not pollute the recovery scan, or for a mint that publishes no NUT-06
    * `pubkey` to scope the derivation to.
    * @throws {@link CTSError} On a seeded wallet whose mint publishes no `pubkey`, unless `random`.
-   * @experimental Seed derivation follows draft NUT-13 type `0x04` and draft NUT-06 identity
-   *   scoping and may change before GA; a key derived now may then no longer be found by scan, so
-   *   persist the `privkey` with its quote.
    */
   async createQuoteLockKey(opts?: {
     random?: boolean;
@@ -3182,16 +3179,31 @@ class Wallet {
    * strand the key but only this mint's quotes are found. A key found at or past the quote counter
    * moves the counter past it, reported through `countersReserved`. The scan yields every few
    * frames; `signal` stops it with `CallerAbortError`.
+   * @param options.mintPubkey - Scan under this NUT-06 identity key instead of the mint's current
+   *   one, for a quote created before the mint changed it.
+   * @param options.derivation - `'bip32'` scans the NUT-20 BIP-32 path instead, for a quote locked
+   *   by another wallet on the same seed. This wallet never issues on that path and keeps no
+   *   counter for it.
+   * @param options.minCounter - First counter scanned. Default 0.
+   * @param options.maxCounter - Last counter scanned (inclusive). Defaults to 1024 counters from
+   *   `minCounter`, or 128 past the quote counter if that is further.
    * @throws {@link CTSError} On a seedless wallet, which has nothing to scan, or a mint with no
-   *   NUT-06 `pubkey`.
-   * @experimental The scan follows draft NUT-13 type `0x04` and draft NUT-06 identity scoping and
-   *   may change before GA, so it finds only keys derived under the current scheme.
+   *   NUT-06 `pubkey` when no `mintPubkey` is given.
    */
-  async recoverQuoteLockKey(pubkey: string, options?: AbortOptions): Promise<string | undefined> {
+  async recoverQuoteLockKey(
+    pubkey: string,
+    options?: AbortOptions & {
+      mintPubkey?: string;
+      derivation?: 'hmac' | 'bip32';
+      minCounter?: number;
+      maxCounter?: number;
+    },
+  ): Promise<string | undefined> {
     this.failIf(!this._seed, 'recoverQuoteLockKey requires a seeded wallet');
-    const mintPubkey = this.requireMintIdentity('recoverQuoteLockKey');
-    const found = await scanQuoteLockKey(pubkey, mintPubkey, this._nutrootState(), options?.signal);
+    const mintPubkey = this.quoteLockScanScope(options);
+    const found = await scanQuoteLockKey(pubkey, mintPubkey, this._nutrootState(), options);
     if (!found) return undefined;
+    if (!mintPubkey) return found.privkey;
     const counterKey = quoteCounterKey(mintPubkey);
     const before = await this.counters.peekNext(counterKey);
     if (found.counter >= before) {
@@ -3201,6 +3213,30 @@ class Wallet {
       this.on._emitCountersReserved({ counterKey, start: before, count: next - before, next });
     }
     return found.privkey;
+  }
+
+  /**
+   * The mint identity key a quote lock scan runs under, or undefined for the NUT-20 BIP-32 path.
+   */
+  private quoteLockScanScope(options?: {
+    mintPubkey?: string;
+    derivation?: 'hmac' | 'bip32';
+  }): string | undefined {
+    const derivation = options?.derivation ?? 'hmac';
+    this.failIf(
+      derivation !== 'hmac' && derivation !== 'bip32',
+      "recoverQuoteLockKey: derivation must be 'hmac' or 'bip32'",
+    );
+    if (derivation === 'hmac') {
+      return options?.mintPubkey
+        ? normalizeSecpPubkey(options.mintPubkey)
+        : this.requireMintIdentity('recoverQuoteLockKey');
+    }
+    this.failIf(
+      !!options?.mintPubkey,
+      'recoverQuoteLockKey: mintPubkey does not apply to the bip32 derivation',
+    );
+    return undefined;
   }
 
   /**

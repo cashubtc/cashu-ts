@@ -21,7 +21,7 @@ const STANDARD_DERIVATION_PATH = `m/129372'/0'`;
  * `m/129373'/{index}'/0'/0'/{counter}`.
  *
  * - `P2PK`: NUT-11 P2PK signing key.
- * - `QuoteLock`: the legacy NUT-20 quote locking key, kept to recover keys older wallets created. New
+ * - `QuoteLock`: the NUT-20 BIP-32 quote locking key. The wallet does not issue on this path: its
  *   quotes use {@link deriveQuoteLockKey} or a random key.
  */
 export type Bip32KeyPurpose = 'P2PK' | 'QuoteLock';
@@ -118,8 +118,8 @@ export function deriveSecretAndBlindingFactor(
  * `m/129373'/{purpose}'/0'/0'/{counter}` (the counter child is non-hardened).
  *
  * @remarks
- * Used for NUT-11 P2PK keys. The `QuoteLock` purpose is the legacy path NUT-20 no longer issues new
- * quotes under; use it only to recover keys older wallets created, and derive new quote lock keys
+ * Used for NUT-11 P2PK keys. The `QuoteLock` purpose is the NUT-20 BIP-32 path, which the wallet
+ * does not issue on: use it to recover keys other wallets created, and derive new quote lock keys
  * with {@link deriveQuoteLockKey}. Both fields are hex: `pubkey` drops into the lock APIs and
  * `privkey` into `signP2PKProofs`. To scan many counters from the same seed, prefer
  * {@link createKeyPairDeriver}, which caches the shared parent.
@@ -453,8 +453,6 @@ export function deriveLeafKey(
  * two mints. The counter is per mint and not recoverable from the seed alone; recover a key by
  * scanning candidates against the quote's pubkey.
  * @param mintPubkey - The mint's NUT-06 `pubkey` (33-byte compressed, hex).
- * @experimental Follows draft NUT-13 type `0x04` and draft NUT-06 identity scoping; may change
- *   before GA.
  */
 export function deriveQuoteLockKey(
   seed: Uint8Array,
