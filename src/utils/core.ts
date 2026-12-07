@@ -34,6 +34,7 @@ import { decodeCBOR, encodeCBOR } from './cbor';
 import { JSONInt } from './JSONInt';
 import {
   MAX_BOLT11_HRP_LENGTH,
+  MAX_MINT_URL_LENGTH,
   MAX_PAYLOAD_DECODE_ATTEMPTS,
   MAX_PAYLOAD_LENGTH,
   MAX_SPLIT_OUTPUTS,
@@ -907,7 +908,13 @@ export function nullIfUndefined(o: Record<string, unknown>, ...keys: string[]): 
  * @internal
  */
 export function joinUrls(...parts: string[]): string {
-  return parts.map((part: string) => part.replace(/(^\/+|\/+$)/g, '')).join('/');
+  return parts.map((part: string) => stripTrailingSlashes(part.replace(/^\/+/, ''))).join('/');
+}
+
+function stripTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end--;
+  return s.slice(0, end);
 }
 
 /**
@@ -919,10 +926,13 @@ export function joinUrls(...parts: string[]): string {
  *
  *     normalizeMintUrl('https://Mint.Example.COM/'); // 'https://mint.example.com'
  *
- * @throws CTSError if the URL is invalid, non-http(s), or contains credentials, query, fragment, or
- *   percent-encoded characters in the path.
+ * @throws CTSError if the URL is invalid, non-http(s), over 2048 characters, or contains
+ *   credentials, query, fragment, or percent-encoded characters in the path.
  */
 export function normalizeMintUrl(url: string): string {
+  if (typeof url === 'string' && url.length > MAX_MINT_URL_LENGTH) {
+    throw new CTSError(`Mint URL exceeds ${MAX_MINT_URL_LENGTH} characters`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -944,7 +954,7 @@ export function normalizeMintUrl(url: string): string {
   if (/%[0-9a-f]{2}/i.test(parsed.pathname)) {
     throw new CTSError('Mint URL path must not contain percent-encoded characters');
   }
-  return parsed.href.replace(/\/+$/, '');
+  return stripTrailingSlashes(parsed.href);
 }
 
 /**

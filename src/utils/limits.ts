@@ -143,6 +143,13 @@ export const U64_MAX = 2n ** 64n - 1n;
 export const MAX_CBOR_NODES = 262_144;
 
 /**
+ * Upper bound on the length of a mint URL, checked in `normalizeMintUrl` before parsing.
+ *
+ * Real mint URLs run to tens of characters; 2048 is the practical ceiling for URLs in general.
+ */
+export const MAX_MINT_URL_LENGTH = 2_048;
+
+/**
  * Upper bound on a BOLT11 invoice's human-readable prefix, checked before the amount digits reach
  * `BigInt`.
  *
