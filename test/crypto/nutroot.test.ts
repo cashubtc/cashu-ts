@@ -1678,6 +1678,18 @@ describe('validation fails closed (constructor and verifier guards)', () => {
     expect(() => buildNutrootSecret(P1, [])).toThrow(/at least one leaf/);
   });
 
+  test('selectLeafSignatures returns signatures in leaf key order', () => {
+    const digest = sha256(utf8ToBytes('digest'));
+    const leaf: NutrootLeaf = { type: 'threshold', n: 2, keys: [P1, P2] };
+    const sig1 = bytesToHex(schnorr.sign(digest, K1));
+    const sig2 = bytesToHex(schnorr.sign(digest, numberToBytesBE(12n, 32)));
+    expect(selectLeafSignatures(leaf, digest, [sig2, sig1])).toEqual([sig1, sig2]);
+    expect(selectRequiredLeafSignatures(leaf, digest, [sig2, '00'.repeat(64), sig1])).toEqual([
+      sig1,
+      sig2,
+    ]);
+  });
+
   test('countLeafSigners counts distinct satisfied keys, skipping garbage signatures', () => {
     const leaf: NutrootLeaf = { type: 'threshold', n: 1, keys: [P1] };
     const digest = sha256(utf8ToBytes('digest'));

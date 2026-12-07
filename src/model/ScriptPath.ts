@@ -573,13 +573,13 @@ function applyWitnesses(
   return witnessed;
 }
 
-function witnessFor(
-  spend: ScriptPathSpendRequest,
-  tree: string[],
-  leafIndex: number,
-  preimage?: string,
-): string {
-  return buildScriptPathWitness(tree, leafIndex, spend.control.K, spend.signatures, preimage);
+function witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string {
+  assertValidPackage(pkg);
+  const spend = pkg.spends[spendIndex];
+  if (!spend) {
+    throw new CTSError('Signing package has no spend at that index');
+  }
+  return openingWitness(spend, packageScriptDigests(pkg)[spendIndex], preimage);
 }
 
 /**
@@ -667,14 +667,13 @@ export type ScriptPathApi = {
     feeIndex?: number,
   ): MeltPreview<TQuote>;
   /**
-   * The witness a spend would produce, without a preview. Useful for inspection.
+   * The witness a merge would give one of the package's spends, without a preview.
+   *
+   * @param spendIndex Index into `pkg.spends`.
+   * @throws If the spend is short of its leaf's signature threshold, or a hashlock spend has no
+   *   `preimage`.
    */
-  witnessFor(
-    spend: ScriptPathSpendRequest,
-    tree: string[],
-    leafIndex: number,
-    preimage?: string,
-  ): string;
+  witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string;
 };
 
 /**

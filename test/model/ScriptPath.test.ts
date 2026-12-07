@@ -441,9 +441,7 @@ describe('ScriptPath signing packages', () => {
     const merged = ScriptPath.mergeSwapPackage(signed, preview, plans);
     const witness = JSON.parse(merged.inputs[0].witness as string) as { preimage?: string };
     expect(witness.preimage).toBe(preimage);
-    expect(JSON.parse(ScriptPath.witnessFor(signed.spends[0], built.tree, 0, preimage))).toEqual(
-      witness,
-    );
+    expect(JSON.parse(ScriptPath.witnessFor(signed, 0, preimage))).toEqual(witness);
   });
 
   test('signing with a key the tree does not name adds nothing', { timeout: SCAN_TIMEOUT }, () => {
@@ -752,9 +750,7 @@ describe('ScriptPath.witnessFor', () => {
       ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
       alice,
     );
-    const witness = JSON.parse(
-      ScriptPath.witnessFor(signed.spends[0], proof.spend_info!.tree!, 1),
-    ) as {
+    const witness = JSON.parse(ScriptPath.witnessFor(signed, 0)) as {
       leaf: string;
       control: { K: string; path: string[] };
       signatures: string[];
@@ -762,6 +758,7 @@ describe('ScriptPath.witnessFor', () => {
     expect(witness.leaf).toBe(signed.spends[0].leaf);
     expect(witness.control).toEqual(signed.spends[0].control);
     expect(witness.signatures).toEqual(signed.spends[0].signatures);
+    expect(() => ScriptPath.witnessFor(signed, 1)).toThrow(/no spend at that index/);
   });
 });
 
