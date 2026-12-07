@@ -1242,7 +1242,7 @@ class Mint {
       throw new CTSError('Invalid response from mint');
     }
 
-    data.outputs = this.normalizeMessageAmounts(data.outputs);
+    data.outputs = this.normalizeRestoredOutputs(data.outputs);
     data.signatures = this.normalizeSignatureAmounts(data.signatures);
     return data;
   }
@@ -1434,13 +1434,15 @@ class Mint {
     }));
   }
 
-  private normalizeMessageAmounts(
+  private normalizeRestoredOutputs(
     messages: SerializedBlindedMessage[],
   ): SerializedBlindedMessage[] {
     this.assertRecordEntries(messages, 'outputs');
+    // Wallets match restored outputs by `B_` string, so accept the echo in any case.
     return messages.map((message) => ({
       ...message,
       amount: Amount.from(message.amount),
+      ...(typeof message.B_ === 'string' && { B_: message.B_.toLowerCase() }),
     }));
   }
 

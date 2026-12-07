@@ -50,6 +50,7 @@ import type {
 
 import { Amount } from './Amount';
 import { CTSError } from './Errors';
+import { outputsForWire } from './OutputData';
 import type {
   MeltQuoteBaseResponse,
   MintQuoteBaseResponse,
@@ -235,7 +236,7 @@ function mintQuoteInputs(preview: AnyMintPreview) {
 }
 
 function mintTranscript(preview: AnyMintPreview): Uint8Array {
-  const outputs = preview.outputData.map((d) => d.blindedMessage);
+  const outputs = outputsForWire(preview.outputData);
   if (!outputs.every((o) => isBlsKeyset(o.id))) {
     throw new CTSError('A mint signing package needs outputs on a v3 keyset');
   }
@@ -277,10 +278,9 @@ function extractMintPackage(
  * Outputs in the order the payload will carry them, so a package's digest matches what is sent.
  */
 function orderedOutputs(preview: SwapPreview): SerializedBlindedMessage[] {
-  return orderOutputsForPayload(
-    preview.keepOutputs ?? [],
-    preview.sendOutputs ?? [],
-  ).outputData.map((d) => d.blindedMessage);
+  return outputsForWire(
+    orderOutputsForPayload(preview.keepOutputs ?? [], preview.sendOutputs ?? []).outputData,
+  );
 }
 
 function swapTranscript(preview: SwapPreview): Uint8Array {
@@ -291,11 +291,10 @@ function meltTranscript<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'am
   preview: MeltPreview<TQuote>,
   feeIndex?: number,
 ): Uint8Array {
-  return payloadTranscript(
-    preview.inputs,
-    preview.outputData.map((d) => d.blindedMessage),
-    { quoteId: preview.quote.quote, ...meltQuoteOutput(preview.quote, feeIndex) },
-  );
+  return payloadTranscript(preview.inputs, outputsForWire(preview.outputData), {
+    quoteId: preview.quote.quote,
+    ...meltQuoteOutput(preview.quote, feeIndex),
+  });
 }
 
 function extractSwapPackage(

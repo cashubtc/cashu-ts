@@ -6,7 +6,7 @@ import { type Logger, NULL_LOGGER } from '../logger';
 import { Amount } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { MintInfo } from '../model/MintInfo';
-import { OutputData } from '../model/OutputData';
+import { OutputData, outputsForWire } from '../model/OutputData';
 import type {
   GetInfoResponse,
   GetKeysResponse,
@@ -516,7 +516,7 @@ export class AuthManager implements AuthProvider {
     // Create blinded messages for amount n in unit 'auth' (supports only 1s)
     const keys = this.getActiveKeys();
     const outputs = OutputData.createRandomData(n, keys);
-    const payload = { outputs: outputs.map((d) => d.blindedMessage) };
+    const payload = { outputs: outputsForWire(outputs) };
     // Set CAT header if needed
     const headers: Record<string, string> = {};
     if (cat) headers['Clear-auth'] = cat;

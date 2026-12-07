@@ -74,6 +74,27 @@ export interface OutputDataLike {
 export type OutputDataFactory = (amount: AmountLike, keys: HasKeysetKeys) => OutputDataLike;
 
 /**
+ * The blinded messages to send or sign for some output data.
+ *
+ * @remarks
+ * Refuses a `B_` that is not lowercase hex. Case is the only spelling freedom a compressed point
+ * has, and mint replies are paired by `B_` and signatures cover it as written. Build every outgoing
+ * blinded message here.
+ * @internal
+ */
+export function outputsForWire(
+  outputData: Array<Pick<OutputDataLike, 'blindedMessage'>>,
+): SerializedBlindedMessage[] {
+  return outputData.map(({ blindedMessage }, i) => {
+    const B_: unknown = blindedMessage?.B_;
+    if (typeof B_ !== 'string' || !/^[0-9a-f]+$/.test(B_)) {
+      throw new CTSError(`Output B_ must be lowercase hex at index ${i}`);
+    }
+    return blindedMessage;
+  });
+}
+
+/**
  * JSON-safe representation of an {@link OutputData} entry.
  */
 export type SerializedOutputData = {
@@ -567,13 +588,15 @@ export class OutputData implements OutputDataLike {
       decodeUtf8Field(secret); // asserts round trip
       const blindingFactor = BigInt(serialized.blindingFactor);
       const { B_ } = blindMessageForKeyset(secret, serialized.blindedMessage.id, blindingFactor); // asserts valid `r`
-      if (pointToHex(B_) !== serialized.blindedMessage.B_.toLowerCase()) {
+      // Keep the canonical lowercase hex, whatever case was stored.
+      const canonicalB_ = pointToHex(B_);
+      if (canonicalB_ !== serialized.blindedMessage.B_.toLowerCase()) {
         throw new CTSError(`stored output does not match its secret. ${RECOVERY_HINT}`);
       }
       return new OutputData(
         {
           amount: Amount.from(serialized.blindedMessage.amount),
-          B_: serialized.blindedMessage.B_,
+          B_: canonicalB_,
           id: serialized.blindedMessage.id,
         },
         blindingFactor,

@@ -23,6 +23,7 @@ import type { MeltPreview, SwapPreview } from '../wallet/types';
 
 import { Amount } from './Amount';
 import { CTSError } from './Errors';
+import { outputsForWire } from './OutputData';
 import type { Proof, MeltQuoteBaseResponse, SerializedBlindedMessage } from './types';
 
 /**
@@ -82,7 +83,10 @@ function computeDigests(
   outputs: SerializedBlindedMessage[],
   quoteId?: string,
 ): SigAllDigests {
-  const sigAllOutputs = outputs.map((blindedMessage) => ({ blindedMessage }));
+  // The legacy message concatenates B_ as hex text (NUT-11), so only the lowercase spelling matches.
+  const sigAllOutputs = outputsForWire(outputs.map((blindedMessage) => ({ blindedMessage }))).map(
+    (blindedMessage) => ({ blindedMessage }),
+  );
   const v0Msg = buildP2PKSigAllMessageV0(inputs, sigAllOutputs, quoteId);
 
   return {
@@ -290,11 +294,7 @@ function extractSwapPackage(preview: SwapPreview): SigAllSigningPackage {
     preview.keepOutputs ?? [],
     preview.sendOutputs ?? [],
   ).outputData;
-  return buildSigningPackage(
-    'swap',
-    preview.inputs,
-    allOutputs.map((output) => output.blindedMessage),
-  );
+  return buildSigningPackage('swap', preview.inputs, outputsForWire(allOutputs));
 }
 
 function extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
@@ -303,7 +303,7 @@ function extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>
   return buildSigningPackage(
     'melt',
     preview.inputs,
-    preview.outputData.map((output) => output.blindedMessage),
+    outputsForWire(preview.outputData),
     preview.quote.quote,
   );
 }

@@ -1036,3 +1036,21 @@ describe('SigAll — NUT-11 signing package vector', () => {
     expect(schnorrVerifyDigest(pkg.witness!.signatures[0], digest, lockPubkey)).toBe(true);
   });
 });
+
+describe('SigAll — B_ case', () => {
+  test('a co-signer refuses a package whose B_ is not lowercase hex', () => {
+    const pkg = makeMeltPackage('a1b2c3d4-0000-4000-8000-000000000000');
+    const upper = { ...pkg, outputs: [{ ...dummyBlindedMessage, B_: dummyB.toUpperCase() }] };
+    expect(() => SigAll.signPackage(pkg, dummyPrivkey)).not.toThrow();
+    expect(() => SigAll.signPackage(upper, dummyPrivkey)).toThrow(
+      'Output B_ must be lowercase hex at index 0',
+    );
+  });
+
+  test('no digest is computed over an uppercase B_', () => {
+    const upper = { ...dummyBlindedMessage, B_: dummyB.toUpperCase() };
+    expect(() => SigAll.computeDigests([dummyProof], [upper])).toThrow(
+      'Output B_ must be lowercase hex at index 0',
+    );
+  });
+});

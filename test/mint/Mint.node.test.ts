@@ -2495,6 +2495,32 @@ describe('Mint response shape and cardinality', () => {
     expect(response.signatures[0].amount.toBigInt()).toBe(1n);
   });
 
+  it('returns restored outputs with B_ in lowercase', async () => {
+    const mint = new Mint(mintUrl, {
+      customRequest: makeRequest({
+        outputs: [{ ...blankOutput(1), B_: '02ABCDEF' }],
+        signatures: [blindSignature(1)],
+      }),
+    });
+
+    const response = await mint.restore({ outputs: [blankOutput(1)] });
+
+    expect(response.outputs[0].B_).toBe('02abcdef');
+  });
+
+  it('leaves a restored B_ that is not a string for pairing to miss', async () => {
+    const mint = new Mint(mintUrl, {
+      customRequest: makeRequest({
+        outputs: [{ ...blankOutput(1), B_: 7 }],
+        signatures: [blindSignature(1)],
+      }),
+    });
+
+    const response = await mint.restore({ outputs: [blankOutput(1)] });
+
+    expect(response.outputs[0].B_).toBe(7);
+  });
+
   it('rejects a restore response whose outputs and signatures do not pair up', async () => {
     const mint = new Mint(mintUrl, {
       customRequest: makeRequest({ outputs: [blankOutput(1)], signatures: [] }),

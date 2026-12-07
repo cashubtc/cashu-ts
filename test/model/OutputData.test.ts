@@ -16,7 +16,7 @@ import {
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
 import { Amount } from '../../src/model/Amount';
 import { CTSError } from '../../src/model/Errors';
-import { OutputData } from '../../src/model/OutputData';
+import { OutputData, outputsForWire } from '../../src/model/OutputData';
 import type { HasKeysetKeys, SerializedBlindedSignature } from '../../src/model/types';
 import { deriveKeysetId, numberToHexPadded64 } from '../../src/utils';
 import { MAX_SECRET_LENGTH } from '../../src/utils/limits';
@@ -552,5 +552,22 @@ describe('OutputData.deserialize', () => {
       secret: 'efbbbf61',
     });
     expect(restored.secret).toEqual(secret);
+  });
+});
+
+describe('outputsForWire', () => {
+  test('passes lowercase hex through and refuses anything else', () => {
+    const ok = { blindedMessage: { amount: Amount.from(1), id: '00', B_: '02ab' } };
+    expect(outputsForWire([ok])).toEqual([ok.blindedMessage]);
+    const bad = [
+      { ...ok.blindedMessage, B_: '02AB' },
+      { ...ok.blindedMessage, B_: 7 },
+      undefined,
+    ] as unknown as Array<typeof ok.blindedMessage>;
+    for (const blindedMessage of bad) {
+      expect(() => outputsForWire([{ blindedMessage }])).toThrow(
+        'Output B_ must be lowercase hex at index 0',
+      );
+    }
   });
 });

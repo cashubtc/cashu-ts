@@ -3,6 +3,9 @@ import { describe, expect, test } from 'vitest';
 import {
   Amount,
   KeyChain,
+  ScriptPath,
+  SigAll,
+  MeltQuoteState,
   Mint,
   OutputData,
   Wallet,
@@ -16,6 +19,7 @@ import {
   type RequestArgs,
   type SerializedBlindedMessage,
 } from '../../src';
+import { DefaultOutputDataCreator } from '../../src/model/OutputDataCreator';
 
 import { mintInfoResp } from './_setup';
 
@@ -59,7 +63,7 @@ function proofIsValid(p: Proof): boolean {
 }
 
 // A mint that signs every output under the keyset the output names.
-function makeWallet() {
+function makeWallet(walletOptions: ConstructorParameters<typeof Wallet>[1] = {}) {
   const calls: string[] = [];
   const mint = new Mint(mintUrl, {
     customRequest: async <T>(args: RequestArgs): Promise<T> => {
@@ -82,7 +86,7 @@ function makeWallet() {
       return { signatures } as T;
     },
   });
-  const wallet = new Wallet(mint, { unit });
+  const wallet = new Wallet(mint, { unit, ...walletOptions });
   const info = {
     ...mintInfoResp,
     nuts: {
@@ -233,6 +237,190 @@ describe('custom outputs on a keyset other than the wallet default', () => {
       }),
     ).rejects.toThrow(msg);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('an output B_ that is not lowercase hex is refused before the mint is called', () => {
+  const refused = /Output B_ must be lowercase hex/;
+  const quote = {
+    quote: 'quote-id',
+    unit: 'sat',
+    amount_paid: Amount.from(0),
+    amount_issued: Amount.from(0),
+  };
+  const meltQuote = {
+    quote: 'melt-id',
+    amount: Amount.from(8),
+    unit,
+    state: MeltQuoteState.UNPAID,
+  };
+  // A frozen copy, as a caller that guards its previews would hold: nothing can be rewritten.
+  function uppercased(data: OutputData[]): OutputData[] {
+    return data.map((d) =>
+      Object.freeze(
+        new OutputData(
+          { ...d.blindedMessage, B_: d.blindedMessage.B_.toUpperCase() },
+          d.blindingFactor,
+          d.secret,
+        ),
+      ),
+    );
+  }
+  const outputs = (amount: number) =>
+    OutputData.createDeterministicData(Amount.from(amount), seed, 0, keysFor(dear));
+
+  test('custom outputs at prepare, so no preview exists to sign over', async () => {
+    const { wallet, calls } = makeWallet();
+    await expect(
+      wallet.prepareSwapToSend(8, [inputUnder(dear, 16, 'upper-prepare')], undefined, {
+        keep: { type: 'custom', data: outputs(7) },
+        send: { type: 'custom', data: uppercased(outputs(8)) },
+      }),
+    ).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('custom outputs on send', async () => {
+    const { wallet, calls } = makeWallet();
+    const keep = outputs(7);
+    const send = uppercased(
+      OutputData.createDeterministicData(Amount.from(8), seed, keep.length, keysFor(dear)),
+    );
+    await expect(
+      wallet.send(8, [inputUnder(dear, 16, 'upper-send')], undefined, {
+        keep: { type: 'custom', data: keep },
+        send: { type: 'custom', data: send },
+      }),
+    ).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('custom outputs on melt', async () => {
+    const { wallet, calls } = makeWallet();
+    await expect(
+      wallet.prepareMelt('bolt11', meltQuote, [inputUnder(dear, 16, 'upper-melt')], undefined, {
+        type: 'custom',
+        data: uppercased(outputs(8)),
+      }),
+    ).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('a factory that emits uppercase', async () => {
+    const { wallet, calls } = makeWallet();
+    await expect(
+      wallet.receive([inputUnder(cheap, 16, 'upper-factory')], undefined, {
+        type: 'factory',
+        factory: (amount, keys) =>
+          uppercased([OutputData.createSingleRandomData(amount, keys.id)])[0],
+      }),
+    ).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('previews handed to the complete, sign and restore steps', async () => {
+    const { wallet, calls } = makeWallet();
+    const data = { type: 'custom' as const, data: outputs(16) };
+    const mint = await wallet.prepareMint('bolt11', 16, quote, undefined, data);
+    const batch = await wallet.prepareBatchMint('bolt11', [{ amount: 16, quote }], undefined, data);
+    const swap = await wallet.prepareSwapToReceive(
+      [inputUnder(dear, 16, 'upper-swap')],
+      undefined,
+      { type: 'custom', data: outputs(15) },
+    );
+    const melt = await wallet.prepareMelt(
+      'bolt11',
+      meltQuote,
+      [inputUnder(dear, 16, 'upper-melt-preview')],
+      undefined,
+      { type: 'custom', data: outputs(8) },
+    );
+    const bad = uppercased(outputs(16));
+    const badSwap = Object.freeze({ ...swap, keepOutputs: bad });
+
+    await expect(wallet.completeMint(Object.freeze({ ...mint, outputData: bad }))).rejects.toThrow(
+      refused,
+    );
+    await expect(
+      wallet.completeBatchMint(Object.freeze({ ...batch, outputData: bad })),
+    ).rejects.toThrow(refused);
+    await expect(wallet.completeMelt(Object.freeze({ ...melt, outputData: bad }))).rejects.toThrow(
+      refused,
+    );
+    await expect(wallet.signSwapPreview(badSwap)).rejects.toThrow(refused);
+    await expect(wallet.completeSwap(badSwap)).rejects.toThrow(refused);
+    await expect(wallet.restoreSwapPreview(badSwap)).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('signing packages built from a preview, before any co-signer sees them', async () => {
+    const { wallet } = makeWallet();
+    const swap = await wallet.prepareSwapToReceive(
+      [inputUnder(dear, 16, 'upper-package')],
+      undefined,
+      { type: 'custom', data: outputs(15) },
+    );
+    const badSwap = { ...swap, keepOutputs: uppercased(outputs(15)) };
+    expect(() => SigAll.extractSwapPackage(badSwap)).toThrow(refused);
+    expect(() => ScriptPath.extractSwapPackage(badSwap, [])).toThrow(refused);
+  });
+
+  test('a custom output creator on restore', async () => {
+    class UppercaseCreator extends DefaultOutputDataCreator {
+      override createDeterministicData(
+        ...args: Parameters<DefaultOutputDataCreator['createDeterministicData']>
+      ) {
+        return uppercased(super.createDeterministicData(...args));
+      }
+    }
+    const { wallet, calls } = makeWallet({
+      bip39seed: seed,
+      outputDataCreator: new UppercaseCreator(),
+    });
+    await expect(wallet.restore(0, 3, { keysetId: dear.keysetId })).rejects.toThrow(refused);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('a custom output creator on batch restore, after the state check', async () => {
+    class UppercaseCreator extends DefaultOutputDataCreator {
+      override createSingleDeterministicData(
+        ...args: Parameters<DefaultOutputDataCreator['createSingleDeterministicData']>
+      ) {
+        return uppercased([super.createSingleDeterministicData(...args)])[0];
+      }
+    }
+    const calls: string[] = [];
+    const mint = new Mint(mintUrl, {
+      customRequest: async <T>(args: RequestArgs): Promise<T> => {
+        calls.push(args.endpoint);
+        const { Ys } = JSON.parse(args.requestBody as string) as { Ys: string[] };
+        return { states: Ys.map((Y) => ({ Y, state: 'UNSPENT' })) } as T;
+      },
+    });
+    const wallet = new Wallet(mint, {
+      unit,
+      bip39seed: seed,
+      outputDataCreator: new UppercaseCreator(),
+    });
+    wallet.loadMintFromCache(
+      mintInfoResp,
+      KeyChain.mintToCacheDTO(
+        mintUrl,
+        [{ id: dear.keysetId, unit, active: true, input_fee_ppk: 1000 }],
+        [keysFor(dear)],
+      ),
+    );
+    await expect(
+      wallet.batchRestore({ gapLimit: 3, batchSize: 3, keysetId: dear.keysetId }),
+    ).rejects.toThrow(refused);
+    expect(calls.some((endpoint) => endpoint.includes('restore'))).toBe(false);
+  });
+
+  test('a stored output is read back in lowercase', () => {
+    const [output] = outputs(1);
+    const stored = OutputData.serialize(output);
+    stored.blindedMessage.B_ = stored.blindedMessage.B_.toUpperCase();
+    expect(OutputData.deserialize(stored).blindedMessage.B_).toBe(output.blindedMessage.B_);
   });
 });
 
