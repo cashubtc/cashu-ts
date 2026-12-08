@@ -24,7 +24,7 @@ for (const [keysetId, last] of Object.entries(lastCounters)) {
 
 `lastCounters` maps each keyset id to the highest counter that returned a signature. Keysets with no signatures are absent. Counter advancement uses all found signatures, including any whose proofs were filtered out as spent, so it is always safe to resume from `last + 1`.
 
-Restore recovers keyset counters only. Quote lock keys (NUT-13 type `0x04`) live on a per-mint cursor the mint has no record of, so a seed-only restore cannot rebuild it; `recoverQuoteLockKey` scans for a known quote pubkey instead.
+Restore recovers keyset counters only. Quote lock keys (NUT-13 type `0x04`) live on a per-mint cursor the mint has no record of, so a seed-only restore cannot rebuild it; `recoverQuoteLockKey` scans for a known quote pubkey instead. Pass `{ mintPubkey }` for a quote created under an identity key the mint has since changed, or `{ derivation: 'bip32' }` for one another wallet locked on the NUT-20 BIP-32 path. The scan covers 1024 counters by default; `{ minCounter, maxCounter }` set the range for a wallet with more quotes behind it.
 
 ## Single keyset and options
 

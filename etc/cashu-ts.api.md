@@ -3077,7 +3077,12 @@ export class Wallet {
         unselected: Proof[];
     }>;
     receive(token: Token | string | ProofLike[], config?: ReceiveConfig, outputType?: OutputType): Promise<Proof[]>;
-    recoverQuoteLockKey(pubkey: string, options?: AbortOptions): Promise<string | undefined>;
+    recoverQuoteLockKey(pubkey: string, options?: AbortOptions & {
+        mintPubkey?: string;
+        derivation?: 'hmac' | 'bip32';
+        minCounter?: number;
+        maxCounter?: number;
+    }): Promise<string | undefined>;
     restore(start: number, count: number, config?: RestoreConfig): Promise<{
         proofs: Proof[];
         lastCounterWithSignature?: number;

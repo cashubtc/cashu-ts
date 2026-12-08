@@ -7,7 +7,7 @@ import {
 import { hashToCurveHex } from '../crypto/curves';
 import { parseSecret } from '../crypto/NUT10';
 import { maybeDeriveP2BKPrivateKeys, p2pkToSpendLeaves } from '../crypto/NUT11';
-import { deriveQuoteLockKey } from '../crypto/NUT13';
+import { createKeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
 import {
   assertPreimageOpensLeaf,
   buildScriptPathWitness,
@@ -28,7 +28,7 @@ import {
   verifyNutrootSpendInfo,
 } from '../crypto/nutroot';
 import { inputsForPayload, signTransactionInput } from '../crypto/transcript';
-import { type Logger, fail } from '../logger';
+import { type Logger, fail, failIf } from '../logger';
 import { type Amount } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { type MeltRequest } from '../model/types';
@@ -559,30 +559,94 @@ const QUOTE_SCAN_HEADROOM = 128;
 const QUOTE_SCAN_MIN_DEPTH = 1024;
 
 /**
- * Scans a mint's quote counter for the key behind a quote lock pubkey, returning it with the
- * counter it sits at; the full contract is documented on `Wallet.recoverQuoteLockKey`. Returns
- * undefined for a pubkey the seed never derived at this mint.
+ * Scans for the key behind a quote lock pubkey, returning it with the counter it sits at; the full
+ * contract is documented on `Wallet.recoverQuoteLockKey`. Returns undefined for a pubkey the seed
+ * never derived there.
+ *
+ * @remarks
+ * `publishedMintPubkey` is the mint's NUT-06 `pubkey`, the default scope. `counterKey` is absent
+ * for the NUT-20 BIP-32 path, which the wallet keeps no cursor for, so by default it is scanned to
+ * the floor depth.
  */
 export async function scanQuoteLockKey(
   pubkey: string,
-  mintPubkey: string,
+  publishedMintPubkey: string | undefined,
   state: NutrootWalletState,
-  signal?: AbortSignal,
-): Promise<{ privkey: string; counter: number } | undefined> {
+  options?: {
+    signal?: AbortSignal;
+    mintPubkey?: string;
+    derivation?: 'hmac' | 'bip32';
+    minCounter?: number;
+    maxCounter?: number;
+  },
+): Promise<{ privkey: string; counter: number; counterKey?: string } | undefined> {
   if (!state.seed) fail('recoverQuoteLockKey requires a seeded wallet', state.logger);
   const seed = state.seed;
+  const mintPubkey = quoteLockScanScope(publishedMintPubkey, options, state.logger);
+  const derive = mintPubkey
+    ? (counter: number) => {
+        const privkey = deriveQuoteLockKey(seed, mintPubkey, counter);
+        return { pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)), privkey: bytesToHex(privkey) };
+      }
+    : createKeyPairDeriver(seed, 'QuoteLock');
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
-  const next = await state.counters.peekNext(quoteCounterKey(mintPubkey));
-  const bound = Math.max(next + QUOTE_SCAN_HEADROOM, QUOTE_SCAN_MIN_DEPTH);
-  const step = budgetedYield(signal);
-  for (let counter = 0; counter < bound; counter++) {
+  const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;
+  const next = counterKey ? await state.counters.peekNext(counterKey) : 0;
+  // A BIP-32 counter is a non-hardened child index.
+  const ceiling = mintPubkey ? Number.MAX_SAFE_INTEGER : 2 ** 31 - 1;
+  const first = options?.minCounter ?? 0;
+  const defaultLast = Math.max(first + QUOTE_SCAN_MIN_DEPTH, next + QUOTE_SCAN_HEADROOM) - 1;
+  const last = options?.maxCounter ?? Math.min(defaultLast, ceiling);
+  failIf(
+    !Number.isSafeInteger(first) ||
+      !Number.isSafeInteger(last) ||
+      first < 0 ||
+      first > ceiling ||
+      last > ceiling,
+    `recoverQuoteLockKey: minCounter and maxCounter must be integers in [0, ${ceiling}]`,
+    state.logger,
+  );
+  failIf(last < first, 'recoverQuoteLockKey: maxCounter is below minCounter', state.logger);
+  const step = budgetedYield(options?.signal);
+  for (let counter = first; counter <= last; counter++) {
     await step();
-    const privkey = deriveQuoteLockKey(seed, mintPubkey, counter);
-    if (bytesToHex(getPubKeyFromPrivKey(privkey)) === normalizedPubkey) {
-      return { privkey: bytesToHex(privkey), counter };
-    }
+    const key = derive(counter);
+    if (key.pubkey === normalizedPubkey) return { privkey: key.privkey, counter, counterKey };
   }
   return undefined;
+}
+
+/**
+ * The mint identity key a quote lock scan runs under, or undefined for the NUT-20 BIP-32 path.
+ */
+function quoteLockScanScope(
+  publishedMintPubkey: string | undefined,
+  options: { mintPubkey?: string; derivation?: 'hmac' | 'bip32' } | undefined,
+  logger: Logger,
+): string | undefined {
+  const derivation = options?.derivation ?? 'hmac';
+  failIf(
+    derivation !== 'hmac' && derivation !== 'bip32',
+    "recoverQuoteLockKey: derivation must be 'hmac' or 'bip32'",
+    logger,
+  );
+  if (derivation === 'bip32') {
+    failIf(
+      !!options?.mintPubkey,
+      'recoverQuoteLockKey: mintPubkey does not apply to the bip32 derivation',
+      logger,
+    );
+    return undefined;
+  }
+  // The published pubkey is taken as is until mint info signatures are verified.
+  const scope = options?.mintPubkey || publishedMintPubkey;
+  if (!scope) {
+    fail(
+      'recoverQuoteLockKey: the mint publishes no NUT-06 pubkey to scope quote lock keys to',
+      logger,
+    );
+  }
+  return normalizeSecpPubkey(scope);
 }
 
 /**
