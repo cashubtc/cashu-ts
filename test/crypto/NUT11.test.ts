@@ -2689,6 +2689,50 @@ describe('signing stops once a path has its threshold', () => {
     expect(() => verifyP2PKSpendingConditions(withJunk(2))).toThrow(/Too many witness signatures/);
   });
 
+  test('signing cleans the witness of a proof its key has already signed', () => {
+    const main = keys(2);
+    const proof = lock(main);
+    const [signed] = signP2PKProofs([proof], hex([main[0]]));
+    const [mine] = signatures(signed);
+    const [again] = signatures(signP2PKProof(proof, hex(main)[0]));
+    const shared = { ...proof, witness: { signatures: ['aa'.repeat(64), mine, again] } };
+    expect(() => verifyP2PKSpendingConditions(shared)).toThrow(/Too many witness signatures/);
+    const [cleaned] = signP2PKProofs([shared], hex([main[0]]));
+    expect(signatures(cleaned)).toEqual([mine]);
+    expect(verifyP2PKSpendingConditions(cleaned).success).toBe(true);
+    // Nothing to leave out: the proof comes back as it was.
+    expect(signP2PKProofs([signed], hex([main[0]]))[0]).toBe(signed);
+  });
+
+  test('cleaning a SIG_ALL witness needs the digest, and keeps a preimage', () => {
+    const main = keys(1);
+    const digest = computeMessageDigest('a SIG_ALL message');
+    const proof = lock(main, [['sigflag', 'SIG_ALL']]);
+    const [mine] = signatures(signP2PKProof(proof, hex(main)[0], digest));
+    const shared = {
+      ...proof,
+      witness: { preimage: 'ab'.repeat(32), signatures: ['aa'.repeat(64), mine] },
+    };
+    expect(signP2PKProofs([shared], hex(main))[0]).toBe(shared);
+    const [cleaned] = signP2PKProofs([shared], hex(main), NULL_LOGGER, digest);
+    expect(cleaned.witness).toEqual({ preimage: 'ab'.repeat(32), signatures: [mine] });
+  });
+
+  test('a witness in which one key signed twice is refused', () => {
+    const main = keys(3);
+    const proof = lock(main);
+    const [first] = signatures(signP2PKProof(proof, hex(main)[0]));
+    const [second] = signatures(signP2PKProof(proof, hex(main)[0]));
+    const witness = (sigs: string[]) => ({ ...proof, witness: { signatures: sigs } });
+    expect(verifyP2PKSpendingConditions(witness([first])).success).toBe(true);
+    expect(() => verifyP2PKSpendingConditions(witness([first, second]))).toThrow(
+      /more than one signature by a listed key/,
+    );
+    expect(() => verifyP2PKSpendingConditions(witness([first, first]))).toThrow(
+      /more than one signature by a listed key/,
+    );
+  });
+
   test('a SIG_ALL witness holds one signature per listed key', () => {
     const main = keys(2);
     const digest = computeMessageDigest('a SIG_ALL message');

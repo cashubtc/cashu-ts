@@ -574,7 +574,8 @@ export function parseWitnessData(witness: Proof['witness']): WitnessData | undef
  * Signs proofs with provided private key(s) if required.
  *
  * @remarks
- * NB: Will only sign if the proof requires a signature from the key.
+ * NB: Will only sign if the proof requires a signature from the key. A proof one of the keys may
+ * sign has its witness cut to the signatures its listed keys made, even when none is added.
  * @param proofs - An array of proofs to sign.
  * @param privateKey - A single private key or array of private keys (hex string or Uint8Array).
  * @param logger - Optional logger (default: NULL_LOGGER)
@@ -608,6 +609,7 @@ export function signP2PKProofs(
     const privateKeys: string[] = maybeDeriveP2BKPrivateKeys(privateKeyHex, proof);
     let secret: Secret | undefined;
     let signedProof = proof;
+    let cleaned = false;
     for (const priv of privateKeys) {
       try {
         secret ??= parseP2PKSecret(proof.secret);
@@ -616,6 +618,10 @@ export function signP2PKProofs(
         if (!getP2PKExpectedWitnessPubkeys(secret).some((k) => k.slice(2) === pubkey)) {
           logger.warn(`Proof #${index + 1}: Signature not required from [02|03]${pubkey}`);
           continue;
+        }
+        if (!cleaned) {
+          cleaned = true;
+          signedProof = cleanP2PKWitness(signedProof, secret, digest);
         }
         // A path that has its threshold needs no more signatures, however many keys are held.
         if (isSpendPathMet(signedProof, digest)) break;
@@ -700,6 +706,27 @@ export function keepListedKeySignatures(
     }
   }
   return signatures.filter((sig) => kept.delete(sig));
+}
+
+/**
+ * The proof with its witness cut to the signatures its listed keys made.
+ *
+ * @remarks
+ * Returned as it is when nothing is left out, or when the digest does not suit the sigflag.
+ * @internal
+ */
+export function cleanP2PKWitness(proof: Proof, secret: Secret, digest?: DigestInput): Proof {
+  const sigAll = getP2PKSigFlag(secret) === 'SIG_ALL';
+  if (sigAll !== (digest !== undefined)) return proof;
+  const held = getP2PKWitnessSignatures(proof.witness);
+  const signatures = keepListedKeySignatures(
+    secret,
+    digest ?? computeMessageDigest(proof.secret),
+    held,
+  );
+  if (signatures.length === held.length) return proof;
+  const preimage = parseWitnessData(proof.witness)?.preimage;
+  return { ...proof, witness: { ...(preimage !== undefined && { preimage }), signatures } };
 }
 
 /**
@@ -799,13 +826,14 @@ export function hasP2PKSignedProof(pubkey: string, proof: Proof, digest?: Digest
  *
  * Wallets can call this with unsigned proofs on receive to validate conditions. Returns a detailed
  * P2PKVerificationResult showing the conditions. If you just want a boolean result, use
- * isP2PKSpendAuthorised().
+ * isP2PKSpendAuthorised(). A witness refused for its shape (too many signatures, or two by one key)
+ * is put right by passing the proof to signP2PKProofs() with a key the lock expects.
  * @param proof - The Proof to check.
  * @param logger - Optional logger (default: NULL_LOGGER)
  * @param digest - Optional. The 32-byte digest to verify (SIG_ALL only; ignored otherwise)
  * @returns A P2PKVerificationResult describing the spending outcome.
  * @throws If spending conditions are malformed, verification is impossible, or the witness holds
- *   more signatures than the lock's keys can use.
+ *   more signatures than the lock's keys can use, or two by one key.
  */
 export function verifyP2PKSpendingConditions(
   proof: Proof,
@@ -838,6 +866,14 @@ export function verifyP2PKSpendingConditions(
   if (signatures.length > mainKeys.length + refundKeys.length) {
     logger.error('Too many witness signatures for the keys the lock lists');
     throw new CTSError('Too many witness signatures for the keys the lock lists');
+  }
+  // A mint may refuse a witness in which one key signed twice, a repeated entry included.
+  const kept = new Set(keepListedKeySignatures(secret, digest, signatures));
+  const spare = signatures.filter((sig) => !kept.delete(sig));
+  const listed = [...mainKeys, ...refundKeys];
+  if (spare.some((sig) => listed.some((key) => schnorrVerifyDigest(sig, digest, key)))) {
+    logger.error('Witness holds more than one signature by a listed key');
+    throw new CTSError('Witness holds more than one signature by a listed key');
   }
   const locktime = getLocktime(secret);
   const lockState: LockState = deriveLockState(locktime);

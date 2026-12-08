@@ -7,6 +7,7 @@ import { getPubKeyFromPrivKey, normalizeSecpPubkey } from '../crypto/curve_secp'
 import {
   getP2PKExpectedWitnessPubkeys,
   getP2PKSigFlag,
+  cleanP2PKWitness,
   hasP2PKSignedProof,
   keepListedKeySignatures,
   parseP2PKSecret,
@@ -216,19 +217,19 @@ export const CashuNip07: CashuNip07Api = {
         out.push(proof); // not a P2PK secret
         continue;
       }
-      if (
-        getP2PKSigFlag(proof.secret) === 'SIG_ALL' ||
-        !expected.some((k) => xOnly(k) === x) ||
-        hasP2PKSignedProof(pubkey, proof)
-      ) {
+      if (getP2PKSigFlag(proof.secret) === 'SIG_ALL' || !expected.some((k) => xOnly(k) === x)) {
         out.push(proof);
+        continue;
+      }
+      const secret = parseP2PKSecret(proof.secret);
+      if (hasP2PKSignedProof(pubkey, proof)) {
+        out.push(cleanP2PKWitness(proof, secret));
         continue;
       }
       // Read once before the extension prompts, so the user is never asked for a signature that
       // would make the witness unspendable, and again after, as a co-signer may have added to the
       // shared proof while the prompt was open.
       const digestHex = computeMessageDigest(proof.secret, true);
-      const secret = parseP2PKSecret(proof.secret);
       const currentWitness = () => {
         const witness = parseWitnessData(proof.witness);
         const held: string[] = witness?.signatures ?? [];

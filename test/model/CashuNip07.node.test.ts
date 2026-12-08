@@ -311,6 +311,10 @@ describe('CashuNip07', () => {
     const [once] = await CashuNip07.signP2PK(secretSigner, [mine]);
     const [twice] = await CashuNip07.signP2PK(secretSigner, [once]); // already signed
     expect(signaturesOf(twice)).toHaveLength(1);
+    // Already signed, but with an entry no listed key made: that entry is left out.
+    const stuffed = { ...once, witness: { signatures: ['ab'.repeat(64), ...signaturesOf(once)] } };
+    const [cleaned] = await CashuNip07.signP2PK(secretSigner, [stuffed]);
+    expect(signaturesOf(cleaned)).toEqual(signaturesOf(once));
     const untouched = [
       p2pkProof(createP2PKsecret(OTHER)), // not my key
       p2pkProof(createP2PKsecret(PUB, [['sigflag', 'SIG_ALL']])), // transaction message
