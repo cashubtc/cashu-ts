@@ -8,6 +8,8 @@ import {
   getP2PKExpectedWitnessPubkeys,
   getP2PKSigFlag,
   hasP2PKSignedProof,
+  keepListedKeySignatures,
+  parseP2PKSecret,
   parseWitnessData,
 } from '../crypto/NUT11';
 import {
@@ -225,16 +227,18 @@ export const CashuNip07: CashuNip07Api = {
       // Read once before the extension prompts, so the user is never asked for a signature that
       // would make the witness unspendable, and again after, as a co-signer may have added to the
       // shared proof while the prompt was open.
+      const digestHex = computeMessageDigest(proof.secret, true);
+      const secret = parseP2PKSecret(proof.secret);
       const currentWitness = () => {
         const witness = parseWitnessData(proof.witness);
-        const signatures: string[] = witness?.signatures ?? [];
-        if (signatures.length >= MAX_P2PK_SIGNATURES) {
+        const held: string[] = witness?.signatures ?? [];
+        if (held.length >= MAX_P2PK_SIGNATURES) {
           throw new CTSError(`Witness already at the ${MAX_P2PK_SIGNATURES}-signature limit`);
         }
-        return { witness, signatures };
+        // Only SIG_INPUTS proofs are signed here: keep what the lock's listed keys signed.
+        return { witness, signatures: keepListedKeySignatures(secret, digestHex, held) };
       };
       currentWitness();
-      const digestHex = computeMessageDigest(proof.secret, true);
       let sig: string;
       if (signSecret) {
         const signed = await signSecret(proof.secret);

@@ -9,6 +9,7 @@ import {
   MAX_P2BK_SLOTS,
   MAX_P2PK_PUBKEYS,
   MAX_P2PK_SIGNATURES,
+  MAX_P2PK_SIGNATURES_PER_KEY,
   MAX_WITNESS_LENGTH,
   NUTROOT_MAX_SLOTS,
 } from '../utils/limits';
@@ -678,10 +679,36 @@ export function assertSignerAuthorised(secretStr: string | Secret, privateKey: P
 }
 
 /**
+ * The signatures made over `digest` by a key the lock lists, at most one per key.
+ *
+ * @internal
+ */
+export function keepListedKeySignatures(
+  secret: Secret,
+  digest: DigestInput,
+  signatures: string[],
+): string[] {
+  const listed = [...getP2PKWitnessPubkeys(secret), ...getP2PKWitnessRefundkeys(secret)];
+  const keys = new Set(listed.map((key) => key.slice(-64).toLowerCase()));
+  const pool = new Set(signatures);
+  const kept = new Set<string>();
+  for (const key of keys) {
+    for (const sig of pool) {
+      if (!schnorrVerifyDigest(sig, digest, key)) continue;
+      kept.add(sig);
+      pool.delete(sig);
+      break;
+    }
+  }
+  return signatures.filter((sig) => kept.delete(sig));
+}
+
+/**
  * Signs a single proof with the provided private key if required.
  *
  * @remarks
- * Will only sign if the proof requires a signature from the key.
+ * Will only sign if the proof requires a signature from the key. A SIG_INPUTS witness keeps only
+ * the signatures its listed keys made, as a mint may refuse any other entry (NUT-11).
  * @param proof - A proof to sign.
  * @param privateKey - A single private key (hex string or Uint8Array).
  * @param digest - The 32-byte digest to sign. Required for SIG_ALL proofs; not accepted for
@@ -704,8 +731,9 @@ export function signP2PKProof(proof: Proof, privateKey: PrivKey, digest?: Digest
 
   const pubkey = assertSignerAuthorised(secret, privateKey);
 
-  // Check if the public key has already signed
-  const signatures = getP2PKWitnessSignatures(proof.witness);
+  // SIG_INPUTS signs one message, so an entry no listed key made is of no use to the spend.
+  const held = getP2PKWitnessSignatures(proof.witness);
+  const signatures = sigAll ? held : keepListedKeySignatures(secret, digest, held);
   const alreadySigned = signatures.some((sig) => {
     return schnorrVerifyDigest(sig, digest, pubkey);
   });
@@ -727,7 +755,7 @@ export function signP2PKProof(proof: Proof, privateKey: PrivKey, digest?: Digest
   const witness = parseWitnessData(proof.witness);
   const newWitness: WitnessData = {
     ...(witness && witness.preimage !== undefined ? { preimage: witness.preimage } : {}),
-    signatures: [...(witness?.signatures ?? []), signature],
+    signatures: [...signatures, signature],
   };
   return { ...proof, witness: newWitness };
 }
@@ -785,7 +813,8 @@ export function hasP2PKSignedProof(pubkey: string, proof: Proof, digest?: Digest
  * @param logger - Optional logger (default: NULL_LOGGER)
  * @param digest - Optional. The 32-byte digest to verify (SIG_ALL only; ignored otherwise)
  * @returns A P2PKVerificationResult describing the spending outcome.
- * @throws If spending conditions are malformed, or verification is impossible.
+ * @throws If spending conditions are malformed, verification is impossible, or the witness holds
+ *   more signatures than the lock's keys can use.
  */
 export function verifyP2PKSpendingConditions(
   proof: Proof,
@@ -796,7 +825,8 @@ export function verifyP2PKSpendingConditions(
   const secret: Secret = parseP2PKSecret(proof.secret);
 
   // SIG_INPUTS signatures are over the secret; only SIG_ALL verifies against the given digest.
-  if (!isP2PKSigAll([proof])) {
+  const sigAll = isP2PKSigAll([proof]);
+  if (!sigAll) {
     digest = computeMessageDigest(proof.secret);
   } else if (!digest) {
     logger.error('Cannot verify a SIG_ALL proof without the digest to sign');
@@ -814,6 +844,12 @@ export function verifyP2PKSpendingConditions(
   });
 
   const signatures = getP2PKWitnessSignatures(proof.witness);
+  // NUT-11: a witness holds no more signatures than the lock's keys can use.
+  const perKey = sigAll ? MAX_P2PK_SIGNATURES_PER_KEY : 1;
+  if (signatures.length > perKey * (mainKeys.length + refundKeys.length)) {
+    logger.error('Too many witness signatures for the keys the lock lists');
+    throw new CTSError('Too many witness signatures for the keys the lock lists');
+  }
   const locktime = getLocktime(secret);
   const lockState: LockState = deriveLockState(locktime);
   // A path with no eligible keys requires no signatures (e.g. a keyless HTLC,

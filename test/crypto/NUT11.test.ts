@@ -168,10 +168,15 @@ describe('test create p2pk secret', () => {
       amount: Amount.from(1),
       C: '034268c0bd30b945adf578aca2dc0d1e26ef089869aaf9a08ba3a6da40fda1d8be',
       id: '00000000000',
-      secret: `["P2PK",{"nonce":"a","data":"${PUBKEY}"}]`,
+      secret: `["P2PK",{"nonce":"a","data":"${PUBKEY}","tags":[["sigflag","SIG_ALL"]]}]`,
       witness,
     };
-    expect(() => signP2PKProof(proof, bytesToHex(PRIVKEY))).toThrow(/signature limit/);
+    const digest = computeMessageDigest('a SIG_ALL message');
+    expect(() => signP2PKProof(proof, bytesToHex(PRIVKEY), digest)).toThrow(/signature limit/);
+    // A SIG_INPUTS witness is not refused: the entries no listed key made are left out instead.
+    const inputs = { ...proof, secret: `["P2PK",{"nonce":"a","data":"${PUBKEY}"}]` };
+    const signed = signP2PKProof(inputs, bytesToHex(PRIVKEY));
+    expect(getP2PKWitnessSignatures(signed.witness)).toHaveLength(1);
   });
 
   test('a secret with too many pubkeys is rejected before per-key work', () => {
@@ -588,7 +593,8 @@ describe('test signP2PKProof', () => {
     const signedProof = signP2PKProof(proof, bytesToHex(PRIVKEY));
     const verify = isP2PKSpendAuthorised(signedProof);
     expect(verify).toBe(true);
-    expect((signedProof.witness as P2PKWitness).signatures).toHaveLength(2);
+    // The entry no listed key made is left out.
+    expect((signedProof.witness as P2PKWitness).signatures).toHaveLength(1);
     // try signing again
     expect(() => signP2PKProof(signedProof, bytesToHex(PRIVKEY))).toThrow(
       `Proof already signed by [02|03]${PUBKEY.slice(2)}`,
@@ -659,7 +665,7 @@ describe('test signP2PKProof', () => {
     const signedProof = signP2PKProof(proof, PRIVKEY2);
     const verify = isP2PKSpendAuthorised(signedProof);
     expect(verify).toBe(true);
-    expect((signedProof.witness as P2PKWitness).signatures).toHaveLength(2);
+    expect((signedProof.witness as P2PKWitness).signatures).toHaveLength(1);
   });
 });
 
@@ -2642,7 +2648,7 @@ describe('signing stops once a path has its threshold', () => {
     );
   });
 
-  test('a witness holding more signatures than the lock has keys is signed as before', () => {
+  test('signing a SIG_INPUTS witness leaves out entries no listed key made', () => {
     const main = keys(2);
     const proof = lock(main);
     // Three well-formed signatures that belong to no key on a two-key lock.
@@ -2650,9 +2656,51 @@ describe('signing stops once a path has its threshold', () => {
       ...proof,
       witness: { signatures: ['aa', 'bb', 'cc'].map((b) => b.repeat(64)) },
     };
+    expect(() => verifyP2PKSpendingConditions(stuffed)).toThrow(/Too many witness signatures/);
     const [signed] = signP2PKProofs([stuffed], hex(main));
-    expect(signatures(signed)).toHaveLength(5);
+    expect(signatures(signed)).toHaveLength(1);
     expect(verifyP2PKSpendingConditions(signed).success).toBe(true);
+  });
+
+  test('signing keeps a co-signer signature and one signature per key', () => {
+    const main = keys(2);
+    const proof = lock(main, [['n_sigs', '2']]);
+    const [first] = signP2PKProofs([proof], hex([main[0]]));
+    const again = signatures(signP2PKProof(proof, hex(main)[0]));
+    const shared = {
+      ...proof,
+      witness: { signatures: ['aa'.repeat(64), ...signatures(first), ...again] },
+    };
+    const signed = signP2PKProof(shared, hex(main)[1]);
+    expect(signatures(signed)).toEqual([...signatures(first), signatures(signed)[1]]);
+    expect(verifyP2PKSpendingConditions(signed).success).toBe(true);
+  });
+
+  test('a SIG_INPUTS witness holds one signature per listed key', () => {
+    const main = keys(2);
+    const [signed] = signP2PKProofs([lock(main)], hex([main[0]]));
+    const junk = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`.repeat(64));
+    const withJunk = (n: number) => ({
+      ...signed,
+      witness: { signatures: [...junk(n), ...signatures(signed)] },
+    });
+    expect(verifyP2PKSpendingConditions(withJunk(1)).success).toBe(true);
+    expect(() => verifyP2PKSpendingConditions(withJunk(2))).toThrow(/Too many witness signatures/);
+  });
+
+  test('a SIG_ALL witness holds four signatures per listed key', () => {
+    const main = keys(1);
+    const digest = computeMessageDigest('a SIG_ALL message');
+    const signed = signP2PKProof(lock(main, [['sigflag', 'SIG_ALL']]), hex(main)[0], digest);
+    const junk = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`.repeat(64));
+    const withJunk = (n: number) => ({
+      ...signed,
+      witness: { signatures: [...junk(n), ...signatures(signed)] },
+    });
+    expect(verifyP2PKSpendingConditions(withJunk(3), NULL_LOGGER, digest).success).toBe(true);
+    expect(() => verifyP2PKSpendingConditions(withJunk(4), NULL_LOGGER, digest)).toThrow(
+      /Too many witness signatures/,
+    );
   });
 
   test('a lock whose threshold cannot be judged is signed with every key, as before', () => {
