@@ -41,7 +41,11 @@ import {
   encodeUint8ToBase64Url,
 } from '../../src/utils/base64';
 import { decodeCBOR, encodeCBOR } from '../../src/utils/cbor';
-import { MAX_PAYLOAD_DECODE_ATTEMPTS, MAX_PAYLOAD_LENGTH } from '../../src/utils/limits';
+import {
+  MAX_MINT_URL_LENGTH,
+  MAX_PAYLOAD_DECODE_ATTEMPTS,
+  MAX_PAYLOAD_LENGTH,
+} from '../../src/utils/limits';
 import {
   NUT02_V1_VECTOR1_KEYS,
   NUT02_V1_VECTOR2_KEYS,
@@ -2458,6 +2462,21 @@ describe('normalizeMintUrl', () => {
     expect(normalizeMintUrl('https://mint.example.com/v1/mint')).toBe(
       'https://mint.example.com/v1/mint',
     );
+  });
+  test('preserves slashes inside the path', async () => {
+    expect(normalizeMintUrl('https://mint.example.com//v1///mint//')).toBe(
+      'https://mint.example.com//v1///mint',
+    );
+  });
+  test('accepts a URL at the length limit and rejects one over it', async () => {
+    const atLimit = 'https://mint.example.com/'.padEnd(MAX_MINT_URL_LENGTH, 'a');
+    expect(normalizeMintUrl(atLimit)).toBe(atLimit);
+    expect(() => normalizeMintUrl(atLimit + 'a')).toThrow('Mint URL exceeds 2048 characters');
+  });
+  test('rejects a non-string, even one that stringifies to a URL', async () => {
+    for (const bad of [undefined, null, 123, new URL('https://mint.example.com')]) {
+      expect(() => normalizeMintUrl(bad as unknown as string)).toThrow('Mint URL must be a string');
+    }
   });
   test('throws on malformed URL', async () => {
     expect(() => normalizeMintUrl('not-a-url')).toThrow('Invalid mint URL: not-a-url');
