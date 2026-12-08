@@ -158,9 +158,8 @@ describe('test create p2pk secret', () => {
     expect(() => getP2PKWitnessSignatures(many)).toThrow(/Too many witness signatures/);
   });
 
-  test('signing a witness already at the cap throws instead of producing an over-cap proof', () => {
+  test('signing a witness already at the cap leaves out the entries no listed key made', () => {
     // A hostile proof arrives locked to our key with the maximum witness signatures already set.
-    // Appending our signature would make the verify path reject the proof we just produced.
     const witness = JSON.stringify({
       signatures: Array.from({ length: 64 }, () => 'ab'.repeat(64)),
     });
@@ -172,11 +171,13 @@ describe('test create p2pk secret', () => {
       witness,
     };
     const digest = computeMessageDigest('a SIG_ALL message');
-    expect(() => signP2PKProof(proof, bytesToHex(PRIVKEY), digest)).toThrow(/signature limit/);
-    // A SIG_INPUTS witness is not refused: the entries no listed key made are left out instead.
+    const sigAll = signP2PKProof(proof, bytesToHex(PRIVKEY), digest);
+    expect(getP2PKWitnessSignatures(sigAll.witness)).toHaveLength(1);
+    expect(isP2PKSpendAuthorised(sigAll, NULL_LOGGER, digest)).toBe(true);
     const inputs = { ...proof, secret: `["P2PK",{"nonce":"a","data":"${PUBKEY}"}]` };
     const signed = signP2PKProof(inputs, bytesToHex(PRIVKEY));
     expect(getP2PKWitnessSignatures(signed.witness)).toHaveLength(1);
+    expect(isP2PKSpendAuthorised(signed)).toBe(true);
   });
 
   test('a secret with too many pubkeys is rejected before per-key work', () => {
@@ -2688,8 +2689,8 @@ describe('signing stops once a path has its threshold', () => {
     expect(() => verifyP2PKSpendingConditions(withJunk(2))).toThrow(/Too many witness signatures/);
   });
 
-  test('a SIG_ALL witness holds four signatures per listed key', () => {
-    const main = keys(1);
+  test('a SIG_ALL witness holds one signature per listed key', () => {
+    const main = keys(2);
     const digest = computeMessageDigest('a SIG_ALL message');
     const signed = signP2PKProof(lock(main, [['sigflag', 'SIG_ALL']]), hex(main)[0], digest);
     const junk = (n: number) => Array.from({ length: n }, (_, i) => `a${i}`.repeat(64));
@@ -2697,8 +2698,8 @@ describe('signing stops once a path has its threshold', () => {
       ...signed,
       witness: { signatures: [...junk(n), ...signatures(signed)] },
     });
-    expect(verifyP2PKSpendingConditions(withJunk(3), NULL_LOGGER, digest).success).toBe(true);
-    expect(() => verifyP2PKSpendingConditions(withJunk(4), NULL_LOGGER, digest)).toThrow(
+    expect(verifyP2PKSpendingConditions(withJunk(1), NULL_LOGGER, digest).success).toBe(true);
+    expect(() => verifyP2PKSpendingConditions(withJunk(2), NULL_LOGGER, digest)).toThrow(
       /Too many witness signatures/,
     );
   });

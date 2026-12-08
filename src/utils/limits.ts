@@ -201,12 +201,6 @@ export const MAX_P2PK_PUBKEYS = 16;
 export const MAX_P2PK_SIGNATURES = 64;
 
 /**
- * NUT-11: Most signatures a SIG_ALL witness holds per key the lock lists, leaving room for a
- * signature per message format. A SIG_INPUTS witness signs one message, so it holds one per key.
- */
-export const MAX_P2PK_SIGNATURES_PER_KEY = 4;
-
-/**
  * How deep `ConsoleLogger` recurses into structured log context to sanitize nested strings. Bounds
  * the recursion over a nested mint response object.
  */

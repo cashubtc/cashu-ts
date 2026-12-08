@@ -9,7 +9,6 @@ import {
   MAX_P2BK_SLOTS,
   MAX_P2PK_PUBKEYS,
   MAX_P2PK_SIGNATURES,
-  MAX_P2PK_SIGNATURES_PER_KEY,
   MAX_WITNESS_LENGTH,
   NUTROOT_MAX_SLOTS,
 } from '../utils/limits';
@@ -707,8 +706,8 @@ export function keepListedKeySignatures(
  * Signs a single proof with the provided private key if required.
  *
  * @remarks
- * Will only sign if the proof requires a signature from the key. A SIG_INPUTS witness keeps only
- * the signatures its listed keys made, as a mint may refuse any other entry.
+ * Will only sign if the proof requires a signature from the key. The witness keeps only the
+ * signatures its listed keys made, as a mint may refuse any other entry.
  * @param proof - A proof to sign.
  * @param privateKey - A single private key (hex string or Uint8Array).
  * @param digest - The 32-byte digest to sign. Required for SIG_ALL proofs; not accepted for
@@ -731,23 +730,15 @@ export function signP2PKProof(proof: Proof, privateKey: PrivKey, digest?: Digest
 
   const pubkey = assertSignerAuthorised(secret, privateKey);
 
-  // SIG_INPUTS signs one message, so an entry no listed key made is of no use to the spend.
+  // An entry no listed key made over this digest is of no use to the spend.
   const held = getP2PKWitnessSignatures(proof.witness);
-  const signatures = sigAll ? held : keepListedKeySignatures(secret, digest, held);
+  const signatures = keepListedKeySignatures(secret, digest, held);
   const alreadySigned = signatures.some((sig) => {
     return schnorrVerifyDigest(sig, digest, pubkey);
   });
 
   if (alreadySigned) {
     throw new CTSError(`Proof already signed by [02|03]${pubkey}`);
-  }
-
-  // Appending must not push the witness past the cap the verify path enforces,
-  // else we'd hand back a proof getP2PKWitnessSignatures then rejects.
-  if (signatures.length >= MAX_P2PK_SIGNATURES) {
-    throw new CTSError(
-      `Cannot sign: witness already at the ${MAX_P2PK_SIGNATURES}-signature limit`,
-    );
   }
 
   // Add new signature
@@ -825,8 +816,7 @@ export function verifyP2PKSpendingConditions(
   const secret: Secret = parseP2PKSecret(proof.secret);
 
   // SIG_INPUTS signatures are over the secret; only SIG_ALL verifies against the given digest.
-  const sigAll = isP2PKSigAll([proof]);
-  if (!sigAll) {
+  if (!isP2PKSigAll([proof])) {
     digest = computeMessageDigest(proof.secret);
   } else if (!digest) {
     logger.error('Cannot verify a SIG_ALL proof without the digest to sign');
@@ -844,9 +834,8 @@ export function verifyP2PKSpendingConditions(
   });
 
   const signatures = getP2PKWitnessSignatures(proof.witness);
-  // A witness holds no more signatures than the lock's keys can use.
-  const perKey = sigAll ? MAX_P2PK_SIGNATURES_PER_KEY : 1;
-  if (signatures.length > perKey * (mainKeys.length + refundKeys.length)) {
+  // A lock can use one signature per listed key, so a witness holds no more than that.
+  if (signatures.length > mainKeys.length + refundKeys.length) {
     logger.error('Too many witness signatures for the keys the lock lists');
     throw new CTSError('Too many witness signatures for the keys the lock lists');
   }
