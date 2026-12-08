@@ -520,6 +520,234 @@ describe('melt proofs', () => {
     ).rejects.toThrow('Melt change keyset is inactive');
   });
 
+  describe('melt on a mint with no active keyset', () => {
+    const inactiveKeyset = { ...DUMMY_TEST_KEYSET, active: false };
+    const overpaidProofs: Proof[] = [
+      { id: inactiveKeyset.id, amount: Amount.from(8), secret: 'secret1', C: 'C1' },
+      { id: inactiveKeyset.id, amount: Amount.from(5), secret: 'secret2', C: 'C2' },
+    ];
+    const exactProofs: Proof[] = [
+      { id: inactiveKeyset.id, amount: Amount.from(8), secret: 'secret1', C: 'C1' },
+      { id: inactiveKeyset.id, amount: Amount.from(2), secret: 'secret2', C: 'C2' },
+    ];
+    const meltQuote: MeltQuoteBolt11Response = {
+      quote: 'test_melt_quote',
+      amount: Amount.from(10),
+      fee_reserve: Amount.from(3),
+      request: invoice,
+      state: MeltQuoteState.UNPAID,
+      expiry: 1234567890,
+      payment_preimage: null,
+      unit: 'sat',
+      method: 'bolt11',
+    };
+
+    const setupWindingDownMint = (quoteFeeReserve: number) => {
+      const meltBodies: Array<{ quote: string; inputs: unknown[]; outputs: unknown[] }> = [];
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [inactiveKeyset] })),
+        http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [] })),
+        http.post(mintUrl + '/v1/melt/quote/bolt11', () =>
+          HttpResponse.json({
+            quote: 'test_melt_quote',
+            amount: 10,
+            unit: 'sat',
+            fee_reserve: quoteFeeReserve,
+            state: MeltQuoteState.UNPAID,
+            expiry: 1234567890,
+            payment_preimage: null,
+            request: invoice,
+          }),
+        ),
+        http.post(mintUrl + '/v1/melt/bolt11', async ({ request }) => {
+          const body = (await request.json()) as {
+            quote: string;
+            inputs: unknown[];
+            outputs: unknown[];
+          };
+          meltBodies.push(body);
+          return HttpResponse.json({
+            quote: body.quote,
+            amount: 10,
+            unit: 'sat',
+            fee_reserve: quoteFeeReserve,
+            state: MeltQuoteState.PAID,
+            expiry: 1234567890,
+            payment_preimage: 'preimage',
+            request: invoice,
+          });
+        }),
+      );
+      return meltBodies;
+    };
+
+    test('fresh wallet withdraws end-to-end with nut08Change: false', async () => {
+      const meltBodies = setupWindingDownMint(3);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      expect(() => wallet.keysetId).toThrow('Wallet has no bound keyset');
+
+      const quote = await wallet.createMeltQuoteBolt11(invoice);
+      const response = await wallet.meltProofsBolt11(quote, overpaidProofs, {
+        nut08Change: false,
+      });
+
+      expect(response.quote.state).toBe(MeltQuoteState.PAID);
+      expect(response.change).toHaveLength(0);
+      expect(meltBodies).toHaveLength(1);
+      expect(meltBodies[0].inputs).toHaveLength(2);
+      expect(meltBodies[0].outputs).toEqual([]);
+    });
+
+    test('fresh wallet withdraws end-to-end when inputs exactly cover the quote amount', async () => {
+      const meltBodies = setupWindingDownMint(0);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      expect(() => wallet.keysetId).toThrow('Wallet has no bound keyset');
+
+      const quote = await wallet.createMeltQuoteBolt11(invoice);
+      const response = await wallet.meltProofsBolt11(quote, exactProofs);
+
+      expect(response.quote.state).toBe(MeltQuoteState.PAID);
+      expect(response.change).toHaveLength(0);
+      expect(meltBodies).toHaveLength(1);
+      expect(meltBodies[0].inputs).toHaveLength(2);
+      expect(meltBodies[0].outputs).toEqual([]);
+    });
+
+    test('prepareMelt uses custom OutputType without needing a bound keyset', async () => {
+      setupWindingDownMint(3);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+
+      const customData: OutputData[] = [
+        new OutputData(
+          {
+            amount: Amount.zero(),
+            B_: '0280999e99569db86fff252e9fe235d5ab0583c5e48e9a6d30b7159ddb2354a664',
+            id: inactiveKeyset.id,
+          },
+          BigInt(1),
+          Uint8Array.from([1, 2, 3, 4]),
+        ),
+      ];
+      const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, overpaidProofs, undefined, {
+        type: 'custom',
+        data: customData,
+      });
+
+      expect(meltTxn.outputData).toEqual(customData);
+      expect(meltTxn.inputs).toHaveLength(2);
+    });
+
+    test('explicit inactive keysetId without loaded keys works when no change is created', async () => {
+      setupWindingDownMint(3);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+
+      const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, overpaidProofs, {
+        keysetId: inactiveKeyset.id,
+        nut08Change: false,
+      });
+
+      expect(meltTxn.outputData).toHaveLength(0);
+      expect(meltTxn.inputs).toHaveLength(2);
+    });
+
+    test('still rejects when NUT-08 change outputs are needed and no active keyset exists', async () => {
+      setupWindingDownMint(3);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+
+      await expect(wallet.prepareMelt('bolt11', meltQuote, overpaidProofs)).rejects.toThrow(
+        'No active keyset available for melt change. Set nut08Change: false to forfeit it',
+      );
+
+      await expect(
+        wallet.prepareMelt('bolt11', meltQuote, overpaidProofs, {
+          keysetId: inactiveKeyset.id,
+        }),
+      ).rejects.toThrow('Keyset has no keys loaded');
+
+      // When active keysets exist but require a newer library version, preserve that diagnosis
+      // instead of claiming there is no active keyset.
+      const futureActiveKeyset = {
+        ...DUMMY_TEST_KEYSET,
+        id: 'ff' + DUMMY_TEST_KEYSET.id.slice(2),
+        active: true,
+      };
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () =>
+          HttpResponse.json({ keysets: [futureActiveKeyset] }),
+        ),
+        http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [] })),
+      );
+      const futureWallet = new Wallet(mintUrl, { unit });
+      await futureWallet.loadMint();
+      await expect(futureWallet.prepareMelt('bolt11', meltQuote, overpaidProofs)).rejects.toThrow(
+        'Upgrade to spend on this mint',
+      );
+    });
+
+    test('rejects prepareMelt on an unloaded or failed-load wallet even when no change is created', async () => {
+      const unloaded = new Wallet(mintUrl, { unit });
+      await expect(
+        unloaded.prepareMelt('bolt11', meltQuote, overpaidProofs, { nut08Change: false }),
+      ).rejects.toThrow('Mint info not initialized');
+
+      server.use(http.get(mintUrl + '/v1/keysets', () => HttpResponse.error()));
+      const failedLoad = new Wallet(mintUrl, { unit });
+      await expect(failedLoad.loadMint()).rejects.toThrow();
+      await expect(
+        failedLoad.prepareMelt('bolt11', meltQuote, overpaidProofs, { nut08Change: false }),
+      ).rejects.toThrow('Mint info not initialized');
+
+      setupWindingDownMint(3);
+      const badPinLoad = new Wallet(mintUrl, { unit, keysetId: '00ffffffffffffff' });
+      await expect(badPinLoad.loadMint()).rejects.toThrow();
+      await expect(
+        badPinLoad.prepareMelt('bolt11', meltQuote, overpaidProofs, { nut08Change: false }),
+      ).rejects.toThrow('Mint info not initialized');
+    });
+
+    test('failed pinned load restores the previous keychain on cache and network reloads', async () => {
+      setupWindingDownMint(3);
+      const otherKeyset = { ...inactiveKeyset, id: '00aaaaaaaaaaaaaa' };
+
+      // A rejected first cache load leaves the keychain empty so a normal loadMint() can recover.
+      const freshPinned = new Wallet(mintUrl, { unit, keysetId: inactiveKeyset.id });
+      expect(() =>
+        freshPinned.loadMintFromCache(mintInfoResp, {
+          mintUrl,
+          savedAt: Date.now(),
+          keysets: [otherKeyset],
+        }),
+      ).toThrow();
+      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
+      await freshPinned.loadMint();
+      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
+
+      // Reloading a loaded pinned wallet with a cache missing its pin restores the previous chain.
+      expect(() =>
+        freshPinned.loadMintFromCache(mintInfoResp, {
+          mintUrl,
+          savedAt: Date.now(),
+          keysets: [otherKeyset],
+        }),
+      ).toThrow();
+      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
+      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
+
+      // A failed network reload (loadMint(true)) missing the pin also restores the previous chain.
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [otherKeyset] })),
+      );
+      await expect(freshPinned.loadMint(true)).rejects.toThrow();
+      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
+      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
+    });
+  });
+
   test('prepareMelt uses one NUT-08 blank for a 1-sat fee reserve', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();

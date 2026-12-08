@@ -491,21 +491,17 @@ class Wallet {
    */
   async loadMint(forceRefresh?: boolean, opts?: AbortOptions): Promise<void> {
     this.throwIfAborted(opts?.signal);
-    const promises = [];
-
-    // Load mint info
-    promises.push(
-      this.mint.fetchMintInfo({ ...opts, forceRefresh }).then((info) => {
-        this._mintInfo = info;
-        return null;
-      }),
-    );
-
-    // Load KeyChain
-    promises.push(this._keyChain.init(forceRefresh));
-
-    await Promise.all(promises);
-    this.finishInit();
+    const prevCache = this._keyChain.cache;
+    const [info] = await Promise.all([
+      this.mint.fetchMintInfo({ ...opts, forceRefresh }),
+      this._keyChain.init(forceRefresh),
+    ]);
+    try {
+      this.finishInit(info);
+    } catch (e) {
+      this._keyChain.loadFromCache(prevCache);
+      throw e;
+    }
   }
 
   /**
@@ -518,18 +514,23 @@ class Wallet {
    * The `cache` argument should usually come from `wallet.keyChain.cache`.
    */
   loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void {
-    // The keychain load is the step that can reject the cache, so it goes first and a rejected
-    // cache leaves the wallet untouched.
+    // Snapshot the previous keychain so a rejected cache or pin leaves the wallet untouched.
+    const prevCache = this._keyChain.cache;
     this._keyChain.loadFromCache(cache);
-    this._mintInfo = new MintInfo(mintInfo, this._logger);
-    this.mint.setMintInfo(this._mintInfo);
-    this.finishInit();
+    try {
+      const info = new MintInfo(mintInfo, this._logger);
+      this.finishInit(info);
+      this.mint.setMintInfo(info);
+    } catch (e) {
+      this._keyChain.loadFromCache(prevCache);
+      throw e;
+    }
   }
 
   /**
    * Finishes wiring up the wallet instance and checks we are "Go for launch".
    */
-  private finishInit(): void {
+  private finishInit(mintInfo: MintInfo): void {
     // A per-keyset summary; the full cache with every key is `wallet.keyChain.cache`.
     const { keysets, mintUrl, savedAt } = this._keyChain.cache;
     this._logger.debug('KeyChain loaded', {
@@ -595,8 +596,8 @@ class Wallet {
       }
     }
 
-    // Go Mintinfo?
-    this.getMintInfo();
+    // Commit mint info only after keyset validation succeeds so a failed load leaves it untouched.
+    this._mintInfo = mintInfo;
   }
 
   // -----------------------------------------------------------------
@@ -1115,8 +1116,7 @@ class Wallet {
     // Share our MintInfo rather than rebuild it from `cache`, which would also replace the shared
     // Mint's copy.
     newWallet._keyChain.loadFromCache(this._keyChain.cache);
-    newWallet._mintInfo = this.getMintInfo();
-    newWallet.finishInit();
+    newWallet.finishInit(this.getMintInfo());
     return newWallet;
   }
 
@@ -4687,6 +4687,7 @@ class Wallet {
       'prepareMelt: the quote needs its id',
     );
     this.failIfMeltRevealsPreimage(proofsToSend, config);
+    this.getMintInfo(); // throws on a wallet that has not loaded
     let resolvedQuote: TQuote & Partial<MeltQuoteBaseResponse> = meltQuote;
     // As in prepareMint, fetch any missing fields required on a mint response (NUT-05).
     if (resolvedQuote.unit == null || resolvedQuote.state == null) {
@@ -4718,10 +4719,6 @@ class Wallet {
       });
     }
 
-    // Plain getKeyset: melting needs no new outputs, so an inactive/legacy keyset must not
-    // block withdrawal. A mint unwinding liabilities deactivates keysets but
-    // keeps melt open; gate output creation below, not the melt itself.
-    let keyset = this.getKeyset(keysetId); // specified or wallet keyset
     const normalizedProofs = dropTransactionWitnesses(normalizeProofAmounts(proofsToSend));
     const sendAmount = sumProofs(normalizedProofs);
     let outputData: OutputDataLike[] = [];
@@ -4749,6 +4746,16 @@ class Wallet {
     // Create NUT-08 blanks for return of melt change (if supported)
     // Note: zero amount + zero denomination passes splitAmount validation
     else if (nut08Change && feeReserve.greaterThan(0)) {
+      // Resolve the keyset only here: a melt that creates no outputs needs none, so a mint
+      // unwinding liabilities (no active keyset, wallet unbound) must not block withdrawal.
+      this.failIf(
+        keysetId === undefined &&
+          this._boundKeysetId === PENDING_KEYSET_ID &&
+          !this._keyChain.cache.keysets.some((k) => k.unit === this._unit && k.active),
+        'No active keyset available for melt change. Set nut08Change: false to forfeit it',
+        { unit: this._unit },
+      );
+      let keyset = this.getKeyset(keysetId); // specified or wallet keyset
       // Now we actually create outputs the mint must sign: enforce the output policy.
       this.failIf(
         !keyset.isActive,
