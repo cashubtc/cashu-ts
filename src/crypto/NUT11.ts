@@ -708,7 +708,7 @@ export function keepListedKeySignatures(
  *
  * @remarks
  * Will only sign if the proof requires a signature from the key. A SIG_INPUTS witness keeps only
- * the signatures its listed keys made, as a mint may refuse any other entry (NUT-11).
+ * the signatures its listed keys made, as a mint may refuse any other entry.
  * @param proof - A proof to sign.
  * @param privateKey - A single private key (hex string or Uint8Array).
  * @param digest - The 32-byte digest to sign. Required for SIG_ALL proofs; not accepted for
@@ -844,7 +844,7 @@ export function verifyP2PKSpendingConditions(
   });
 
   const signatures = getP2PKWitnessSignatures(proof.witness);
-  // NUT-11: a witness holds no more signatures than the lock's keys can use.
+  // A witness holds no more signatures than the lock's keys can use.
   const perKey = sigAll ? MAX_P2PK_SIGNATURES_PER_KEY : 1;
   if (signatures.length > perKey * (mainKeys.length + refundKeys.length)) {
     logger.error('Too many witness signatures for the keys the lock lists');
