@@ -365,6 +365,18 @@ follow NUT-00; those tokens no longer decode here.
 
 ---
 
+## Token encoders normalize the mint URL
+
+`getEncodedToken` and `getEncodedTokenBinary` now run `token.mint` through `normalizeMintUrl` before encoding, as NUT-00 requires the mint URL to be normalized. The host is lowercased and trailing slashes are dropped, so `https://Mint.Example.com/` encodes as `https://mint.example.com`.
+
+A mint that is not a valid http(s) URL now throws `CTSError`. `normalizeMintUrl` itself also refuses a non-string argument and a URL over 2048 characters, which applies to `new Mint()` as well.
+
+### Migration
+
+No code change for a token built from `wallet.mint.mintUrl`. Test fixtures that use a placeholder such as `'mint'` need a real URL, eg `https://mint.example.com`.
+
+---
+
 ## Crypto deep imports were reorganized
 
 The internal crypto module layout changed to separate curve-specific primitives from shared
