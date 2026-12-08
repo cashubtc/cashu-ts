@@ -645,6 +645,22 @@ describe('locked secret construction and spend info cascade', () => {
     expect(selectLeafSignatures(leaf, digest, [garbage])).toEqual([]);
   });
 
+  test('selectLeafSignatures refuses more than four distinct signatures per key', () => {
+    const digest = hexToBytes(vRefund.illustrative_script_digest);
+    const leaf: NutrootLeaf = {
+      type: 'after',
+      n: 1,
+      keys: [vRefund.alice_refund_pub],
+      time: vRefund.refund_time,
+    };
+    const valid = vRefund.scriptpath_witness.signatures[0];
+    const junk = (n: number) => Array.from({ length: n }, (_, i) => `${i}`.padStart(128, '0'));
+    expect(selectLeafSignatures(leaf, digest, [...junk(3), valid, valid])).toEqual([valid]);
+    expect(() => selectLeafSignatures(leaf, digest, [...junk(4), valid])).toThrow(
+      /Too many signatures/,
+    );
+  });
+
   test('cascade: bare key, tweaked with k, tweaked with K', () => {
     const n13 = vectors.nut13_v3.outputs[0];
     expect(verifyNutrootSpendInfo(n13.secret, { k: n13.secret_key })).toBe('bare');
@@ -1678,6 +1694,18 @@ describe('validation fails closed (constructor and verifier guards)', () => {
     expect(() => buildNutrootSecret(P1, [])).toThrow(/at least one leaf/);
   });
 
+  test('selectLeafSignatures returns signatures in leaf key order', () => {
+    const digest = sha256(utf8ToBytes('digest'));
+    const leaf: NutrootLeaf = { type: 'threshold', n: 2, keys: [P1, P2] };
+    const sig1 = bytesToHex(schnorr.sign(digest, K1));
+    const sig2 = bytesToHex(schnorr.sign(digest, numberToBytesBE(12n, 32)));
+    expect(selectLeafSignatures(leaf, digest, [sig2, sig1])).toEqual([sig1, sig2]);
+    expect(selectRequiredLeafSignatures(leaf, digest, [sig2, '00'.repeat(64), sig1])).toEqual([
+      sig1,
+      sig2,
+    ]);
+  });
+
   test('countLeafSigners counts distinct satisfied keys, skipping garbage signatures', () => {
     const leaf: NutrootLeaf = { type: 'threshold', n: 1, keys: [P1] };
     const digest = sha256(utf8ToBytes('digest'));
@@ -1753,6 +1781,22 @@ describe('rejection vectors (NUT-00, NUT-10, NUT-18)', () => {
     expect(verifyTransactionInputWitness(digest, secret, valid)).toBe(true);
     expect(verifyTransactionInputWitness(digest, secret, unknown_member)).toBe(false);
     expect(verifyTransactionInputWitness(digest, secret, null_member)).toBe(false);
+  });
+
+  test('script-path signatures out of key order, or with an entry that does not verify, are refused', () => {
+    const { input_digest, threshold_2of2, threshold_1of2 } = v.witnesses.script_path_signatures;
+    const accepts = (c: { leaf: string; script_digest: string }, signatures: string[]) => {
+      const leaf = parseNutrootLeaf(hexToBytes(c.leaf)) as NutrootConditionLeaf;
+      const digest = nutrootScriptDigest(hexToBytes(input_digest), hexToBytes(c.leaf));
+      expect(bytesToHex(digest)).toBe(c.script_digest);
+      // NUT-10: every entry valid, one per listed key, in key order, and at least n of them.
+      const selected = selectLeafSignatures(leaf, digest, signatures);
+      return selected.length >= leaf.n && selected.join() === signatures.join();
+    };
+    expect(accepts(threshold_2of2, threshold_2of2.valid)).toBe(true);
+    expect(accepts(threshold_2of2, threshold_2of2.out_of_order)).toBe(false);
+    expect(accepts(threshold_1of2, threshold_1of2.valid)).toBe(true);
+    expect(accepts(threshold_1of2, threshold_1of2.entry_does_not_verify)).toBe(false);
   });
 
   test('a script-path signature over the input digest does not verify', () => {

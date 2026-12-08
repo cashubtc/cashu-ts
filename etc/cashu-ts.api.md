@@ -2407,7 +2407,7 @@ export type ScriptPathApi = {
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
     mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[], feeIndex?: number): MeltPreview<TQuote>;
-    witnessFor(spend: ScriptPathSpendRequest, tree: string[], leafIndex: number, preimage?: string): string;
+    witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string;
 };
 
 // @public

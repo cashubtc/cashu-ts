@@ -77,6 +77,11 @@ export const NUTROOT_MAX_TREE_LEAVES = 2 ** NUTROOT_MAX_TREE_DEPTH;
 export const NUTROOT_MAX_LEAF_TIME = Number.MAX_SAFE_INTEGER;
 
 /**
+ * Most signatures {@link selectLeafSignatures} takes per listed key.
+ */
+const MAX_SIGNATURES_PER_LEAF_KEY = 4;
+
+/**
  * A parsed condition leaf (version 0x00): a spend path.
  *
  * @remarks
@@ -672,8 +677,7 @@ export function buildScriptPathWitness(
   signatures: string[],
   preimage?: string,
 ): string {
-  // NUT-10 witness bounds: no more signature entries than the leaf lists keys, and a preimage only
-  // where it opens the leaf. A mint rejects either, so never emit them.
+  // NUT-10: at most one signature per listed key, and a preimage only where it opens the leaf.
   const leaf = parseNutrootLeaf(hexToBytes(tree[leafIndex] ?? ''));
   if (leaf.type === 'commit') {
     throw new CTSError('A commit leaf is not a spend path');
@@ -707,10 +711,12 @@ export function countLeafSigners(
 }
 
 /**
- * Pick one valid signature per leaf key, dropping duplicates and non-verifying extras.
+ * Pick one valid signature per leaf key, in leaf key order.
  *
  * @remarks
- * The result never exceeds the leaf's key count, the bound NUT-10 puts on script-path witnesses.
+ * Duplicates and non-verifying entries are dropped, which gives the `signatures` array NUT-10
+ * requires of a script-path witness.
+ * @throws If `signatures` holds more than four distinct entries per listed key.
  */
 export function selectLeafSignatures(
   leaf: NutrootLeaf,
@@ -718,9 +724,14 @@ export function selectLeafSignatures(
   signatures: string[],
 ): string[] {
   if (!isConditionLeaf(leaf)) return []; // inert: nobody signs for it
+  const pool = [...new Set(signatures)];
+  if (pool.length > MAX_SIGNATURES_PER_LEAF_KEY * leaf.keys.length) {
+    throw new CTSError('Too many signatures for the keys the leaf lists');
+  }
+  // NUT-10: one signature per listed key, in the order the keys appear in the leaf.
   const selected: string[] = [];
   for (const key of leaf.keys) {
-    const match = signatures.find((signature) => {
+    const match = pool.find((signature) => {
       try {
         return schnorr.verify(hexToBytes(signature), digest, hexToBytes(key).subarray(1));
       } catch {
@@ -736,8 +747,8 @@ export function selectLeafSignatures(
  * {@link selectLeafSignatures}, requiring the leaf's threshold.
  *
  * @remarks
- * The mint bounds `signatures` at the leaf's key count, so duplicates and non-verifying cosigner
- * extras are trimmed rather than forwarded.
+ * The mint rejects a witness with a duplicate, non-verifying or out-of-order entry, so cosigner
+ * signatures are arranged here rather than forwarded as received.
  * @throws If fewer than `leaf.n` distinct keys have a valid signature over `digest`.
  */
 export function selectRequiredLeafSignatures(

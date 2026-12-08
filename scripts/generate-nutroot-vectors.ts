@@ -41,8 +41,11 @@ import {
   nutrootLeafHash,
   nutrootMerklePath,
   nutrootMerkleRoot,
+  nutrootScriptDigest,
   parseNutrootLeafHex,
+  selectLeafSignatures,
   serializeNutrootLeaf,
+  type NutrootConditionLeaf,
   type NutrootLeaf,
   NUTROOT_NUMS_KEY,
   verifyNutrootRequestTree,
@@ -824,9 +827,53 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     verifyNutrootRequestTree(option, substituted, [refund.alice_refund_priv]),
   );
 
+  // NUT-10 signature order: a 2-of-2 and a 1-of-2 over keys 3 and 4, signed over the refund
+  // example's illustrative input digest.
+  const t2of2: string = d.leaf_forms.threshold_2of2;
+  const t1of2 = t2of2.slice(0, 10) + '01' + t2of2.slice(12);
+  const scriptSigs = (leafHex: string) => {
+    const leaf = parseNutrootLeafHex(leafHex) as NutrootConditionLeaf;
+    const scriptDigest = nutrootScriptDigest(
+      hexToBytes(refund.illustrative_input_digest),
+      hexToBytes(leafHex),
+    );
+    const sign = (key: bigint) => bytesToHex(schnorr.sign(scriptDigest, bigTo32(key), AUX0));
+    // Valid exactly when selection returns the list unchanged and it meets the threshold.
+    const accepts = (signatures: string[]) => {
+      const selected = selectLeafSignatures(leaf, scriptDigest, signatures);
+      return selected.length >= leaf.n && selected.join() === signatures.join();
+    };
+    return { scriptDigest: bytesToHex(scriptDigest), sign, accepts };
+  };
+  const two = scriptSigs(t2of2);
+  const one = scriptSigs(t1of2);
+  const scriptPathSignatures = {
+    input_digest: refund.illustrative_input_digest,
+    threshold_2of2: {
+      leaf: t2of2,
+      script_digest: two.scriptDigest,
+      valid: [two.sign(3n), two.sign(4n)],
+      out_of_order: [two.sign(4n), two.sign(3n)],
+    },
+    threshold_1of2: {
+      leaf: t1of2,
+      script_digest: one.scriptDigest,
+      valid: [one.sign(3n)],
+      entry_does_not_verify: [one.sign(3n), two.sign(4n)],
+    },
+  };
+  if (!two.accepts(scriptPathSignatures.threshold_2of2.valid))
+    throw new Error('rejections: the valid 2-of-2 signatures are refused');
+  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid))
+    throw new Error('rejections: the valid 1-of-2 signature is refused');
+  if (two.accepts(scriptPathSignatures.threshold_2of2.out_of_order))
+    throw new Error('rejections: out-of-order signatures were accepted');
+  if (one.accepts(scriptPathSignatures.threshold_1of2.entry_does_not_verify))
+    throw new Error('rejections: a non-verifying entry was accepted');
+
   d.rejections = {
     comment:
-      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
+      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10), and script_path_signatures, a 2-of-2 with its signatures out of key order and a 1-of-2 with a second entry that does not verify (it is key 4 over the 2-of-2 script digest). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
     leaves,
     witnesses: {
       key_path: keyPath,
@@ -836,6 +883,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
         script_digest: sp.script_digest,
         witness: { ...sp.witness, signatures: [bytesToHex(wrongSig)] },
       },
+      script_path_signatures: scriptPathSignatures,
     },
     spend_info: spendInfo,
     nut18_substituted_key: {
