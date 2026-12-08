@@ -645,6 +645,22 @@ describe('locked secret construction and spend info cascade', () => {
     expect(selectLeafSignatures(leaf, digest, [garbage])).toEqual([]);
   });
 
+  test('selectLeafSignatures refuses more than four distinct signatures per key', () => {
+    const digest = hexToBytes(vRefund.illustrative_script_digest);
+    const leaf: NutrootLeaf = {
+      type: 'after',
+      n: 1,
+      keys: [vRefund.alice_refund_pub],
+      time: vRefund.refund_time,
+    };
+    const valid = vRefund.scriptpath_witness.signatures[0];
+    const junk = (n: number) => Array.from({ length: n }, (_, i) => `${i}`.padStart(128, '0'));
+    expect(selectLeafSignatures(leaf, digest, [...junk(3), valid, valid])).toEqual([valid]);
+    expect(() => selectLeafSignatures(leaf, digest, [...junk(4), valid])).toThrow(
+      /Too many signatures/,
+    );
+  });
+
   test('cascade: bare key, tweaked with k, tweaked with K', () => {
     const n13 = vectors.nut13_v3.outputs[0];
     expect(verifyNutrootSpendInfo(n13.secret, { k: n13.secret_key })).toBe('bare');

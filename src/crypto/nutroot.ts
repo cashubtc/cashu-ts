@@ -77,6 +77,11 @@ export const NUTROOT_MAX_TREE_LEAVES = 2 ** NUTROOT_MAX_TREE_DEPTH;
 export const NUTROOT_MAX_LEAF_TIME = Number.MAX_SAFE_INTEGER;
 
 /**
+ * Most signatures {@link selectLeafSignatures} takes per listed key.
+ */
+const MAX_SIGNATURES_PER_LEAF_KEY = 4;
+
+/**
  * A parsed condition leaf (version 0x00): a spend path.
  *
  * @remarks
@@ -711,6 +716,7 @@ export function countLeafSigners(
  * @remarks
  * Duplicates and non-verifying entries are dropped, which gives the `signatures` array NUT-10
  * requires of a script-path witness.
+ * @throws If `signatures` holds more than four distinct entries per listed key.
  */
 export function selectLeafSignatures(
   leaf: NutrootLeaf,
@@ -718,10 +724,14 @@ export function selectLeafSignatures(
   signatures: string[],
 ): string[] {
   if (!isConditionLeaf(leaf)) return []; // inert: nobody signs for it
+  const pool = [...new Set(signatures)];
+  if (pool.length > MAX_SIGNATURES_PER_LEAF_KEY * leaf.keys.length) {
+    throw new CTSError('Too many signatures for the keys the leaf lists');
+  }
   // NUT-10: one signature per listed key, in the order the keys appear in the leaf.
   const selected: string[] = [];
   for (const key of leaf.keys) {
-    const match = signatures.find((signature) => {
+    const match = pool.find((signature) => {
       try {
         return schnorr.verify(hexToBytes(signature), digest, hexToBytes(key).subarray(1));
       } catch {
