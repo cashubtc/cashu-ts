@@ -792,25 +792,6 @@ describe('MintInfo method/unit capability checks', () => {
     expect(info.getMintMeltMethod('melt', 'bolt11', 'sat')).toBeUndefined();
   });
 
-  it('getMintMeltMethod carries the network and reads a non-string one as unspecified', () => {
-    const info = new MintInfo({
-      ...MINTINFORESP,
-      nuts: {
-        5: {
-          disabled: false,
-          methods: [
-            { method: 'bolt11', unit: 'sat', network: 'signet' },
-            { method: 'bolt12', unit: 'sat', network: 21 },
-            { method: 'onchain', unit: 'sat' },
-          ],
-        },
-      },
-    });
-    expect(info.getMintMeltMethod('melt', 'bolt11', 'sat')?.network).toBe('signet');
-    expect(info.getMintMeltMethod('melt', 'bolt12', 'sat')?.network).toBeNull();
-    expect(info.getMintMeltMethod('melt', 'onchain', 'sat')?.network).toBeUndefined();
-  });
-
   it('supportsAmountless defaults to bolt11/sat and requires an exact method/unit match', () => {
     const info = new MintInfo({
       ...MINTINFORESP,

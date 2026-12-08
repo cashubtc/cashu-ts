@@ -2810,7 +2810,6 @@ export type SwapMethod = {
     method: string;
     unit: string;
     method_name?: string | null;
-    network?: string | null;
     min_amount?: AmountLike | null;
     max_amount?: AmountLike | null;
     description?: boolean;

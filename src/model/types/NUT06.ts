@@ -122,11 +122,6 @@ export type SwapMethod = {
   method: string;
   unit: string;
   method_name?: string | null;
-  /**
-   * Network the method's payments settle on (eg `bitcoin`, `signet`), per NUT-04/05. Open-ended:
-   * null or absent means unspecified, and `MintInfo` reads a non-string value as null.
-   */
-  network?: string | null;
   min_amount?: AmountLike | null;
   max_amount?: AmountLike | null;
   description?: boolean; //added this for Nutshell =>0.16.4 compatibility, see https://github.com/cashubtc/nutshell/pull/783
