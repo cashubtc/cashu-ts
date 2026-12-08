@@ -218,6 +218,16 @@ describe('Wallet quote lock keys', () => {
       wallet.recoverQuoteLockKey(hmacPubkey, { minCounter: 1500, maxCounter: 1500 }),
     ).resolves.toBe(bytesToHex(hmac));
     expect(await wallet.counters.peekNext(quoteCounterKey(MINT_PUBKEY))).toBe(1501);
+
+    // With no maxCounter the scan runs 1024 counters from minCounter.
+    const further = deriveQuoteLockKey(SEED, MINT_PUBKEY, 2100);
+    const furtherPubkey = bytesToHex(getPubKeyFromPrivKey(further));
+    await expect(
+      wallet.recoverQuoteLockKey(furtherPubkey, { minCounter: 1000 }),
+    ).resolves.toBeUndefined();
+    await expect(wallet.recoverQuoteLockKey(furtherPubkey, { minCounter: 1100 })).resolves.toBe(
+      bytesToHex(further),
+    );
   });
 
   test('recoverQuoteLockKey refuses a counter range it cannot scan', async () => {
@@ -232,6 +242,9 @@ describe('Wallet quote lock keys', () => {
     // A BIP-32 counter is a non-hardened index; the HMAC counter has no such limit.
     await expect(scan({ maxCounter: 2 ** 31 }, true)).rejects.toThrow(/must be integers/);
     await expect(scan({ minCounter: 2 ** 31, maxCounter: 2 ** 31 })).resolves.toBeUndefined();
+    // The default end stops at the last index the path has.
+    await expect(scan({ minCounter: 2 ** 31 - 1 }, true)).resolves.toBeUndefined();
+    await expect(scan({ minCounter: 2 ** 31 }, true)).rejects.toThrow(/must be integers/);
   });
 
   test('recoverQuoteLockKey keeps the two derivations apart', async () => {

@@ -592,13 +592,17 @@ export async function scanQuoteLockKey(
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
   const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;
   const next = counterKey ? await state.counters.peekNext(counterKey) : 0;
-  const depth = Math.max(next + QUOTE_SCAN_HEADROOM, QUOTE_SCAN_MIN_DEPTH);
-  const first = options?.minCounter ?? 0;
-  const last = options?.maxCounter ?? first + depth - 1;
   // A BIP-32 counter is a non-hardened child index.
   const ceiling = mintPubkey ? Number.MAX_SAFE_INTEGER : 2 ** 31 - 1;
+  const first = options?.minCounter ?? 0;
+  const defaultLast = Math.max(first + QUOTE_SCAN_MIN_DEPTH, next + QUOTE_SCAN_HEADROOM) - 1;
+  const last = options?.maxCounter ?? Math.min(defaultLast, ceiling);
   failIf(
-    !Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last > ceiling,
+    !Number.isSafeInteger(first) ||
+      !Number.isSafeInteger(last) ||
+      first < 0 ||
+      first > ceiling ||
+      last > ceiling,
     `recoverQuoteLockKey: minCounter and maxCounter must be integers in [0, ${ceiling}]`,
     state.logger,
   );
