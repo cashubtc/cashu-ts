@@ -2138,6 +2138,55 @@ describe('getEncodedToken edge cases', () => {
       expect(() => utils.getEncodedToken(token)).toThrow(/legacy keyset ID/);
     }
   });
+
+  const validProof: Proof = {
+    id: '00ad268c4d1f5826',
+    amount: Amount.from(1),
+    secret: '9a6dbb847bd232ba76db0df197216b29d3b8cc14553cd27827fc1cc942fedb4e',
+    C: '038618543ffb6b8695df4ad4babcde92a34a96bdcd97dcee0d7ccf98d472126792',
+  };
+  test('normalizes mint URL in both encoders without mutating input', () => {
+    const cases: Array<[string, string]> = [
+      ['https://mint.example.com/', 'https://mint.example.com'],
+      ['https://mint.example.com///', 'https://mint.example.com'],
+      ['https://mint.example.com/v1/mint/', 'https://mint.example.com/v1/mint'],
+      ['https://mint.example.com/v1/mint///', 'https://mint.example.com/v1/mint'],
+      ['https://Mint.Example.COM:443/', 'https://mint.example.com'],
+      ['http://MINT.EXAMPLE.COM:80/v1/', 'http://mint.example.com/v1'],
+      ['https://mint.example.com/a//b///', 'https://mint.example.com/a//b'],
+    ];
+    for (const [rawMint, expectedMint] of cases) {
+      const token: Token = { mint: rawMint, proofs: [validProof], unit: 'sat' };
+      const canonical: Token = { mint: expectedMint, proofs: [validProof], unit: 'sat' };
+
+      const encoded = utils.getEncodedToken(token);
+      expect(encoded).toBe(utils.getEncodedToken(canonical));
+      expect(utils.getDecodedToken(encoded, [validProof.id]).mint).toBe(expectedMint);
+
+      const encodedBinary = utils.getEncodedTokenBinary(token);
+      expect(encodedBinary).toStrictEqual(utils.getEncodedTokenBinary(canonical));
+      expect(utils.getDecodedTokenBinary(encodedBinary, [validProof.id]).mint).toBe(expectedMint);
+
+      expect(token.mint).toBe(rawMint);
+    }
+  });
+  test('rejects invalid mint URLs in both encoders', () => {
+    for (const badMint of [
+      '',
+      '/',
+      '///',
+      'not-a-url',
+      'ftp://mint.example.com',
+      'https://mint.example.com?q=1',
+      undefined,
+      null,
+      123,
+    ]) {
+      const token = { mint: badMint as unknown as string, proofs: [validProof], unit: 'sat' };
+      expect(() => utils.getEncodedToken(token)).toThrow(CTSError);
+      expect(() => utils.getEncodedTokenBinary(token)).toThrow(CTSError);
+    }
+  });
 });
 
 describe('isValidHex', () => {

@@ -73,6 +73,25 @@ export function proof(id: fc.Arbitrary<string>, amounts = amount): fc.Arbitrary<
   );
 }
 
+// V4 tokens normalize `mint` via `normalizeMintUrl`, so generate valid http(s) mint URLs with
+// optional mixed-case hosts, ports (including defaults), path segments, and 0–3 trailing slashes.
+const hostLabel = fc.stringMatching(/^[a-zA-Z0-9]{1,8}$/);
+const tld = fc.stringMatching(/^[a-zA-Z]{2,6}$/);
+const pathSegment = fc.stringMatching(/^[a-zA-Z0-9_-]{1,8}$/);
+const mint = fc
+  .record({
+    scheme: fc.constantFrom('http', 'https'),
+    labels: fc.array(hostLabel, { minLength: 1, maxLength: 2 }),
+    tld,
+    port: fc.constantFrom('', ':80', ':443', ':3338'),
+    path: fc.array(pathSegment, { minLength: 0, maxLength: 2 }),
+    trailingSlashes: fc.integer({ min: 0, max: 3 }),
+  })
+  .map(
+    ({ scheme, labels, tld, port, path, trailingSlashes }) =>
+      `${scheme}://${[...labels, tld].join('.')}${port}${path.length ? '/' + path.join('/') : ''}${'/'.repeat(trailingSlashes)}`,
+  );
+
 /**
  * Tokens with distinct secrets and keyset ids that stay distinct when shortened to 8 bytes.
  */
@@ -83,7 +102,7 @@ export const token: fc.Arbitrary<{ token: Token; keysetIds: string[] }> = fc
       keysetIds: fc.constant(keysetIds),
       token: fc.record(
         {
-          mint: text,
+          mint,
           unit: text,
           memo: text,
           proofs: fc.uniqueArray(proof(fc.constantFrom(...keysetIds)), {

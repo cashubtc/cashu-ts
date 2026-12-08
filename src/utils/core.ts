@@ -244,7 +244,11 @@ function convertToShortKeysetId(proofs: Proof[]) {
 }
 
 /**
- * Encodes a {@link Token} as a cashu token string.
+ * Encodes a {@link Token} as a cashu token string. `token.mint` is normalized via
+ * {@link normalizeMintUrl}.
+ *
+ * @throws CTSError if `token.mint` is not a valid mint URL, or if any proof has a legacy/non-hex
+ *   keyset ID.
  */
 export function getEncodedToken(token: Token, opts?: { removeDleq?: boolean }): string {
   // Normalize amounts for untyped (JS) callers who may pass JSON.parse'd tokens directly.
@@ -328,9 +332,9 @@ const V4_SI_KEYS = ['k', 'e', 'i', 'u', 't'];
 type HeldSpendInfo = SpendInfo & { [UNKNOWN_SI]?: Record<string, unknown> };
 
 function toV4CborTemplate(token: Token): TokenV4Template {
+  const mint = normalizeMintUrl(token.mint);
   // Keyed by token-supplied IDs, so a plain object would resolve `__proto__` etc. to inherited members.
   const idMap = Object.create(null) as { [id: string]: Proof[] };
-  const mint = token.mint;
   for (let i = 0; i < token.proofs.length; i++) {
     const proof = token.proofs[i];
     if (idMap[proof.id]) {
@@ -1121,7 +1125,11 @@ function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof
 }
 
 /**
- * Encodes a {@link Token} as a raw binary token (`craw` + `B` + CBOR).
+ * Encodes a {@link Token} as a raw binary token (`craw` + `B` + CBOR). `token.mint` is normalized
+ * via {@link normalizeMintUrl}.
+ *
+ * @throws CTSError if `token.mint` is not a valid mint URL, or if any proof has a legacy/non-hex
+ *   keyset ID.
  */
 export function getEncodedTokenBinary(token: Token): Uint8Array {
   const utf8Encoder = new TextEncoder();
