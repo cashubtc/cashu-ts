@@ -9,7 +9,7 @@ import {
   getP2PKSigFlag,
   cleanP2PKWitness,
   hasP2PKSignedProof,
-  keepListedKeySignatures,
+  keepValidKeySignatures,
   parseP2PKSecret,
   parseWitnessData,
 } from '../crypto/NUT11';
@@ -237,7 +237,7 @@ export const CashuNip07: CashuNip07Api = {
           throw new CTSError(`Witness already at the ${MAX_P2PK_SIGNATURES}-signature limit`);
         }
         // Only SIG_INPUTS proofs are signed here: keep what the lock's listed keys signed.
-        return { witness, signatures: keepListedKeySignatures(secret, digestHex, held) };
+        return { witness, signatures: keepValidKeySignatures(secret, digestHex, held) };
       };
       currentWitness();
       let sig: string;
