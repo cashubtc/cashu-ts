@@ -1467,6 +1467,36 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
     );
   });
 
+  test.each<[string, NutrootLeaf, NutrootLeaf]>([
+    [
+      'time',
+      { type: 'after', n: 1, keys: [vRefund.alice_refund_pub], time: 1 },
+      { type: 'after', n: 1, keys: [vRefund.alice_refund_pub], time: 2 },
+    ],
+    [
+      'hash',
+      { type: 'hashlock', n: 1, keys: [vRefund.carol_pub], hash: 'aa'.repeat(32) },
+      { type: 'hashlock', n: 1, keys: [vRefund.carol_pub], hash: 'bb'.repeat(32) },
+    ],
+    [
+      'threshold',
+      { type: 'threshold', n: 2, keys: [vRefund.carol_pub, vRefund.alice_refund_pub] },
+      { type: 'threshold', n: 1, keys: [vRefund.carol_pub, vRefund.alice_refund_pub] },
+    ],
+    [
+      'key count',
+      { type: 'threshold', n: 1, keys: [vRefund.carol_pub] },
+      { type: 'threshold', n: 1, keys: [vRefund.carol_pub, vRefund.alice_refund_pub] },
+    ],
+  ])('a disclosed leaf with a different %s rejects', (_field, requested, paid) => {
+    expect(() =>
+      verifyNutrootRequestTree(
+        { receiverKey: vRefund.carol_pub, leaves: [requested] },
+        { E: derive().E, K: vRefund.carol_pub, tree: [serializeNutrootLeafHex(paid)] },
+      ),
+    ).toThrow(/does not match/);
+  });
+
   test('a tree the payee never requested rejects', () => {
     const out = derive();
     expect(() =>
