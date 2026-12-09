@@ -258,7 +258,10 @@ export const CashuNip07: CashuNip07Api = {
       const { witness, signatures } = currentWitness();
       out.push({
         ...proof,
-        witness: { ...witness, signatures: [...signatures, sig] },
+        witness: {
+          ...witness,
+          signatures: keepValidKeySignatures(secret, digestHex, [...signatures, sig]),
+        },
       });
     }
     return out;
