@@ -6,7 +6,7 @@ import {
   normalizeP2PKOptions,
   type P2PKTag,
 } from '../crypto';
-import { serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
+import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
 
@@ -181,9 +181,13 @@ export class LockBuilder {
    * Adds an explicit tree leaf beyond what the other methods express (eg staged reclaim windows).
    * v3 keysets only.
    *
-   * @throws If the leaf does not serialize (unknown type, unattainable threshold, no keys).
+   * @throws If the leaf does not serialize (unknown type, unattainable threshold, no keys), or the
+   *   tree is full.
    */
   addLeaf(leaf: NutrootLeaf) {
+    if (this.leaves.length >= NUTROOT_MAX_TREE_LEAVES) {
+      throw new CTSError(`nutroot tree exceeds ${NUTROOT_MAX_TREE_LEAVES} leaves`);
+    }
     serializeNutrootLeaf(leaf); // validate at the setter, like the other inputs
     this.leaves.push(leaf.type === 'commit' ? { ...leaf } : { ...leaf, keys: [...leaf.keys] });
     return this;

@@ -6,6 +6,7 @@ import {
   type P2PKTag,
 } from '../crypto/NUT11';
 import {
+  NUTROOT_MAX_TREE_LEAVES,
   NUTROOT_NUMS_KEY,
   isConditionLeaf,
   parseNutrootLeaf,
@@ -70,7 +71,7 @@ const lc = (k: string) => k.toLowerCase();
  * The key path exists iff exactly one main key with no threshold and no hashlock: anything weaker
  * in a leaf would bypass the lock, and a hashlock key path would bypass the preimage.
  * @throws On a shape v3 cannot express: extra tags, anyone-after-locktime, a keyless hashlock, an
- *   unattainable threshold, or an empty lock.
+ *   unattainable threshold, an empty lock, or a tree over the leaf limit.
  */
 export function lockToNutrootOptions(lock: LockOptions): ParsedNutrootOption {
   if (lock.additionalTags?.length) {
@@ -117,6 +118,9 @@ export function lockToNutrootOptions(lock: LockOptions): ParsedNutrootOption {
     leaves.push({ type: 'after', n: nRefund, time: lock.locktime, keys: refundKeys });
   }
   leaves.push(...explicit);
+  if (leaves.length > NUTROOT_MAX_TREE_LEAVES) {
+    throw new CTSError(`nutroot tree exceeds ${NUTROOT_MAX_TREE_LEAVES} leaves`);
+  }
   // A commit leaf is never a spend path, so a lock made only of them is a burn.
   if (!keyPath && !leaves.some((leaf) => leaf.type !== 'commit')) {
     throw new CTSError('A lock needs a spend path: a commit leaf alone is unspendable');

@@ -9,6 +9,7 @@ import {
   type LockOptions,
   type P2PKOptions,
 } from '../../src/';
+import { NUTROOT_MAX_TREE_LEAVES, type NutrootLeaf } from '../../src/crypto/nutroot';
 import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 
 // The original P2PKBuilder specs, preserved as end-to-end coverage of LockBuilder plus the two
@@ -573,6 +574,43 @@ describe('P2PKBuilder.blindKeys()', () => {
 
     const round = P2PKBuilder.fromOptions(opts).toOptions();
     expect(round.blindKeys).toBe(true);
+  });
+});
+
+describe('LockBuilder tree size', () => {
+  const afterLeaves = (count: number): NutrootLeaf[] =>
+    Array.from({ length: count }, (_, i) => ({
+      type: 'after',
+      n: 1,
+      time: 4_102_444_800 + i,
+      keys: [comp('a')],
+    }));
+
+  it('fromOptions takes a full tree and refuses one leaf more', () => {
+    const full = LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES) });
+    expect(full.validate('nutroot')).toEqual([]);
+    expect(() =>
+      LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES + 1) }),
+    ).toThrow(/exceeds 8 leaves/);
+  });
+
+  it('addLeaf refuses a leaf beyond the tree limit', () => {
+    const [extra, ...leaves] = afterLeaves(NUTROOT_MAX_TREE_LEAVES + 1);
+    const b = new LockBuilder();
+    for (const leaf of leaves) b.addLeaf(leaf);
+    expect(() => b.addLeaf(extra)).toThrow(/exceeds 8 leaves/);
+  });
+
+  it('validate counts the leaves the main and refund keys add', () => {
+    const b = LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES - 1) })
+      .addMainPubkey([comp('b'), comp('c')])
+      .requireMainSignatures(2);
+    expect(b.validate('nutroot')).toEqual([]);
+    b.lockUntil(4_102_444_800).addRefundPubkey(comp('d'));
+    const issues = b.validate('nutroot');
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toMatch(/exceeds 8 leaves/);
+    expect(() => b.toOptions()).toThrow(/exceeds 8 leaves/);
   });
 });
 
