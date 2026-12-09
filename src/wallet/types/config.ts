@@ -168,8 +168,8 @@ export type OnCountersReserved = (info: OperationCounters) => void;
  *
  * @remarks
  * Keyed by `secret`, not by input index: selection decides the input order and the caller does not
- * see it before the transaction is built. The wallet supplies the slot keys it holds for the leaf;
- * `extraKeys` and `preimage` are what only the caller can provide.
+ * see it before the transaction is built. The wallet signs with the leaf keys it matches from the
+ * operation's `privkey`; a signer held elsewhere joins through `cosign`.
  */
 export type ScriptPathPlan = {
   /**
@@ -184,10 +184,6 @@ export type ScriptPathPlan = {
    * Preimage for a hashlock leaf, hex.
    */
   preimage?: string;
-  /**
-   * Keys to sign with beyond those the wallet recovers itself, hex.
-   */
-  extraKeys?: string[];
   /**
    * Co-signer hook for a leaf whose other keys live elsewhere, called once the transaction is fixed
    * and its digest known.
