@@ -70,6 +70,7 @@ describe('wallet.spendOptions: the key path', () => {
     expect(spendOptions(bare)).toEqual({
       keyPath: true,
       keyPathHeldBy: 'bearer',
+      soleSpenderUntil: 0,
       script: [],
       spendable: true,
     });
@@ -77,7 +78,7 @@ describe('wallet.spendOptions: the key path', () => {
     expect(spendOptions(v3Proof(pub(ALICE)))).toEqual({
       keyPath: false,
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      soleSpenderUntil: 0,
       script: [],
       spendable: false,
       blockedBy: 'not-keyed-to-you',
@@ -86,7 +87,7 @@ describe('wallet.spendOptions: the key path', () => {
     expect(spendOptions(v3Proof(pub(BOB), { k }))).toEqual({
       keyPath: false,
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      soleSpenderUntil: 0,
       script: [],
       spendable: false,
       blockedBy: 'not-keyed-to-you',
@@ -348,6 +349,7 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
     expect(spendOptions(legacy('plain-secret'))).toEqual({
       keyPath: true,
       keyPathHeldBy: 'bearer',
+      soleSpenderUntil: 0,
       script: [],
       spendable: true,
     });
@@ -524,7 +526,7 @@ describe('wallet.spendOptions: who else can spend', () => {
     const bearer = spendOptions(v3Proof(pub(ALICE), { k: priv(ALICE) }));
     expect(bearer.keyPathHeldBy).toBe('bearer');
     // Whether anyone else knows `k` depends on where the proof came from: the caller's to judge.
-    expect(bearer.othersCanSpendAt).toBeUndefined();
+    expect(bearer.soleSpenderUntil).toBe(0);
     expect(spendOptions(legacy('plain-secret')).keyPathHeldBy).toBe('bearer');
   });
 
@@ -541,11 +543,11 @@ describe('wallet.spendOptions: who else can spend', () => {
     const options = spendOptions(v3Proof(secret, { K: pub(ALICE), tree }), mine);
     expect(options).toMatchObject({ spendable: true, keyPath: false, keyPathHeldBy: 'other' });
     // Its holder can spend at any time, whatever the leaves say.
-    expect(options.othersCanSpendAt).toBe(0);
+    expect(options.soleSpenderUntil).toBe(0);
     // A proof with no spend info is keyed to whoever made it.
     expect(spendOptions(v3Proof(pub(ALICE)))).toMatchObject({
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      soleSpenderUntil: 0,
     });
   });
 
@@ -556,31 +558,33 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('no other party can spend through a leaf that needs this wallet', async () => {
-    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).othersCanSpendAt).toBeUndefined();
+    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).soleSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
     // One key of a 2-of-2: the other signer cannot move it alone.
     const shared = nums([threshold([pub(BOB), pub(STRANGER)], 2)]);
-    expect(spendOptions(shared, mine).othersCanSpendAt).toBeUndefined();
+    expect(spendOptions(shared, mine).soleSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
     // A commit leaf is no spend path.
-    expect(
-      spendOptions(nums([threshold([pub(BOB)]), commit]), mine).othersCanSpendAt,
-    ).toBeUndefined();
+    expect(spendOptions(nums([threshold([pub(BOB)]), commit]), mine).soleSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
   });
 
   test('a leaf others can satisfy without this wallet reports when it opens', async () => {
     const refund = nums([threshold([pub(BOB)]), after(now + 90, [pub(STRANGER)])]);
     expect(spendOptions(refund, mine)).toMatchObject({
       spendable: true,
-      othersCanSpendAt: now + 90,
+      soleSpenderUntil: now + 90,
     });
     // A threshold leaf has no clock: open now.
     const open = nums([threshold([pub(BOB)]), threshold([pub(STRANGER)])]);
-    expect(spendOptions(open, mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(open, mine).soleSpenderUntil).toBe(0);
     // 1-of-2 with a stranger: the stranger needs no one.
     const either = nums([threshold([pub(BOB), pub(STRANGER)])]);
-    expect(spendOptions(either, mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(either, mine).soleSpenderUntil).toBe(0);
     // The earliest foreign leaf wins.
     const two = nums([after(now + 500, [pub(STRANGER)]), after(now + 90, [pub(ALICE)])]);
-    expect(spendOptions(two, mine).othersCanSpendAt).toBe(now + 90);
+    expect(spendOptions(two, mine).soleSpenderUntil).toBe(now + 90);
   });
 
   test('a NUMS offset without a tree is malformed and throws', async () => {
@@ -594,7 +598,7 @@ describe('wallet.spendOptions: who else can spend', () => {
     const out = deriveReceiverKeyedSecret(pub(BOB));
     const { secret, tree } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
     const options = spendOptions(v3Proof(secret, { E: out.E, tree }), mine);
-    expect(options).toMatchObject({ keyPathHeldBy: 'you', othersCanSpendAt: now + 90 });
+    expect(options).toMatchObject({ keyPathHeldBy: 'you', soleSpenderUntil: now + 90 });
   });
 
   test('a hashlock or an expired after leaf held by others counts as open', async () => {
@@ -605,19 +609,19 @@ describe('wallet.spendOptions: who else can spend', () => {
       hash: 'bb'.repeat(32),
     };
     // The preimage may already be known, so a hashlock has no clock.
-    expect(spendOptions(nums([threshold([pub(BOB)]), hashlock]), mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(nums([threshold([pub(BOB)]), hashlock]), mine).soleSpenderUntil).toBe(0);
     // A locktime in the past reports its own time, which is at or before now.
     const expired = nums([threshold([pub(BOB)]), after(now - 10, [pub(STRANGER)])]);
-    expect(spendOptions(expired, mine).othersCanSpendAt).toBe(now - 10);
+    expect(spendOptions(expired, mine).soleSpenderUntil).toBe(now - 10);
   });
 
   test('a legacy path with no keys is open to anyone', async () => {
     // A locktime with no refund keys: anyone spends the second after it.
     const timed = legacy(createP2PKsecret(pub(BOB), [['locktime', String(now + 3600)]]));
-    expect(spendOptions(timed, mine).othersCanSpendAt).toBe(now + 3601);
+    expect(spendOptions(timed, mine).soleSpenderUntil).toBe(now + 3601);
     // A keyless HTLC: anyone with the preimage spends now.
     const { hash } = createHTLCHash();
-    expect(spendOptions(legacy(createHTLCsecret(hash)), mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(legacy(createHTLCsecret(hash)), mine).soleSpenderUntil).toBe(0);
   });
 
   test('a legacy refund path reports its locktime', async () => {
@@ -626,7 +630,7 @@ describe('wallet.spendOptions: who else can spend', () => {
       ['refund', pub(STRANGER)],
     ]);
     // NUT-11 opens the refund path the second after the locktime.
-    expect(spendOptions(legacy(secret), mine).othersCanSpendAt).toBe(now + 3601);
+    expect(spendOptions(legacy(secret), mine).soleSpenderUntil).toBe(now + 3601);
   });
 });
 

@@ -2559,7 +2559,7 @@ class Wallet {
    *
    * @remarks
    * Offline, and it changes nothing; one result per proof, in input order. It fails closed: a proof
-   * or leaf it cannot read throws. `spendable` is not sole control (see `othersCanSpendAt`). The
+   * or leaf it cannot read throws. `spendable` is not sole control (see `soleSpenderUntil`). The
    * full contract is in `docs-src/wallet_ops/spend_locked.md`.
    * @param opts.privkeys Static keys to trial-match, for receiver-keyed proofs and leaf keys.
    * @param opts.now Unix seconds to judge locktimes against. Defaults to the current time.

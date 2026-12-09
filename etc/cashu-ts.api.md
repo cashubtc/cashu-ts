@@ -2767,7 +2767,7 @@ export type SpendOption = {
 export type SpendOptions = {
     keyPath: boolean;
     keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
-    othersCanSpendAt?: number;
+    soleSpenderUntil: number;
     script: SpendOption[];
     spendable: boolean;
     blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';

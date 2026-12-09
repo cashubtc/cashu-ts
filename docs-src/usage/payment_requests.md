@@ -163,7 +163,7 @@ What it leaves to you:
 
 - Proof integrity (pairing or DLEQ) is a separate check.
 - For a locked request, whether a script-path leaf is satisfiable today: ask `wallet.spendOptions(proofs, { privkeys })`.
-- Finality. Until you receive (swap) the proofs, the payer may still hold a spend path: a bearer key, or a leaf of their own. `wallet.spendOptions()` reports them, as `keyPathHeldBy` and `othersCanSpendAt` ([Spending locked proofs](../wallet_ops/spend_locked.md#inspecting-walletspendoptions)).
+- Finality. Until you receive (swap) the proofs, the payer may still hold a spend path: a bearer key, or a leaf of their own. `wallet.spendOptions()` reports them, as `keyPathHeldBy` and `soleSpenderUntil` ([Spending locked proofs](../wallet_ops/spend_locked.md#inspecting-walletspendoptions)).
 
 ## Manual control
 
