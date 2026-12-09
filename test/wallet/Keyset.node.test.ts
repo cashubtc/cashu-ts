@@ -71,6 +71,17 @@ describe('Keyset.verifyKeysetId', () => {
     expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: upper })).toBe(false);
   });
 
+  test('returns false for a non-canonical denomination in a one-key v3 keyset', () => {
+    const key = bytesToHex(getG2PubKeyFromPrivKey(new Uint8Array(32).fill(7)));
+    const id = deriveKeysetId({ 1: key }, { versionByte: 2, unit: 'sat' });
+
+    expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: { 1: key } })).toBe(true);
+    for (const label of ['01', '+1', '0x1', ' 1']) {
+      const mk: MintKeys = { id, unit: 'sat', active: true, keys: { [label]: key } };
+      expect(Keyset.verifyKeysetId(mk)).toBe(false);
+    }
+  });
+
   test('accepts uppercase hex in a pre-v3 key', () => {
     const upper = Object.fromEntries(
       Object.entries(PUBKEYS).map(([amount, key]) => [amount, key.toUpperCase()]),
