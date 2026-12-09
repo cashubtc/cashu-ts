@@ -284,6 +284,20 @@ describe('getValidSigners / meetsSignerThreshold', () => {
     expect(meetsSignerThreshold([signature], message, [compressed], 1)).toBe(true);
   });
 
+  test('repeated signatures count once, and each key is matched to its own', () => {
+    const privkey2 = '0000000000000000000000000000000000000000000000000000000000000002';
+    const compressed2 = bytesToHex(secp256k1.getPublicKey(hexToBytes(privkey2), true));
+    const signature2 = schnorrSignMessage(message, privkey2);
+    const signers = getValidSigners([signature, signature, signature, signature2], message, [
+      compressed,
+      compressed2,
+    ]);
+    expect(signers).toEqual([compressed, compressed2]);
+    expect(getValidSigners([signature, signature], message, [compressed2, compressed])).toEqual([
+      compressed,
+    ]);
+  });
+
   test('non-string pubkey entries fail closed without throwing', () => {
     const pubkeys = [42 as unknown as string, compressed];
     expect(getValidSigners([signature], message, pubkeys)).toEqual([compressed]);
