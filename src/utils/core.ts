@@ -720,7 +720,7 @@ const KEYSET_UNIT_RE = /^[a-z0-9_-]+$/;
  * @param options.versionByte (optional) version of the keyset ID. Default: 1.
  * @param options.isDeprecatedBase64 (optional) version of the keyset ID. Default: false.
  * @returns Keyset id of the keys.
- * @throws If keyset versionByte is not valid.
+ * @throws If keyset versionByte is not valid, or a denomination is not a canonical decimal integer.
  */
 export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): string {
   // A u64 denomination is at most 20 digits; bound every key before any amount is parsed.
@@ -728,6 +728,7 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
     if (amount.length > 20) {
       throw new CTSError('Invalid keyset denomination: exceeds 20 digits');
     }
+    Amount.from(amount); // assert canonical decimal only
   }
   const unit = options?.unit ?? 'sat'; // default: sat
   const expiry = options?.expiry;

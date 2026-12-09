@@ -2369,6 +2369,19 @@ describe('deriveKeysetId edge cases', () => {
       ),
     ).toMatch(/^02[0-9a-f]{64}$/);
   });
+
+  test.each([0, 1, 2])(
+    'rejects a non-canonical denomination in a one-key map (version byte %i)',
+    (versionByte) => {
+      const key = Object.values(keys)[0];
+      for (const label of ['01', '+1', '0x1', ' 1', '1 ', '']) {
+        expect(() => utils.deriveKeysetId({ [label]: key }, { versionByte })).toThrow(
+          /Invalid amount string/,
+        );
+      }
+      expect(utils.deriveKeysetId({ 1: key }, { versionByte })).toMatch(/^0[0-2][0-9a-f]+$/);
+    },
+  );
 });
 
 describe('mapShortKeysetIds via getDecodedToken (v2 keyset IDs)', () => {
