@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.14.2](https://github.com/cashubtc/cashu-ts/compare/v4.14.1...v4.14.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **p2pk:** strip invalid witness signatures when signing SIG_INPUTS proofs ([#1613](https://github.com/cashubtc/cashu-ts/issues/1613)) ([f183c10](https://github.com/cashubtc/cashu-ts/commit/f183c1064d4b233afcf7250829611fd51bcebf6e))
+* **utils:** cap mint URL length and share the trailing-slash strip ([#1599](https://github.com/cashubtc/cashu-ts/issues/1599)) ([ab0c0ac](https://github.com/cashubtc/cashu-ts/commit/ab0c0ac2f4be46edfb1bf6a993cc949d05d040df))
+* **wallet:** keep the wallet unit and options in withKeyset ([#1580](https://github.com/cashubtc/cashu-ts/issues/1580)) ([bf1bf9d](https://github.com/cashubtc/cashu-ts/commit/bf1bf9d22ade268260be98a695b559975adfc7c2))
+* **wallet:** validate batchRestore gapLimit and batchSize ([#1590](https://github.com/cashubtc/cashu-ts/issues/1590)) ([24e9393](https://github.com/cashubtc/cashu-ts/commit/24e939302949e06c4cb09510a67d3f9567ed9ca3))
+
 ## [4.14.1](https://github.com/cashubtc/cashu-ts/compare/v4.14.0...v4.14.1) (2026-12-01)
 
 
