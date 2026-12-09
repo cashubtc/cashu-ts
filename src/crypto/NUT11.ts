@@ -582,7 +582,7 @@ export function assertSignerAuthorised(secretStr: string | Secret, privateKey: P
 }
 
 /**
- * The signatures made over `message` by a key the lock lists, at most one per key.
+ * The signatures made over `message` by a key the lock lists: one per key, in listed key order.
  *
  * @internal
  */
@@ -603,7 +603,7 @@ export function keepValidKeySignatures(
       break;
     }
   }
-  return signatures.filter((sig) => kept.delete(sig));
+  return [...kept];
 }
 
 /**
@@ -674,7 +674,9 @@ export function signP2PKProof(proof: Proof, privateKey: PrivKey, message?: strin
   const witness = parseWitnessData(proof.witness);
   const newWitness: WitnessData = {
     ...(witness && witness.preimage !== undefined ? { preimage: witness.preimage } : {}),
-    signatures: [...signatures, signature],
+    signatures: sigAll
+      ? [...signatures, signature]
+      : keepValidKeySignatures(secret, message, [...signatures, signature]),
   };
   return { ...proof, witness: newWitness };
 }

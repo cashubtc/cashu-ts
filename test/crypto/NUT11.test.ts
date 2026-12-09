@@ -2307,7 +2307,8 @@ describe('signing edge cases', () => {
         const signed = signP2PKProof(mkProof(secret, witness as Proof['witness']), PRIVKEY);
         const { signatures } = signed.witness as P2PKWitness;
         expect(signatures).toHaveLength(2);
-        expect(signatures?.[0]).toBe(theirs);
+        // Listed key order: ours is the lock's data key, theirs the additional pubkey.
+        expect(signatures?.[1]).toBe(theirs);
         expect(isP2PKSpendAuthorised(signed)).toBe(true);
       }
     }
@@ -2459,6 +2460,18 @@ describe('signing stops once a path has its threshold', () => {
     const signed = signP2PKProof(shared, hex(main)[1]);
     expect(signatures(signed)).toEqual([...signatures(first), signatures(signed)[1]]);
     expect(verifyP2PKSpendingConditions(signed).success).toBe(true);
+  });
+
+  test('a signed SIG_INPUTS witness lists its signatures in the order of the lock keys', () => {
+    const main = keys(3);
+    const proof = lock(main, [['n_sigs', '3']]);
+    const late = signP2PKProof(proof, hex(main)[2]);
+    const [signed] = signP2PKProofs([late], hex([main[1], main[0]]));
+    const signer = (sig: string) =>
+      main.findIndex((key) =>
+        hasP2PKSignedProof(pub(key), { ...proof, witness: { signatures: [sig] } }),
+      );
+    expect(signatures(signed).map(signer)).toEqual([0, 1, 2]);
   });
 
   test('signing cleans the witness of a proof its key has already signed', () => {
