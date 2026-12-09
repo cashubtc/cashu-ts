@@ -1783,7 +1783,7 @@ describe('rejection vectors (NUT-00, NUT-10, NUT-18)', () => {
     expect(verifyTransactionInputWitness(digest, secret, null_member)).toBe(false);
   });
 
-  test('script-path signatures out of key order, or with an entry that does not verify, are refused', () => {
+  test('script-path signatures out of key order, repeating a key, or with an entry that does not verify, are refused', () => {
     const { input_digest, threshold_2of2, threshold_1of2 } = v.witnesses.script_path_signatures;
     const accepts = (c: { leaf: string; script_digest: string }, signatures: string[]) => {
       const leaf = parseNutrootLeaf(hexToBytes(c.leaf)) as NutrootConditionLeaf;
@@ -1793,10 +1793,12 @@ describe('rejection vectors (NUT-00, NUT-10, NUT-18)', () => {
       const selected = selectLeafSignatures(leaf, digest, signatures);
       return selected.length >= leaf.n && selected.join() === signatures.join();
     };
-    expect(accepts(threshold_2of2, threshold_2of2.valid)).toBe(true);
-    expect(accepts(threshold_2of2, threshold_2of2.out_of_order)).toBe(false);
-    expect(accepts(threshold_1of2, threshold_1of2.valid)).toBe(true);
-    expect(accepts(threshold_1of2, threshold_1of2.entry_does_not_verify)).toBe(false);
+    expect(accepts(threshold_2of2, threshold_2of2.valid_keys3_4)).toBe(true);
+    expect(accepts(threshold_2of2, threshold_2of2.invalid_out_of_order)).toBe(false);
+    expect(accepts(threshold_2of2, threshold_2of2.invalid_repeated_key)).toBe(false);
+    expect(accepts(threshold_1of2, threshold_1of2.valid_key3)).toBe(true);
+    expect(accepts(threshold_1of2, threshold_1of2.valid_key4)).toBe(true);
+    expect(accepts(threshold_1of2, threshold_1of2.invalid_entry_does_not_verify)).toBe(false);
   });
 
   test('a script-path signature over the input digest does not verify', () => {

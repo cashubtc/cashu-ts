@@ -852,28 +852,34 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     threshold_2of2: {
       leaf: t2of2,
       script_digest: two.scriptDigest,
-      valid: [two.sign(3n), two.sign(4n)],
-      out_of_order: [two.sign(4n), two.sign(3n)],
+      valid_keys3_4: [two.sign(3n), two.sign(4n)],
+      invalid_out_of_order: [two.sign(4n), two.sign(3n)],
+      invalid_repeated_key: [two.sign(3n), two.sign(3n)],
     },
     threshold_1of2: {
       leaf: t1of2,
       script_digest: one.scriptDigest,
-      valid: [one.sign(3n)],
-      entry_does_not_verify: [one.sign(3n), two.sign(4n)],
+      valid_key3: [one.sign(3n)],
+      valid_key4: [one.sign(4n)],
+      invalid_entry_does_not_verify: [one.sign(3n), two.sign(4n)],
     },
   };
-  if (!two.accepts(scriptPathSignatures.threshold_2of2.valid))
+  if (!two.accepts(scriptPathSignatures.threshold_2of2.valid_keys3_4))
     throw new Error('rejections: the valid 2-of-2 signatures are refused');
-  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid))
-    throw new Error('rejections: the valid 1-of-2 signature is refused');
-  if (two.accepts(scriptPathSignatures.threshold_2of2.out_of_order))
+  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid_key3))
+    throw new Error('rejections: the 1-of-2 signature by key 3 is refused');
+  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid_key4))
+    throw new Error('rejections: the 1-of-2 signature by key 4 is refused');
+  if (two.accepts(scriptPathSignatures.threshold_2of2.invalid_out_of_order))
     throw new Error('rejections: out-of-order signatures were accepted');
-  if (one.accepts(scriptPathSignatures.threshold_1of2.entry_does_not_verify))
+  if (two.accepts(scriptPathSignatures.threshold_2of2.invalid_repeated_key))
+    throw new Error('rejections: a repeated key was accepted');
+  if (one.accepts(scriptPathSignatures.threshold_1of2.invalid_entry_does_not_verify))
     throw new Error('rejections: a non-verifying entry was accepted');
 
   d.rejections = {
     comment:
-      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10), and script_path_signatures, a 2-of-2 with its signatures out of key order and a 1-of-2 with a second entry that does not verify (it is key 4 over the 2-of-2 script digest). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
+      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10), and script_path_signatures, a 2-of-2 with its signatures out of key order and with key 3 signing twice, and a 1-of-2 signed by either key alone and with a second entry that does not verify (it is key 4 over the 2-of-2 script digest). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
     leaves,
     witnesses: {
       key_path: keyPath,
