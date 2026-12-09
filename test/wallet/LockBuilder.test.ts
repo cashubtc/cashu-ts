@@ -16,6 +16,8 @@ import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 // wire converters: build semantically, assert on the NUT-11 encoding exactly as before.
 class P2PKBuilder extends LockBuilder {
   toOptions(): P2PKOptions {
+    const [issue] = this.validate('p2pk');
+    if (issue) throw issue;
     return lockToP2PKOptions(super.toOptions());
   }
   static fromOptions(p2pk: P2PKOptions): P2PKBuilder {
@@ -643,6 +645,34 @@ describe('LockBuilder.validate()', () => {
     const issues = b.validate('p2pk');
     expect(issues).toHaveLength(1);
     expect(issues[0].message).toMatch(/need a v3 keyset/i);
+  });
+
+  it('applies each family its own key limit', () => {
+    const keys = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) => `02${bytesToHex(schnorr.getPublicKey(new Uint8Array(32).fill(i + 1)))}`,
+      );
+    const b = new LockBuilder().addMainPubkey(keys(15)).requireMainSignatures(8);
+    expect(b.validate('nutroot')).toEqual([]);
+    expect(b.validate('p2pk')[0].message).toMatch(/Too many pubkeys, 15 slots/);
+    expect(b.toOptions().mainKeys).toHaveLength(15);
+    // One key more overflows a v3 leaf as well, so no family encodes it.
+    const over = new LockBuilder().addMainPubkey(keys(16)).requireMainSignatures(8);
+    expect(over.validate('nutroot')).toHaveLength(1);
+    expect(over.validate('p2pk')).toHaveLength(1);
+    expect(() => over.toOptions()).toThrow(/Too many pubkeys, 16 slots/);
+  });
+
+  it('toOptions passes a lock only one family encodes', () => {
+    // Anyone-after-locktime is NUT-11 only; a leaf is v3 only.
+    const p2pkOnly = new LockBuilder().addMainPubkey(comp('a')).lockUntil(4102444800);
+    expect(p2pkOnly.validate('nutroot')).toHaveLength(1);
+    expect(() => p2pkOnly.toOptions()).not.toThrow();
+    const impossible = new LockBuilder().addMainPubkey(comp('a')).requireMainSignatures(2);
+    expect(() => impossible.toOptions()).toThrow();
+    const noRefundKeys = new LockBuilder().addMainPubkey(comp('a')).requireRefundSignatures(1);
+    expect(() => noRefundKeys.toOptions()).toThrow(/requires refund keys/);
   });
 
   it('reports builder-level refusals for both targets instead of throwing', () => {

@@ -36,6 +36,13 @@ function assertP2PKLockEncodes(lock: LockOptions): void {
   }
 }
 
+/**
+ * Runs the v3 encoder and serializes its leaves, so the leaf size limit is checked too.
+ */
+function assertNutrootLockEncodes(lock: LockOptions): void {
+  for (const leaf of lockToNutrootOptions(lock).leaves ?? []) serializeNutrootLeaf(leaf);
+}
+
 function assertUnixSeconds(seconds: number): number {
   if (!Number.isFinite(seconds) || seconds < 0) {
     throw new CTSError(`locktime must be a non-negative finite Unix time, got ${seconds}`);
@@ -204,9 +211,34 @@ export class LockBuilder {
   }
 
   /**
-   * Builds the {@link LockOptions}, validating through a real encoder so a bad lock fails here.
+   * Builds the {@link LockOptions}, failing here when neither lock family can encode them.
+   *
+   * @remarks
+   * A lock only one family encodes passes: {@link LockBuilder.validate | validate} checks a specific
+   * family.
    */
   toOptions(): LockOptions {
+    const lock = this.build();
+    if (lock.leaves || Array.isArray(lock.blindKeys)) {
+      assertNutrootLockEncodes(lock);
+      return lock;
+    }
+    try {
+      assertP2PKLockEncodes(lock);
+    } catch (e) {
+      try {
+        assertNutrootLockEncodes(lock);
+      } catch {
+        throw e;
+      }
+    }
+    return lock;
+  }
+
+  /**
+   * The options as set, with the checks that hold for every lock family.
+   */
+  private build(): LockOptions {
     if (this.mainKeys.length === 0 && this.hashlock === undefined && this.leaves.length === 0) {
       throw new CTSError('At least one main pubkey, hashlock, or leaf is required');
     }
@@ -214,6 +246,9 @@ export class LockBuilder {
     // almost certainly are (a forgotten lockUntil).
     if (this.refundKeys.length > 0 && this.locktime === undefined) {
       throw new CTSError('refund keys require a locktime');
+    }
+    if (this.nSigsRefund !== undefined && this.refundKeys.length === 0) {
+      throw new CTSError('requiredRefundSignatures requires refund keys');
     }
     const lock: LockOptions = {
       ...(this.mainKeys.length > 0 && { mainKeys: this.mainKeys.slice() }),
@@ -239,12 +274,6 @@ export class LockBuilder {
       ...(this.extraTags.length > 0 && { additionalTags: this.extraTags.map((t) => [...t]) }),
       ...(this._sigAll && { sigAll: true }),
     };
-    // Smoke-test through the encoder checks so a bad lock fails here, not at send time.
-    if (lock.leaves || Array.isArray(lock.blindKeys)) {
-      lockToNutrootOptions(lock);
-    } else {
-      assertP2PKLockEncodes(lock);
-    }
     return lock;
   }
 
@@ -252,14 +281,14 @@ export class LockBuilder {
    * Lists why this lock will not encode for the target lock family; empty means it encodes.
    *
    * @remarks
-   * Runs the same checks and encoder as a real build, so it cannot drift from what
-   * {@link LockBuilder.toOptions | toOptions} and the wallet refuse. Reports the first refusal.
+   * Runs the target family's own encoder checks, so a limit of the other family does not count.
+   * Reports the first refusal.
    */
   validate(target: LockFamily): CTSError[] {
     try {
-      const lock = this.toOptions();
+      const lock = this.build();
       if (target === 'nutroot') {
-        lockToNutrootOptions(lock);
+        assertNutrootLockEncodes(lock);
       } else {
         assertP2PKLockEncodes(lock);
       }
