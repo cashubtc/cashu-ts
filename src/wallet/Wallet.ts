@@ -2609,7 +2609,7 @@ class Wallet {
       const hashlock = spend.script.find(
         (o) =>
           o.blockedBy === 'preimage' &&
-          o.leaf.hash !== undefined &&
+          o.leaf.type === 'hashlock' &&
           verifyHTLCHash(preimage, o.leaf.hash),
       );
       if (hashlock) plans.push({ secret: proof.secret, leafIndex: hashlock.leafIndex, preimage });

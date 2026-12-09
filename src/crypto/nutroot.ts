@@ -87,13 +87,10 @@ const MAX_SIGNATURES_PER_LEAF_KEY = 4;
  * @remarks
  * `keys` are 33-byte compressed SEC1 hex. `time` is unix seconds. `hash` is 32 bytes hex.
  */
-export type NutrootConditionLeaf = {
-  type: Exclude<keyof typeof NUTROOT_LEAF_TYPE, 'commit'>;
-  n: number;
-  keys: string[];
-  time?: number;
-  hash?: string;
-};
+export type NutrootConditionLeaf =
+  | { type: 'threshold'; n: number; keys: string[] }
+  | { type: 'after'; n: number; keys: string[]; time: number }
+  | { type: 'hashlock'; n: number; keys: string[]; hash: string };
 
 /**
  * A commit leaf (NUT-10 `commit`): 32 bytes the application defines, bound into the tree.
@@ -241,15 +238,17 @@ export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array {
     tlvRecord(FIELD_N, new Uint8Array([leaf.n])),
     tlvRecord(FIELD_KEYS, concatBytes(...keyBytes)),
   ];
+  // The types rule out a stray field; these checks hold for untyped callers.
+  const stray = leaf as { time?: unknown; hash?: unknown };
   if (leaf.type === 'after') {
-    if (!Number.isInteger(leaf.time) || (leaf.time as number) < 0) {
+    if (!Number.isInteger(leaf.time) || leaf.time < 0) {
       throw new CTSError('after leaf requires a unix time');
     }
-    if ((leaf.time as number) > NUTROOT_MAX_LEAF_TIME) {
+    if (leaf.time > NUTROOT_MAX_LEAF_TIME) {
       throw new CTSError('time out of range');
     }
-    fields.push(tlvRecord(FIELD_TIME, minimalBE(BigInt(leaf.time as number))));
-  } else if (leaf.time !== undefined) {
+    fields.push(tlvRecord(FIELD_TIME, minimalBE(BigInt(leaf.time))));
+  } else if (stray.time !== undefined) {
     throw new CTSError(`${leaf.type} leaf must not carry a time field`);
   }
   if (leaf.type === 'hashlock') {
@@ -258,7 +257,7 @@ export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array {
       throw new CTSError('hashlock leaf requires a 32-byte hash');
     }
     fields.push(tlvRecord(FIELD_HASH, h));
-  } else if (leaf.hash !== undefined) {
+  } else if (stray.hash !== undefined) {
     throw new CTSError(`${leaf.type} leaf must not carry a hash field`);
   }
   const out = concatBytes(new Uint8Array([NUTROOT_LEAF_VERSION, typeByte]), ...fields);
@@ -360,22 +359,21 @@ export function parseNutrootLeaf(bytes: Uint8Array): NutrootLeaf {
   if (n > keys.length) {
     throw new CTSError('Threshold exceeds leaf key count');
   }
-  if (typeName === 'after' && time === undefined) {
-    throw new CTSError('after leaf missing time field');
-  }
-  if (typeName === 'hashlock' && hash === undefined) {
-    throw new CTSError('hashlock leaf missing hash field');
-  }
   if (typeName !== 'after' && time !== undefined) {
     throw new CTSError(`${typeName} leaf must not carry a time field`);
   }
   if (typeName !== 'hashlock' && hash !== undefined) {
     throw new CTSError(`${typeName} leaf must not carry a hash field`);
   }
-  const leaf: NutrootConditionLeaf = { type: typeName, n, keys };
-  if (time !== undefined) leaf.time = time;
-  if (hash !== undefined) leaf.hash = hash;
-  return leaf;
+  if (typeName === 'after') {
+    if (time === undefined) throw new CTSError('after leaf missing time field');
+    return { type: typeName, n, keys, time };
+  }
+  if (typeName === 'hashlock') {
+    if (hash === undefined) throw new CTSError('hashlock leaf missing hash field');
+    return { type: typeName, n, keys, hash };
+  }
+  return { type: typeName, n, keys };
 }
 
 /**
@@ -658,7 +656,7 @@ export function assertPreimageOpensLeaf(leaf: NutrootLeaf, preimage: string | un
   if (!/^[0-9a-f]{64}$/i.test(preimage)) {
     throw new CTSError('Witness preimage is not 32 bytes');
   }
-  if (!equalBytes(sha256(hexToBytes(preimage)), hexToBytes(leaf.hash as string))) {
+  if (!equalBytes(sha256(hexToBytes(preimage)), hexToBytes(leaf.hash))) {
     throw new CTSError('Preimage does not open the hashlock leaf');
   }
 }
@@ -1131,10 +1129,20 @@ function leafMatchesRequested(
 ): boolean {
   if (leaf.type !== req.type) return false;
   if (leaf.type === 'commit' || req.type === 'commit') {
-    return leaf.hash?.toLowerCase() === req.hash?.toLowerCase();
+    return (
+      leaf.type === 'commit' &&
+      req.type === 'commit' &&
+      leaf.hash.toLowerCase() === req.hash.toLowerCase()
+    );
   }
   if (leaf.n !== req.n) return false;
-  if (leaf.time !== req.time || leaf.hash?.toLowerCase() !== req.hash?.toLowerCase()) return false;
+  if (leaf.type === 'after' && (req.type !== 'after' || leaf.time !== req.time)) return false;
+  if (
+    leaf.type === 'hashlock' &&
+    (req.type !== 'hashlock' || leaf.hash.toLowerCase() !== req.hash.toLowerCase())
+  ) {
+    return false;
+  }
   if (leaf.keys.length !== req.keys.length) return false;
   return req.keys.every((reqKey, i) => {
     const rk = reqKey.toLowerCase();

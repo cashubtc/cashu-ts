@@ -337,6 +337,7 @@ describe('leaf parsing fails closed', () => {
         type: 'threshold',
         n: 1,
         keys: [vRefund.carol_pub],
+        // @ts-expect-error a threshold leaf has no time
         time: 1,
       }),
     ).toThrow(/must not carry a time/);
@@ -1105,7 +1106,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
     // The blinded key is bob's key at slot 3, and the leaf is otherwise untouched.
     const leaf = parseNutrootLeaf(hexToBytes(blinded.tree![1])) as NutrootConditionLeaf;
     expect(leaf.keys).toEqual([deriveP2BKBlindedPubkeyAtSlot(bobPub, eBytes, 3)]);
-    expect(leaf.time).toBe(vRefund.refund_time);
+    expect(leaf).toMatchObject({ type: 'after', time: vRefund.refund_time });
     // The caller's leaves are not mutated.
     expect((leaves[1] as NutrootConditionLeaf).keys).toEqual([bobPub]);
   });
@@ -1610,10 +1611,13 @@ describe('validation fails closed (constructor and verifier guards)', () => {
   });
 
   test('serializeNutrootLeaf rejects malformed leaves', () => {
-    const base: NutrootConditionLeaf = { type: 'threshold', n: 1, keys: [P1] };
-    expect(() =>
-      serializeNutrootLeaf({ ...base, type: 'weird' as NutrootConditionLeaf['type'] }),
-    ).toThrow(/Unknown leaf type/);
+    const base: Extract<NutrootLeaf, { type: 'threshold' }> = {
+      type: 'threshold',
+      n: 1,
+      keys: [P1],
+    };
+    // @ts-expect-error not a leaf type
+    expect(() => serializeNutrootLeaf({ ...base, type: 'weird' })).toThrow(/Unknown leaf type/);
     expect(() => serializeNutrootLeaf({ ...base, n: 0 })).toThrow(/Invalid threshold/);
     expect(() => serializeNutrootLeaf({ ...base, n: 1.5 })).toThrow(/Invalid threshold/);
     expect(() => serializeNutrootLeaf({ ...base, n: 256 })).toThrow(/Invalid threshold/);
@@ -1629,9 +1633,12 @@ describe('validation fails closed (constructor and verifier guards)', () => {
       serializeNutrootLeaf({ type: 'hashlock', n: 1, keys: [P1], hash: 'aabb' }),
     ).toThrow(/32-byte hash/);
     // A hash on a leaf type that has no hash semantics is a foreign field, not decoration.
+    // @ts-expect-error a threshold leaf has no hash
     expect(() => serializeNutrootLeaf({ ...base, hash: '00'.repeat(32) })).toThrow(
       /must not carry a hash/,
     );
+    // @ts-expect-error an after leaf needs its time
+    expect(() => serializeNutrootLeaf({ type: 'after', n: 1, keys: [P1] })).toThrow(/unix time/);
   });
 
   test('serializeNutrootLeaf enforces the 512-byte body cap', () => {

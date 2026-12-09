@@ -292,7 +292,7 @@ function scriptOptions(
     // NUT-00: a disclosed leaf counts only when the mint lists its type.
     if (listed && !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type]))) {
       option.blockedBy = 'unlisted';
-    } else if (leaf.type === 'after' && leaf.time !== undefined && now < leaf.time) {
+    } else if (leaf.type === 'after' && now < leaf.time) {
       option.blockedBy = 'locktime';
     } else if (keys.length < leaf.n) {
       option.blockedBy = 'threshold';
