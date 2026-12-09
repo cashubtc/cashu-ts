@@ -626,6 +626,12 @@ describe('LockBuilder.validate()', () => {
     expect(b.validate('p2pk')).toEqual([]);
   });
 
+  it('returns no issues for a bare single-key lock', () => {
+    const b = new LockBuilder().addMainPubkey(comp('a', '02'));
+    expect(b.validate('nutroot')).toEqual([]);
+    expect(b.validate('p2pk')).toEqual([]);
+  });
+
   it('flags anyone-after-locktime on v3 only', () => {
     const b = new LockBuilder().addMainPubkey(comp('a', '02')).lockUntil(4102444800);
     expect(b.validate('p2pk')).toEqual([]);
