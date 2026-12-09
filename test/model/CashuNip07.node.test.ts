@@ -296,15 +296,14 @@ describe('CashuNip07', () => {
     expect(CashuNip07.canSignP2PK({ getPublicKey: async () => XONLY })).toBe(false);
   });
 
-  test('signP2PK drops existing witness entries that are not signatures', async () => {
-    const cosigned = 'ab'.repeat(64);
+  test('signP2PK drops existing witness entries no listed key signed', async () => {
     const proof = {
       ...p2pkProof(createP2PKsecret(PUB)),
-      witness: { signatures: ['junk', cosigned] },
+      witness: { signatures: ['junk', 'ab'.repeat(64)] },
     };
     const [signed] = await CashuNip07.signP2PK(secretSigner, [proof]);
-    expect(signaturesOf(signed)).toHaveLength(2);
-    expect(signaturesOf(signed)[0]).toBe(cosigned);
+    expect(signaturesOf(signed)).toHaveLength(1);
+    expect(schnorrVerifyMessage(signaturesOf(signed)[0], proof.secret, PUB)).toBe(true);
   });
 
   test('signP2PK leaves alone what it should not touch', async () => {
@@ -312,6 +311,10 @@ describe('CashuNip07', () => {
     const [once] = await CashuNip07.signP2PK(secretSigner, [mine]);
     const [twice] = await CashuNip07.signP2PK(secretSigner, [once]); // already signed
     expect(signaturesOf(twice)).toHaveLength(1);
+    // Already signed, but with an entry no listed key made: that entry is left out.
+    const stuffed = { ...once, witness: { signatures: ['ab'.repeat(64), ...signaturesOf(once)] } };
+    const [cleaned] = await CashuNip07.signP2PK(secretSigner, [stuffed]);
+    expect(signaturesOf(cleaned)).toEqual(signaturesOf(once));
     const untouched = [
       p2pkProof(createP2PKsecret(OTHER)), // not my key
       p2pkProof(createP2PKsecret(PUB, [['sigflag', 'SIG_ALL']])), // transaction message
