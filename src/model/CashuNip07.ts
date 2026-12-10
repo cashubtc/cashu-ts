@@ -23,7 +23,7 @@ import {
 import { inputDigest, transcriptContainers } from '../crypto/transcript';
 import { bytesToHex, hexToBytes } from '../utils';
 import { MAX_P2PK_SIGNATURES } from '../utils/limits';
-import type { MintProofsConfig, ScriptPathPlan, SpendOption } from '../wallet/types';
+import type { MintProofsConfig, ScriptPathPlan, LeafSpendOption } from '../wallet/types';
 
 import { CTSError } from './Errors';
 import type { Proof } from './types';
@@ -116,7 +116,7 @@ export type CashuNip07Api = {
    * verbatim (matched by x-coordinate; a blinded slot never matches), it is not already held, and
    * one more signature meets `n`.
    */
-  completes(option: SpendOption, pubkey: string): boolean;
+  completes(option: LeafSpendOption, pubkey: string): boolean;
   /**
    * The private keys and mints of a NIP-60 wallet event, decrypted by the extension.
    *

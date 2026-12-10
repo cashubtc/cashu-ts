@@ -166,7 +166,7 @@ import {
   type MeltProofsResponse,
   type SendResponse,
   type ScriptPathPlan,
-  type SpendOptions,
+  type ProofSpendOptions,
   type MintQuoteSignRequest,
   type RestoreConfig,
   type BatchRestoreConfig,
@@ -2568,7 +2568,7 @@ class Wallet {
   spendOptions(
     proofs: Proof[],
     opts?: { privkeys?: string | string[]; now?: number },
-  ): SpendOptions[] {
+  ): ProofSpendOptions[] {
     this.failIf(!Array.isArray(proofs), 'spendOptions takes an array of proofs');
     return proofSpendOptions(proofs, opts, this._nutrootState());
   }

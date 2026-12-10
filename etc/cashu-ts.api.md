@@ -294,7 +294,7 @@ export type CashuNip07Api = {
     signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
     cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
     signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
-    completes(option: SpendOption, pubkey: string): boolean;
+    completes(option: LeafSpendOption, pubkey: string): boolean;
     nip60Keys(nostr: Nip07Like, pubkey: string, content: string): Promise<{
         privkeys: string[];
         mints: string[];
@@ -999,6 +999,20 @@ export type KeysetPair = {
     keysetId: string;
     pubKeys: RawMintKeys;
     privKeys: RawMintKeys;
+};
+
+// @public
+export type LeafSpendOption = {
+    leafIndex: number;
+    leaf: NutrootLeaf;
+    keys: Array<{
+        keyIndex: number;
+        pubkey: string;
+        blinded: boolean;
+    }>;
+    satisfiable: boolean;
+    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted';
+    availableAt?: number;
 };
 
 // @public
@@ -2214,6 +2228,17 @@ export type ProofLike = Omit<Proof, 'amount'> & {
 };
 
 // @public
+export type ProofSpendOptions = {
+    keyPath: boolean;
+    keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
+    soleSpenderUntil: number;
+    script: LeafSpendOption[];
+    spendable: boolean;
+    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';
+    availableAt?: number;
+};
+
+// @public
 export type ProofState = {
     Y: string;
     state: CheckStateEnum;
@@ -2761,31 +2786,6 @@ export type SpendingConditionsBase = {
 };
 
 // @public
-export type SpendOption = {
-    leafIndex: number;
-    leaf: NutrootLeaf;
-    keys: Array<{
-        keyIndex: number;
-        pubkey: string;
-        blinded: boolean;
-    }>;
-    satisfiable: boolean;
-    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted';
-    availableAt?: number;
-};
-
-// @public
-export type SpendOptions = {
-    keyPath: boolean;
-    keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
-    soleSpenderUntil: number;
-    script: SpendOption[];
-    spendable: boolean;
-    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';
-    availableAt?: number;
-};
-
-// @public
 export function splitAmount(value: AmountLike, keys: Keys, split?: AmountLike[], order?: 'desc' | 'asc'): Amount[];
 
 // @public
@@ -3109,7 +3109,7 @@ export class Wallet {
     spendOptions(proofs: Proof[], opts?: {
         privkeys?: string | string[];
         now?: number;
-    }): SpendOptions[];
+    }): ProofSpendOptions[];
     get unit(): string;
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {

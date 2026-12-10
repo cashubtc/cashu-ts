@@ -37,7 +37,7 @@ import { bytesToHex, hexToBytes } from '../utils';
 import { budgetedYield, mapInChunks } from '../utils/chunked';
 
 import { quoteCounterKey } from './CounterSource';
-import type { ScriptPathPlan, SpendOption, SpendOptions } from './types';
+import type { ScriptPathPlan, LeafSpendOption, ProofSpendOptions } from './types';
 
 /**
  * Wallet-side nutroot secrets logic: witness attachment, spend info key recovery, and script path
@@ -188,7 +188,7 @@ export function proofSpendOptions(
   proofs: Proof[],
   opts: { privkeys?: string | string[]; now?: number } | undefined,
   state: NutrootWalletState,
-): SpendOptions[] {
+): ProofSpendOptions[] {
   const privkeys = opts?.privkeys === undefined ? [] : [opts.privkeys].flat();
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   // One cache for the call: a key is derived once however many proofs it is tried on.
@@ -202,7 +202,7 @@ function spendOptionsOf(
   now: number,
   cache: KeyTrialCache,
   state: NutrootWalletState,
-): SpendOptions {
+): ProofSpendOptions {
   if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache);
   assertV3PointSecret(proof.secret);
 
@@ -241,7 +241,7 @@ function legacySpendOptions(
   privkeys: string[],
   now: number,
   cache: KeyTrialCache,
-): SpendOptions {
+): ProofSpendOptions {
   try {
     parseSecret(proof.secret);
   } catch (e) {
@@ -272,7 +272,7 @@ function scriptOptions(
   hits: Array<{ leafIndex: number; keyIndex: number; blinded: boolean }>,
   now: number,
   listed?: string[],
-): SpendOption[] {
+): LeafSpendOption[] {
   return leaves.map((leaf, leafIndex) => {
     if (leaf.type === 'commit') {
       return { leafIndex, leaf, keys: [], satisfiable: false, blockedBy: 'commit' };
@@ -285,7 +285,7 @@ function scriptOptions(
       // Report the on-tree key, never the recovered scalar: this surface is for
       // planning and diagnostics, which apps log and store.
       .map(({ keyIndex, blinded }) => ({ keyIndex, pubkey: leaf.keys[keyIndex], blinded }));
-    const option: SpendOption = { leafIndex, leaf, keys, satisfiable: false };
+    const option: LeafSpendOption = { leafIndex, leaf, keys, satisfiable: false };
     if (leaf.type === 'after') option.availableAt = leaf.time;
     // Order matters: a locktime is absolute; then the key shortfall, which the leaf itself does
     // not show; a hashlock's preimage need is readable off leaf.type, so it reports last.
@@ -306,13 +306,13 @@ function scriptOptions(
 }
 
 /**
- * The one-line answer over the key path and every leaf; see `SpendOptions.blockedBy`.
+ * The one-line answer over the key path and every leaf; see `ProofSpendOptions.blockedBy`.
  */
 function withVerdict(
   keyPath: boolean,
-  script: SpendOption[],
-  keyPathHeldBy: SpendOptions['keyPathHeldBy'],
-): SpendOptions {
+  script: LeafSpendOption[],
+  keyPathHeldBy: ProofSpendOptions['keyPathHeldBy'],
+): ProofSpendOptions {
   // A leaf is open to others when the keys this wallet does not hold meet its threshold; leaf keys
   // are distinct, as the leaf parsers reject duplicates. A leaf type the mint does not list is no
   // spend path (NUT-10).
@@ -343,7 +343,7 @@ function withVerdict(
     const availableAt = Math.min(...waiting.map((o) => o.availableAt as number));
     return { ...stuck, blockedBy: 'locktime', availableAt };
   }
-  const covered = (o: SpendOption) => o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n;
+  const covered = (o: LeafSpendOption) => o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n;
   if (script.some((o) => o.blockedBy === 'unlisted' && covered(o))) {
     return { ...stuck, blockedBy: 'unlisted' };
   }
