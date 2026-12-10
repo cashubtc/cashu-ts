@@ -1369,6 +1369,15 @@ describe('MintInfo nutroot leaf types (NUT-10)', () => {
     ]);
   });
 
+  it('answers for a leaf type by name', () => {
+    const some = withLeaves(['0001', '0003']);
+    expect(some.supportsNutrootLeaf('threshold')).toBe(true);
+    expect(some.supportsNutrootLeaf('hashlock')).toBe(true);
+    expect(some.supportsNutrootLeaf('after')).toBe(false);
+    expect(some.supportsNutrootLeaf('bogus' as 'after')).toBe(false);
+    expect(withLeaves(undefined).supportsNutrootLeaf('threshold')).toBe(false);
+  });
+
   it('takes a mint with no list to understand no leaf type', () => {
     // NUT-10: leaf types are optional, and a mint that lists none accepts key-path witnesses only.
     expect(withLeaves(undefined).nutrootLeafTypes).toEqual([]);

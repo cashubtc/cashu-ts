@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { bech32 } from '@scure/base';
 
-import { isBlsKeyset, isLegacyKeysetId, isV3PointSecret } from '../crypto';
+import { isBlsKeyset, isLegacyKeysetId, isNutrootSecret } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { PaymentRequest } from '../model/PaymentRequest';
@@ -301,7 +301,7 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * does travel. Which rules apply follows the keyset (NUT-10), the same rule the transcript uses.
  */
 function isV3TransactionWitness(keysetId: string, secret: string): boolean {
-  return isBlsKeyset(keysetId) && isV3PointSecret(secret);
+  return isBlsKeyset(keysetId) && isNutrootSecret(secret);
 }
 
 /**

@@ -2,7 +2,7 @@ import { equalBytes } from '@noble/curves/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { computeMessageDigest, schnorrSignDigest, schnorrVerifyDigest } from '../crypto/core';
-import { isV3PointSecret } from '../crypto/curve_bls';
+import { isNutrootSecret } from '../crypto/curve_bls';
 import { getPubKeyFromPrivKey, normalizeSecpPubkey } from '../crypto/curve_secp';
 import {
   getP2PKExpectedWitnessPubkeys,
@@ -206,7 +206,7 @@ export const CashuNip07: CashuNip07Api = {
     const signSecret = nostr.nip60?.signSecret ?? nostr.signString;
     const out: Proof[] = [];
     for (const proof of proofs) {
-      if (isV3PointSecret(proof.secret)) {
+      if (isNutrootSecret(proof.secret)) {
         out.push(proof);
         continue;
       }

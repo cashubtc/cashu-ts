@@ -147,10 +147,10 @@ export function asBlsG1Point(pt: G1Point): CurvePoint;
 export function asSecpPoint(pt: WeierstrassPoint<bigint>): CurvePoint;
 
 // @public
-export function assertSecretKind(allowed: SecretKind | SecretKind[], secret: Secret | string): Secret;
+export function assertNutrootSecret(secret: Uint8Array | string): void;
 
 // @public
-export function assertV3PointSecret(secret: Uint8Array | string): void;
+export function assertSecretKind(allowed: SecretKind | SecretKind[], secret: Secret | string): Secret;
 
 // @public
 export function attachHTLCPreimage<T extends ProofLike>(proofs: T[], preimage: string): T[];
@@ -876,6 +876,9 @@ export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: Di
 export function isMintOperationError(e: unknown): e is MintOperationError;
 
 // @public
+export function isNutrootSecret(secret: string): boolean;
+
+// @public
 export function isP2PKSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
 
 // @public
@@ -902,9 +905,6 @@ export function isQuoteExpiredError(e: unknown): e is MintOperationError & {
 export function isQuoteNotPaidError(e: unknown): e is MintOperationError & {
     code: typeof MintErrorCode.QUOTE_NOT_PAID;
 };
-
-// @public
-export function isV3PointSecret(secret: string): boolean;
 
 // @public
 export function isValidSecpPubkey(pk: string): boolean;
@@ -1530,6 +1530,7 @@ export class MintInfo {
     supportsAmountless(method?: string, unit?: string): boolean;
     supportsMintMeltMethod(op: 'mint' | 'melt', method: string, unit: string): boolean;
     supportsNut04Description(method: 'bolt11' | 'bolt12', unit?: string): boolean;
+    supportsNutrootLeaf(type: keyof typeof NUTROOT_LEAF_TYPE): boolean;
     get time(): number | undefined;
     // (undocumented)
     get tos_url(): string | undefined;

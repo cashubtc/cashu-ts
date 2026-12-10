@@ -72,7 +72,7 @@ export function hashToCurveBls(secret: Uint8Array): G1Point {
  * @remarks
  * Point secrets are 33-byte compressed points carried as 66-char hex in JSON and hash as the raw 33
  * bytes; any other input hashes as given, which is how the BLS primitives' own test vectors drive
- * them. The v3 rule that a proof secret MUST be a point is enforced by {@link assertV3PointSecret}
+ * them. The v3 rule that a proof secret MUST be a point is enforced by {@link assertNutrootSecret}
  * where the keyset version is known, not here.
  */
 function nutrootSecretHashInput(secretUtf8: Uint8Array): Uint8Array {
@@ -88,18 +88,18 @@ function nutrootSecretHashInput(secretUtf8: Uint8Array): Uint8Array {
 }
 
 /**
- * Shape test for a v3 point secret: 33-byte compressed-point lowercase hex.
+ * Shape test for a nutroot secret: 33-byte compressed-point lowercase hex.
  *
  * @remarks
  * Dispatch, not validation: which rules apply follows the keyset, so pair with `isBlsKeyset`.
- * {@link assertV3PointSecret} checks the actual curve point.
+ * {@link assertNutrootSecret} checks the actual curve point.
  */
-export function isV3PointSecret(secret: string): boolean {
+export function isNutrootSecret(secret: string): boolean {
   return /^0[23][0-9a-f]{64}$/.test(secret);
 }
 
 /**
- * Assert a secret is valid for a v3 keyset: a 33-byte compressed point.
+ * Assert a secret is a valid nutroot secret: a 33-byte compressed point.
  *
  * @remarks
  * NUT-10 well-known secrets and plain text secrets belong to legacy/v1/v2 keysets. A keyset version
@@ -107,7 +107,7 @@ export function isV3PointSecret(secret: string): boolean {
  * first.
  * @throws {CTSError} If the secret is not a 33-byte compressed point.
  */
-export function assertV3PointSecret(secret: Uint8Array | string): void {
+export function assertNutrootSecret(secret: Uint8Array | string): void {
   // Lossy on purpose: a U+FFFD from bad bytes fails the hex check below like any other non-hex.
   const hex = typeof secret === 'string' ? secret : bytesToUtf8(secret);
   // Lowercase is the canonical wire form. Upper-case hex would name the same point while hashing

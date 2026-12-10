@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 
 import {
   asBlsG1Point,
-  assertV3PointSecret,
+  assertNutrootSecret,
   asSecpPoint,
   blindMessage,
   blindMessageBls,
@@ -442,7 +442,7 @@ export class OutputData implements OutputDataLike {
     if (!isBlsKeyset(keysetId)) {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
-    assertV3PointSecret(secretHex);
+    assertNutrootSecret(secretHex);
     const amountValue = Amount.from(amount);
     const secretBytes = new TextEncoder().encode(secretHex);
     const { r, B_ } = blindMessageForKeyset(secretBytes, keysetId);
@@ -649,7 +649,7 @@ function blindMessageForKeyset(
   r?: bigint,
 ): { r: bigint; B_: CurvePoint } {
   if (isBlsKeyset(keysetId)) {
-    assertV3PointSecret(secret);
+    assertNutrootSecret(secret);
     const out = blindMessageBls(secret, r);
     return { r: out.r, B_: asBlsG1Point(out.B_) };
   }

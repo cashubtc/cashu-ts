@@ -1,3 +1,4 @@
+import { NUTROOT_LEAF_TYPE, nutrootLeafTypeHex } from '../crypto/nutroot';
 import { type Logger, NULL_LOGGER } from '../logger';
 import { isRecord, nullIfUndefined } from '../utils/core';
 import {
@@ -590,6 +591,13 @@ export class MintInfo {
       .slice(0, MAX_MINT_INFO_LIST)
       .filter((type): type is string => typeof type === 'string' && /^[0-9a-f]{4}$/i.test(type))
       .map((type) => type.toLowerCase());
+  }
+  /**
+   * Whether the mint lists a nutroot leaf type by name (NUT-10), eg `'hashlock'`.
+   */
+  supportsNutrootLeaf(type: keyof typeof NUTROOT_LEAF_TYPE): boolean {
+    const code: number | undefined = NUTROOT_LEAF_TYPE[type];
+    return code !== undefined && this.nutrootLeafTypes.includes(nutrootLeafTypeHex(code));
   }
   get version() {
     return this._mintInfo.version;
