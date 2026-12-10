@@ -2293,33 +2293,24 @@ class Wallet {
    * Lists why this wallet would refuse to build a lock; empty means it builds.
    *
    * @remarks
-   * Offline. Checks the lock against the keyset's own encoder, then against the mint's info: a leaf
-   * type it does not list (NUT-10), or NUT-11 or NUT-14 missing on a pre-v3 keyset.
-   * @param keysetId Defaults to the wallet's keyset. One the wallet cannot use is an issue.
-   * @throws If the wallet has no mint info or no bound keyset.
+   * Offline. Runs the build's own checks in the build's order, so the first issue is the error a
+   * build would throw: the builder's own checks, the keyset, the mint's info (an unlisted leaf
+   * type, or NUT-11 or NUT-14 missing on a pre-v3 keyset), then the keyset's lock encoder.
+   * @param keysetId Defaults to the wallet's keyset.
+   * @throws If the wallet has no mint info.
    */
   validateLock(lock: LockOptions | LockBuilder, keysetId?: string): CTSError[] {
     this.getMintInfo();
-    let id = this.keysetId;
-    if (keysetId !== undefined) {
-      try {
-        ({ id } = this.getKeyset(keysetId));
-      } catch (e) {
-        return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
-      }
+    try {
+      const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+      const { id } = this.getOutputKeyset(keysetId);
+      const refusals = this.lockMintRefusals(options, id);
+      if (refusals.length) return refusals.map((message) => new CTSError(message));
+      const issue = lockEncodeIssue(options, isBlsKeyset(id) ? 'nutroot' : 'p2pk');
+      return issue ? [issue] : [];
+    } catch (e) {
+      return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
     }
-    const family = isBlsKeyset(id) ? 'nutroot' : 'p2pk';
-    let options: LockOptions;
-    if (lock instanceof LockBuilder) {
-      const issues = lock.validate(family);
-      if (issues.length) return issues;
-      options = lock.toOptions();
-    } else {
-      const issue = lockEncodeIssue(lock, family);
-      if (issue) return [issue];
-      options = lock;
-    }
-    return this.lockMintRefusals(options, id).map((message) => new CTSError(message));
   }
 
   /**

@@ -603,6 +603,8 @@ describe('wallet.validateLock', () => {
   const V3 = deriveKeysetId(blsKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
   const legacyKeys = { '1': PUB_C };
   const LEGACY = deriveKeysetId(legacyKeys, { versionByte: 0 });
+  const retiredKeys = { '1': bls12_381.G2.Point.BASE.multiply(7n).toHex(true) };
+  const RETIRED = deriveKeysetId(retiredKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
   const walletFor = (nuts: Record<string, { supported: boolean; leaves?: string[] }>) => {
     const w = new Wallet(mintUrl, { unit: 'sat', keysetId: V3 });
     w.loadMintFromCache(
@@ -623,6 +625,7 @@ describe('wallet.validateLock', () => {
         keysets: [
           { id: V3, unit: 'sat', active: true, input_fee_ppk: 0, keys: blsKeys },
           { id: LEGACY, unit: 'sat', active: true, input_fee_ppk: 0, keys: legacyKeys },
+          { id: RETIRED, unit: 'sat', active: false, input_fee_ppk: 0, keys: retiredKeys },
         ],
       },
     );
@@ -636,14 +639,17 @@ describe('wallet.validateLock', () => {
   const messages = (w: Wallet, lock: LockOptions | LockBuilder, id?: string) =>
     w.validateLock(lock, id).map((e) => e.message);
   /**
-   * The error a real build of the lock on that keyset throws, if any.
+   * The error a real build of the lock on that keyset throws, if any: the builder's `toOptions`,
+   * the output keyset policy, then the output build.
    */
-  const buildError = (w: Wallet, options: LockOptions, id: string): string | undefined => {
+  const buildError = (w: Wallet, lock: LockOptions | LockBuilder, id: string) => {
     const build = w as unknown as {
+      getOutputKeyset(id: string): unknown;
       createOutputData(a: Amount, k: unknown, ot: OutputType): OutputData[];
     };
     try {
-      build.createOutputData(Amount.from(1), w.getKeyset(id), { type: 'lock', options });
+      const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+      build.createOutputData(Amount.from(1), build.getOutputKeyset(id), { type: 'lock', options });
       return undefined;
     } catch (e) {
       return (e as Error).message;
@@ -670,50 +676,71 @@ describe('wallet.validateLock', () => {
     expect(messages(full, htlc, LEGACY)).toEqual([]);
   });
 
-  test('reports a builder-level refusal and a keyset the wallet cannot use', () => {
-    const w = walletFor(ALL);
-    const noLocktime = new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R);
-    expect(messages(w, noLocktime)).toEqual([
-      expect.stringMatching(/refund keys require a locktime/),
-    ]);
-    expect(messages(w, { mainKeys: [PUB_A] }, `02${'ee'.repeat(32)}`)).toEqual([
-      expect.stringMatching(/not found/),
-    ]);
-  });
-
-  test('agrees with a real build, lock by lock and keyset by keyset', () => {
-    const w = walletFor(ALL);
+  test('agrees with a real build: same first error, on every keyset and mint', () => {
     const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
     const uncompressed = bytesToHex(secp256k1.Point.fromHex(PUB_A).toBytes(false));
     const flipped = (PUB_B.startsWith('02') ? '03' : '02') + PUB_B.slice(2);
-    const cases: Array<[LockOptions, RegExp | undefined]> = [
+    const bareString = { mainKeys: [PUB_A, PUB_B], blindKeys: PUB_B } as unknown as LockOptions;
+    // Each lock with the refusal expected on a v3 keyset whose mint lists every leaf type.
+    const cases: Array<[LockOptions | LockBuilder, RegExp | undefined]> = [
       [{ mainKeys: [PUB_A] }, undefined],
       [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] }, undefined],
       [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }, undefined],
       [{ mainKeys: [PUB_A], blindKeys: [PUB_A] }, undefined],
+      [new LockBuilder().addMainPubkey([PUB_A, PUB_B]).blindKeys(PUB_B), undefined],
       [{ mainKeys: [PUB_A], locktime: TIME }, /anyone-after/i],
       // A blind-me key must be one a leaf holds, matched as written.
       [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_C] }, /Blind-me key is not in/],
       [{ mainKeys: [PUB_A, PUB_B], blindKeys: [flipped] }, /Blind-me key is not in/],
       [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_C] }, /Blind-me key is not in/],
       [{ mainKeys: [PUB_A], blindKeys: [PUB_C] }, /Blind-me key is not in/],
-      // The key path key must be a compressed key somebody can sign for.
+      [new LockBuilder().addMainPubkey([PUB_A, PUB_B]).blindKeys(PUB_C), /Blind-me key is not in/],
+      [bareString, /blindKeys must be true or an array/],
+      // The key path key must be a compressed key, and somebody must be able to spend.
       [{ mainKeys: ['not-a-public-key'] }, /Invalid pubkey/],
       [{ mainKeys: [uncompressed] }, /Invalid pubkey/],
-      [{ mainKeys: [NUTROOT_NUMS_KEY] }, /NUMS key cannot be a main key/],
-      [{ mainKeys: ['not-a-public-key', PUB_B] }, /./],
+      [{ mainKeys: [NUTROOT_NUMS_KEY] }, /needs a spendable leaf/],
+      [{ mainKeys: [NUTROOT_NUMS_KEY], leaves: [leaf] }, undefined],
+      [{ mainKeys: [NUTROOT_NUMS_KEY], scriptOnly: true }, undefined],
+      [{ mainKeys: ['not-a-public-key', PUB_B] }, /hex string/],
+      [new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R), /refund keys require/],
     ];
+    const full = walletFor(ALL);
     for (const [lock, refusal] of cases) {
-      const [issue] = messages(w, lock, V3);
-      expect(issue, JSON.stringify(lock)).toBe(buildError(w, lock, V3));
+      const [issue] = messages(full, lock, V3);
       if (refusal) expect(issue).toMatch(refusal);
       else expect(issue).toBeUndefined();
     }
-    // The same lock can fit one family and not the other.
-    for (const lock of [cases[0][0], cases[4][0], cases[1][0]]) {
-      const [issue] = messages(w, lock, LEGACY);
-      expect(issue, JSON.stringify(lock)).toBe(buildError(w, lock, LEGACY));
+    // The first issue is the build's own error, whatever the mint lists and whichever keyset.
+    const mints = [full, walletFor({}), walletFor({ '11': { supported: true } })];
+    let refused = 0;
+    for (const w of mints) {
+      for (const id of [V3, LEGACY, RETIRED]) {
+        for (const [lock] of cases) {
+          const [issue] = messages(w, lock, id);
+          expect(issue, `${JSON.stringify(lock)} on ${id}`).toBe(buildError(w, lock, id));
+          if (issue !== undefined) refused++;
+        }
+      }
     }
+    expect(refused).toBeGreaterThan(cases.length * 5);
+  });
+
+  test('reports a keyset the wallet cannot make outputs on', () => {
+    const w = walletFor(ALL);
+    expect(messages(w, { mainKeys: [PUB_A] }, RETIRED)).toEqual([
+      expect.stringMatching(/Inactive keyset/),
+    ]);
+    expect(messages(w, { mainKeys: [PUB_A] }, `02${'ee'.repeat(32)}`)).toEqual([
+      expect.stringMatching(/not found/),
+    ]);
+    // Pre-v3: the mint's refusal comes before the encoder's, as in a build.
+    const leafLock = {
+      mainKeys: [PUB_A],
+      leaves: [{ type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] }],
+    };
+    expect(messages(walletFor({}), leafLock, LEGACY)[0]).toMatch(/NUT-11/);
+    expect(messages(w, leafLock, LEGACY)).toEqual([expect.stringMatching(/need a v3 keyset/)]);
   });
 });
 
