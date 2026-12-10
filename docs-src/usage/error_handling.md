@@ -28,7 +28,7 @@ try {
   } else if (e instanceof NetworkError) {
     // no usable response: retry or surface it
   } else if (e instanceof CTSError) {
-    // any other library error; name says which, eg 'StaleKeysetError'
+    // any other library error; name says which, eg 'MeltChangeError'
     console.error(e.name, e.message);
   }
   throw e;

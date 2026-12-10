@@ -65,7 +65,8 @@ id there throws a plain `CTSError`.
 **A mint rejection.** Your snapshot still calls a retired keyset active, so outputs get built on
 it and only the mint knows better. `completeSwap`, `completeMint`, `completeBatchMint` and
 `completeMelt` treat a NUT-00 keyset error (the 12xxx class) as evidence: they refresh, then throw
-`StaleKeysetError` with the mint's error as `cause`.
+`StaleKeysetError`. It is a `MintOperationError` carrying the mint's `code`, so handlers keyed on
+the code keep working, with the mint's own error as `cause`.
 
 `StaleKeysetError.repaired` tells you what to do:
 
@@ -172,7 +173,7 @@ What changes:
 | ---------------------------- | ------------------------------------------------------------------------------- |
 | Unknown keyset id            | `UnknownKeysetError` with `refreshed: false`, no repair attempt.                |
 | Known keyset, no keys loaded | `No keys loaded for keyset X` (receive), `Keyset has no keys loaded` (restore). |
-| Mint rejects a keyset        | `StaleKeysetError` with `repaired: false`.                                      |
+| Mint rejects a keyset        | `StaleKeysetError` with `repaired: false` and the mint's `code`.                |
 | `keychainUpdated`            | Never fires: nothing internal mutates the snapshot.                             |
 | `withKeyset()` derivatives   | Inherit the flag.                                                               |
 

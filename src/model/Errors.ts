@@ -174,32 +174,6 @@ export class MeltChangeError extends CTSError {
 }
 
 /**
- * Thrown when the mint rejects a keyset the wallet's snapshot considers current.
- *
- * @remarks
- * `repaired: true` means the snapshot was refreshed before throwing: nothing retried for you, so
- * run the operation again and it should succeed. Retrying consumes fresh counters on seeded wallets
- * (recoverable via NUT-09 restore).
- */
-export class StaleKeysetError extends CTSError {
-  /**
-   * True when the snapshot was refreshed before throwing, so the operation is worth running again.
-   */
-  readonly repaired: boolean;
-  constructor(repaired: boolean, options?: { cause?: unknown }) {
-    super(
-      repaired
-        ? 'Mint rejected a stale keyset; the snapshot has been refreshed, re-prepare the operation'
-        : 'Mint rejected a stale keyset; refresh the snapshot (loadMint(true)) and re-prepare',
-      options,
-    );
-    this.repaired = repaired;
-    this.name = 'StaleKeysetError';
-    Object.setPrototypeOf(this, StaleKeysetError.prototype);
-  }
-}
-
-/**
  * A counter's NUT-13 derivation produced an invalid scalar, so it can hold no proof.
  *
  * @remarks
@@ -237,11 +211,41 @@ export class RateLimitError extends HttpResponseError {
  */
 export class MintOperationError extends HttpResponseError {
   code: number;
-  constructor(code: number, detail: string) {
-    super(detail || 'Unknown mint operation error', 400);
+  constructor(code: number, detail: string, options?: { cause?: unknown }) {
+    super(detail || 'Unknown mint operation error', 400, options);
     this.code = code;
     this.name = 'MintOperationError';
     Object.setPrototypeOf(this, MintOperationError.prototype);
+  }
+}
+
+/**
+ * Thrown when the mint rejects a keyset the wallet's snapshot considers current.
+ *
+ * @remarks
+ * Carries the mint's `code`, with the mint's own error as `cause`. `repaired: true` means the
+ * snapshot was refreshed before throwing: nothing retried for you, so run the operation again.
+ * Retrying consumes fresh counters on seeded wallets (recoverable via NUT-09 restore).
+ */
+export class StaleKeysetError extends MintOperationError {
+  /**
+   * True when the snapshot was refreshed before throwing, so the operation is worth running again.
+   */
+  readonly repaired: boolean;
+  /**
+   * @param cause The mint's keyset rejection.
+   */
+  constructor(repaired: boolean, cause: MintOperationError) {
+    super(
+      cause.code,
+      repaired
+        ? 'Mint rejected a stale keyset; the snapshot has been refreshed, re-prepare the operation'
+        : 'Mint rejected a stale keyset; refresh the snapshot (loadMint(true)) and re-prepare',
+      { cause },
+    );
+    this.repaired = repaired;
+    this.name = 'StaleKeysetError';
+    Object.setPrototypeOf(this, StaleKeysetError.prototype);
   }
 }
 
@@ -250,13 +254,13 @@ export class MintOperationError extends HttpResponseError {
  *
  * @remarks
  * Prefer this over `instanceof`, which misses errors thrown by another copy of this package (eg:
- * npm dedupe failure) or by a custom request layer declaring its own class.
+ * npm dedupe failure) or by a custom request layer declaring its own class. A
+ * {@link StaleKeysetError} counts, under either copy.
  */
 export function isMintOperationError(e: unknown): e is MintOperationError {
-  return (
-    e instanceof MintOperationError ||
-    (e instanceof Error && e.name === 'MintOperationError' && 'code' in e)
-  );
+  if (e instanceof MintOperationError) return true;
+  if (!(e instanceof Error) || !('code' in e)) return false;
+  return e.name === 'MintOperationError' || e.name === 'StaleKeysetError';
 }
 
 /**

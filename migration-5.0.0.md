@@ -184,7 +184,9 @@ Pre-v3 keysets are unaffected, so code that never touches a v3 mint needs no cha
 
 When the mint rejects an operation with a NUT-00 keyset error (the 12xxx class: `12001` unknown, `12002` inactive, `12003` expired), `completeSwap`, `completeMint`, `completeBatchMint` and `completeMelt` no longer surface the raw `MintOperationError`. The wallet reads the rejection as evidence that its keyset snapshot is stale, refreshes it once, and throws `StaleKeysetError` with the mint's error as `cause`. Every other mint error is untouched.
 
-The class hierarchy changes with it. `MintOperationError` extends `HttpResponseError` and carries a `status`, while `StaleKeysetError` extends `CTSError` directly. A handler that caught `HttpResponseError` around these four ops, or read `.status` off the error, sees neither now: reach them through `e.cause`, which still holds the original `MintOperationError`.
+`StaleKeysetError` extends `MintOperationError` and carries the mint's `code` and `status`, so `instanceof MintOperationError`, `isMintOperationError` and the code predicates all still match. Only `name` and `message` differ: the mint's `detail` is on `e.cause.message`.
+
+Coming from v4.9 or later, where `StaleKeysetError` extended `CTSError`? Reading `e.cause.code` still works, and the code is now on the error itself. Check the order of your handlers: a `MintOperationError` or `HttpResponseError` test placed ahead of a `StaleKeysetError` test now matches first.
 
 `repaired: true` means the refresh ran and the snapshot is current again, so running your call a second time should succeed. `repaired: false` means nothing changed (`strictCachedKeysets`, a failed refresh, or the internal repair rate limit) and recovery is yours to decide. Nothing retries for you: the rejected outputs were built on the stale keyset, so only a fresh prepare can fix them.
 
@@ -213,7 +215,7 @@ try {
 }
 ```
 
-Code that never branched on those codes needs no change beyond expecting `StaleKeysetError` instead of `MintOperationError`; the original is still available as `e.cause`.
+Catching the new type is optional. A handler that branches on the code alone keeps working, but does its own refresh on top of the wallet's unless it checks `repaired`.
 
 ---
 

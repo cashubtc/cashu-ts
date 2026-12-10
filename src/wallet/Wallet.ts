@@ -926,7 +926,7 @@ class Wallet {
       ) {
         throw e;
       }
-      throw new StaleKeysetError(await this.repairStaleSnapshot(), { cause: e });
+      throw new StaleKeysetError(await this.repairStaleSnapshot(), e);
     }
   }
 
