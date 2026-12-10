@@ -11,7 +11,7 @@ import {
   serializeNutrootLeafHex,
   NUTROOT_MAX_TREE_LEAVES,
   NUTROOT_NUMS_KEY,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from '../crypto/nutroot';
 import {
   decodeBase64ToUint8Legacy,
@@ -38,7 +38,7 @@ import type {
   PaymentRequestPayload,
   PaymentRequestTransport,
   SupportedMethod,
-  NutrootOption,
+  NutrootRequestOption,
 } from '../wallet/types';
 
 import { Amount, type AmountLike } from './Amount';
@@ -138,7 +138,7 @@ const copyNut10 = (n: NUT10Option): NUT10Option => ({
   ...n,
   ...(n.tags && { tags: copyTags(n.tags) }),
 });
-const copyNutroot = (n: NutrootOption): NutrootOption => ({
+const copyNutroot = (n: NutrootRequestOption): NutrootRequestOption => ({
   ...n,
   ...(n.leaves && { leaves: [...n.leaves] }),
   ...(n.blindKeys && { blindKeys: [...n.blindKeys] }),
@@ -159,7 +159,7 @@ export type PaymentRequestOptions = {
   nut10?: NUT10Option;
   mintsPreferred?: boolean;
   supportedMethods?: Array<{ method: string; fee?: AmountLike }>;
-  nutroot?: NutrootOption;
+  nutroot?: NutrootRequestOption;
 };
 
 export class PaymentRequest {
@@ -173,7 +173,7 @@ export class PaymentRequest {
   public nut10?: NUT10Option;
   public mintsPreferred?: boolean;
   public supportedMethods?: SupportedMethod[];
-  public nutroot?: NutrootOption;
+  public nutroot?: NutrootRequestOption;
 
   constructor(options: PaymentRequestOptions = {}) {
     this.id = options.id;
@@ -538,7 +538,7 @@ export class PaymentRequest {
    * @throws If the receiver key is not a valid point, or a requested leaf is unparsable or would
    *   not re-serialize to the bytes the payee sent.
    */
-  toNutrootOptions(): ParsedNutrootOption | undefined {
+  toNutrootOptions(): NutrootOptions | undefined {
     const nutroot = this.nutroot;
     if (!nutroot) return undefined;
     if (!nutroot.receiverKey) {
@@ -729,7 +729,7 @@ export class PaymentRequestBuilder {
   private _singleUse?: boolean;
   private _transports: PaymentRequestTransport[] = [];
   private _nut10?: NUT10Option;
-  private _nutroot?: NutrootOption;
+  private _nutroot?: NutrootRequestOption;
   private _omitted: { nut10?: string; nutroot?: string } = {};
 
   /**
@@ -926,12 +926,12 @@ export class PaymentRequestBuilder {
    * @throws If the receiver key is not a valid point, a leaf is unparsable, or a blind-me key is
    *   not one of the leaves' keys.
    */
-  requestNutroot(lock: NutrootOption | LockOptions | LockBuilder): this {
+  requestNutroot(lock: NutrootRequestOption | LockOptions | LockBuilder): this {
     const semantic = asLockOptions(lock);
-    const option: NutrootOption = semantic
+    const option: NutrootRequestOption = semantic
       ? encodeNutrootRequest(semantic)
-      : (lock as NutrootOption);
-    const nutroot: NutrootOption = {
+      : (lock as NutrootRequestOption);
+    const nutroot: NutrootRequestOption = {
       receiverKey: normalizeSecpPubkey(option.receiverKey),
       ...(option.leaves?.length && { leaves: [...option.leaves] }),
       ...(option.blindKeys?.length && {
@@ -1004,10 +1004,10 @@ export class PaymentRequestBuilder {
 
 /**
  * Reads semantic lock input; undefined for a wire shape (`P2PKOptions` carries `kind`, a
- * `NutrootOption` carries `receiverKey`).
+ * `NutrootRequestOption` carries `receiverKey`).
  */
 function asLockOptions(
-  lock: LockOptions | LockBuilder | P2PKOptions | NutrootOption,
+  lock: LockOptions | LockBuilder | P2PKOptions | NutrootRequestOption,
 ): LockOptions | undefined {
   if (typeof (lock as LockBuilder).toOptions === 'function') {
     return (lock as LockBuilder).toOptions();
@@ -1019,7 +1019,7 @@ function asLockOptions(
 /**
  * Encodes semantic lock options as a wire nutroot request.
  */
-function encodeNutrootRequest(lock: LockOptions): NutrootOption {
+function encodeNutrootRequest(lock: LockOptions): NutrootRequestOption {
   const { receiverKey, leaves, blindKeys } = lockToNutrootOptions(lock);
   return {
     receiverKey,
