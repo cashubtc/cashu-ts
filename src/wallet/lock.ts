@@ -23,7 +23,9 @@ import { hexToBytes } from '../utils';
  * @remarks
  * The wallet encodes these per keyset: NUT-11/14 tags on pre-v3, a nutroot tree on v3. `leaves` and
  * a `blindKeys` list are v3-only; `additionalTags` and `sigAll` are pre-v3 encoding features (v3
- * refuses tags and absorbs sigAll: every v3 input signs the whole transaction).
+ * refuses tags and absorbs sigAll: every v3 input signs the whole transaction). On v3 a single main
+ * key with no hashlock takes the key path; any other main keys go in a leaf, as `scriptOnly`
+ * forces.
  */
 export type LockOptions = {
   /**
@@ -60,6 +62,11 @@ export type LockOptions = {
    * NUT-11 SIG_ALL. On v3 this is the default and only behavior.
    */
   sigAll?: boolean;
+  /**
+   * Keeps the main keys off the key path on a v3 keyset: a single main key goes in a 1-of-1 leaf,
+   * where an external signer can sign for it and anyone can read it. No effect on pre-v3.
+   */
+  scriptOnly?: boolean;
 };
 
 const lc = (k: string) => k.toLowerCase();
@@ -68,8 +75,7 @@ const lc = (k: string) => k.toLowerCase();
  * Encodes a lock for a v3 keyset: receiver key plus tree, in `createNutrootData` form.
  *
  * @remarks
- * The key path exists iff exactly one main key with no threshold and no hashlock: anything weaker
- * in a leaf would bypass the lock, and a hashlock key path would bypass the preimage.
+ * The key path is used if there is one main key with no threshold, no hashlock and no `scriptOnly`.
  * @throws On a shape v3 cannot express: extra tags, anyone-after-locktime, a keyless hashlock, an
  *   unattainable threshold, an empty lock, or a tree over the leaf limit.
  */
@@ -94,7 +100,8 @@ export function lockToNutrootOptions(lock: LockOptions): ParsedNutrootOption {
     throw new CTSError(`Threshold ${n} exceeds the ${mainKeys.length} main keys`);
   }
   const leaves: NutrootLeaf[] = [];
-  const keyPath = lock.hashlock === undefined && mainKeys.length === 1 && n === 1;
+  const keyPath =
+    !lock.scriptOnly && lock.hashlock === undefined && mainKeys.length === 1 && n === 1;
   if (lock.hashlock !== undefined) {
     leaves.push({ type: 'hashlock', n, hash: lc(lock.hashlock), keys: mainKeys });
   } else if (!keyPath && mainKeys.length > 0) {

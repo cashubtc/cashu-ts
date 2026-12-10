@@ -33,7 +33,7 @@ Adds the extension's signature to every `SIG_INPUTS` proof that lists its key an
 
 ## Nutroot proofs (v3 keysets): `completes` and `cosign`
 
-The extension signs with its own key only, so it can help only where that key appears verbatim in a leaf, eg an unblinded refund or multisig leaf. Blinded leaf keys and the key path (receiver-keyed or tweaked) never match.
+The extension signs with its own key only, so it can help only where that key appears verbatim in a leaf, eg an unblinded refund or multisig leaf. Blinded leaf keys and the key path (receiver-keyed or tweaked) never match. A lock to a single key takes the key path by default, so a sender locking to an extension's key builds the lock with [`scriptOnly()`](../wallet_ops/lock_builder.md).
 
 ```ts
 const [{ script }] = wallet.spendOptions([proof]);

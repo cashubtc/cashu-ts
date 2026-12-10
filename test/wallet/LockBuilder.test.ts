@@ -579,6 +579,20 @@ describe('P2PKBuilder.blindKeys()', () => {
   });
 });
 
+describe('LockBuilder.scriptOnly()', () => {
+  it('sets the flag and round-trips via fromOptions', () => {
+    const k = comp('a', '02');
+    const lock = new LockBuilder().addMainPubkey(k).scriptOnly().toOptions();
+    expect(lock).toEqual({ mainKeys: [k], scriptOnly: true });
+    expect(LockBuilder.fromOptions(lock).toOptions()).toEqual(lock);
+  });
+
+  it('is absent unless set', () => {
+    const lock = new LockBuilder().addMainPubkey(comp('a', '02')).toOptions();
+    expect(lock).not.toHaveProperty('scriptOnly');
+  });
+});
+
 describe('LockBuilder tree size', () => {
   const afterLeaves = (count: number): NutrootLeaf[] =>
     Array.from({ length: count }, (_, i) => ({
