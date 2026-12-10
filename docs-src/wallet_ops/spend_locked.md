@@ -125,6 +125,21 @@ Plans are keyed by `secret`, not input index: proof selection decides input orde
 
 **Cosigning.** A leaf whose other keys live elsewhere takes a `cosign` hook. It runs once the transaction is fixed and its input digest known (the digest covers the outputs, so it cannot exist earlier), and returns BIP-340 signature hex over `digest`, the leaf's script digest. `transactionMessage` is the TLV transcript and `inputContainer` the input's own TLV container record (NUT-10): `input_digest = tagged_hash("Cashu_TransactionInput", SHA256(transactionMessage) || SHA256(inputContainer))` and `digest = tagged_hash("Cashu_NutrootScript", input_digest || leaf_hash)`, so a signer can recompute what it signs. It is awaited mid-flight: fine for a remote signer measured in seconds, not for approval ceremonies measured in days. Duplicate and non-verifying signatures are trimmed; the leaf still needs `n` valid ones or the spend fails.
 
+## What to pass where
+
+The wallet does not remember keys or plans between calls. Pass them to every call that needs them:
+
+| Call                                                | Pass                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------- |
+| `spendOptions`, `planScriptPaths`                   | `privkeys`, plus `preimage` for a hashlock                                  |
+| send or receive in one step                         | `privkey`, plus `scriptPath` for a script path or `preimage` for a hashlock |
+| melt in one step                                    | `privkey`, plus `scriptPath` for a script path                              |
+| `completeSwap` or `completeMelt` after a prepare    | the same again                                                              |
+| `ScriptPath.mergeSwapPackage`, `mergeMeltPackage`   | the plans again, if one has a `preimage`                                    |
+| `ScriptPath.extractMeltPackage`, `mergeMeltPackage` | the same `feeIndex` to both, for an onchain melt                            |
+
+If a v3 input reaches the complete step with neither, the call fails with "No key or script path plan to sign a v3 input".
+
 ## Browser signers
 
 A NIP-07 extension can complete a script path spend where its key appears verbatim in a leaf, and unlock NIP-60 wallet keys for everything else: see [Browser Signers](../usage/nip07_signers.md).
