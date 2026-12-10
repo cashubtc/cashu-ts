@@ -662,7 +662,7 @@ export function numsOffsetKey(u: Uint8Array): Uint8Array {
  * (NUT-10) so the internal key is unique per proof while nobody holds its scalar. `u` is returned
  * for disclosure in spend info; there is no way to ask for the base verbatim, because a repeated
  * NUMS key repeats the secret whenever the tree does.
- * @param opts.r - The NUMS offset to use rather than a random one, for a seed-derived proof (NUT-13
+ * @param opts.u - The NUMS offset to use rather than a random one, for a seed-derived proof (NUT-13
  *   type `0x02`). Only meaningful for a NUMS internal key.
  * @returns The 33-byte secret hex, the serialized tree (spend_info order), the internal key `K`,
  *   and `u` when `K` is a NUMS offset.

@@ -190,6 +190,8 @@ export {
   type ScriptPathSpendRequest,
 } from './model/ScriptPath';
 export {
+  buildNutrootSecret,
+  verifyNutrootSpendInfo,
   parseNutrootLeaf,
   parseNutrootLeafHex,
   serializeNutrootLeaf,

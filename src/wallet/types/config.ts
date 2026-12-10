@@ -201,7 +201,8 @@ export type ScriptPathPlan = {
  *
  * @remarks
  * A quote carries no spend info, so the wallet that chose its lock key supplies the tree and `K`.
- * Quote locks are not receiver-keyed (NUT-28), so a plan carries no `E`.
+ * `buildNutrootSecret(K, leaves)` makes all three: its `secret` is the quote's lock key. Quote
+ * locks are not receiver-keyed (NUT-28), so a plan carries no `E`.
  * @experimental Follows the draft signing package NUT; may change before GA.
  */
 export type ScriptPathQuotePlan = {

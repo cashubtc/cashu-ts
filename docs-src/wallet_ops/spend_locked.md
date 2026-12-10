@@ -20,7 +20,9 @@ type SpendInfo = {
 
 `k` and `E` are mutually exclusive, and the wallet refuses a proof carrying both: that shape leaks the receiver's static key. `spend_info` is local-only, stripped from every mint payload, and **fund-critical**: for a locked proof it belongs in storage and backups, because until the proof is swept it is the only thing that can spend it. Nothing scans the seed for a missing key at spend time: every v3 output the wallet makes keeps its key in `spend_info`, and a proof that lost it is recovered with a NUT-09 restore, which re-derives it.
 
-Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gates on the keyset id (nutroot rules apply), and `classifyNutrootSpendInfo(proof)` reads `spend_info` to `'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none'`, eg to route a pasted token to the right UI before asking for keys. `script-only` is a NUMS claim (`u` present): only the leaves spend. `disclosed` is `K` without a key for you: the key path is held elsewhere (eg an aggregated key's cosigners), so treat it as theirs to sweep unless a leaf is yours.
+Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gates on the keyset id (nutroot rules apply), and `classifyNutrootSpendInfo(proof)` reads `spend_info` to `'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none'`, eg to route a pasted token to the right UI before asking for keys. `script-only` is a NUMS claim (`u` present): only the leaves spend. `disclosed` is `K` without a key for you: the key path is held elsewhere (eg an aggregated key's cosigners), so treat it as theirs to sweep unless a leaf is yours. The classifier reads the claimed shape only; `verifyNutrootSpendInfo(proof.secret, proof.spend_info)` checks that the spend info reconstructs the secret, and throws when it does not.
+
+To lock to an internal key of your own choosing (eg an aggregated key), `buildNutrootSecret(K, leaves)` returns the secret with its `tree` and `K`, and `OutputData.createSingleNutrootData(secret, amount, keysetId)` makes the output. The caller keeps the spend info.
 
 ## Inspecting: `wallet.spendOptions()`
 
