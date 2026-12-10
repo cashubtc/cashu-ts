@@ -8,6 +8,7 @@ import { hashToCurveHex } from '../../src/crypto/curves';
 import {
   buildNutrootSecret,
   deriveReceiverKeyedSecret,
+  keyTrialCache,
   nutrootScriptDigest,
   nutrootTweakPubkey,
   serializeNutrootLeaf,
@@ -27,6 +28,7 @@ import { bytesToHex, hexToBytes } from '../../src/utils';
 import {
   attachTransactionWitnesses,
   collectSpendInfoKeys,
+  planHashlockLeaves,
   prepareScriptPathSpends,
   type NutrootWalletState,
 } from '../../src/wallet/nutroot';
@@ -92,6 +94,25 @@ function transactionInputsOf(inputs: Proof[], meltQuote?: { quoteId: string; amo
       : undefined,
   });
 }
+
+describe('planHashlockLeaves', () => {
+  test('plans only an unsigned input whose hashlock leaf the preimage opens', () => {
+    const preimage = '11'.repeat(32);
+    const hash = bytesToHex(sha256(hexToBytes(preimage)));
+    const locked = (h: string) => {
+      const b = buildNutrootSecret(PUB_A, [{ type: 'hashlock', n: 1, keys: [PUB_B], hash: h }]);
+      return v3Proof(b.secret, { K: PUB_A, tree: b.tree });
+    };
+    const opens = locked(hash);
+    const signed = { ...opens, witness: '{}' };
+    const otherHash = locked('cc'.repeat(32));
+    const treeless = v3Proof(PUB_A);
+    const plan = (proofs: Proof[]) =>
+      planHashlockLeaves(proofs, preimage, [PRIV_B], new Set(), makeState(), keyTrialCache());
+    expect(plan([opens])).toEqual([{ secret: opens.secret, leafIndex: 0, preimage }]);
+    expect(plan([signed, otherHash, treeless])).toEqual([]);
+  });
+});
 
 /* --------------------------
  * collectSpendInfoKeys
