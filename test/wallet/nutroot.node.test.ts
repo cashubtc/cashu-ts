@@ -479,7 +479,7 @@ describe('attachTransactionWitnesses', () => {
         undefined,
         makeState(undefined),
       ),
-    ).rejects.toThrow(/No key to sign a v3 input/);
+    ).rejects.toThrow(/No key or script path plan to sign a v3 input/);
   });
 
   test('a pre-built witness is left alone', async () => {
