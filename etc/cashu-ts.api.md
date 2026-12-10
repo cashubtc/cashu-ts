@@ -867,7 +867,7 @@ export function isBlsKeyset(keysetId: string): boolean;
 export function isBlsProof(proof: Pick<Proof, 'id'>): boolean;
 
 // @public
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf;
+export function isConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
 
 // @public
 export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
@@ -1004,14 +1004,14 @@ export type KeysetPair = {
 // @public
 export type LeafSpendOption = {
     leafIndex: number;
-    leaf: NutrootLeaf;
+    leaf: NutrootLeaf | NutrootUnknownLeaf;
     keys: Array<{
         keyIndex: number;
         pubkey: string;
         blinded: boolean;
     }>;
     satisfiable: boolean;
-    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted';
+    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted' | 'unknown';
     availableAt?: number;
 };
 
@@ -1830,6 +1830,13 @@ export function nutrootToLockOptions(options: {
     leaves?: Array<NutrootLeaf | string>;
     blindKeys?: string[];
 }): LockOptions_2;
+
+// @public
+export type NutrootUnknownLeaf = {
+    type: 'unknown';
+    version: number;
+    leafType: number;
+};
 
 // @public (undocumented)
 export class OIDCAuth {

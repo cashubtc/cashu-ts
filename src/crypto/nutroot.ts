@@ -109,11 +109,21 @@ export type NutrootCommitLeaf = {
 export type NutrootLeaf = NutrootConditionLeaf | NutrootCommitLeaf;
 
 /**
- * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
- * keyless leaf is inert by definition.
+ * A disclosed leaf of a version or type this library does not know, eg one a later NUT defines.
+ *
+ * @remarks
+ * Read off a proof only: it cannot be built, requested or spent through.
  */
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf {
-  return leaf.type !== 'commit';
+export type NutrootUnknownLeaf = { type: 'unknown'; version: number; leafType: number };
+
+/**
+ * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
+ * keyless leaf is inert by definition. False for a leaf this library does not know.
+ */
+export function isConditionLeaf(
+  leaf: NutrootLeaf | NutrootUnknownLeaf,
+): leaf is NutrootConditionLeaf {
+  return leaf.type !== 'commit' && leaf.type !== 'unknown';
 }
 
 /**
@@ -385,6 +395,45 @@ export function parseNutrootLeaf(bytes: Uint8Array): NutrootLeaf {
  */
 export function parseNutrootLeafHex(leafHex: string): NutrootLeaf {
   return parseNutrootLeaf(hexToBytes(leafHex));
+}
+
+/**
+ * An unknown leaf as read from a tree, with its NUT-28 slot keys: the `keys` field of a version
+ * 0x00 leaf, none for another version.
+ */
+export type UnknownNutrootLeaf = NutrootUnknownLeaf & { keys: string[] };
+
+/**
+ * Reads a disclosed tree, keeping a leaf of an unknown version or type as a value.
+ *
+ * @remarks
+ * For reading a proof only: an unknown leaf is never built, requested or spent through.
+ * @throws On a known leaf that is malformed, or an unknown version 0x00 leaf that is not a field
+ *   stream.
+ */
+export function readDisclosedTree(tree: string[]): Array<NutrootLeaf | UnknownNutrootLeaf> {
+  return tree.map((hex) => {
+    const bytes = hexToBytes(hex);
+    const [version, leafType] = bytes;
+    const known =
+      version === NUTROOT_LEAF_VERSION &&
+      (Object.values(NUTROOT_LEAF_TYPE) as number[]).includes(leafType);
+    if (bytes.length < 2 || known) return parseNutrootLeaf(bytes);
+    if (bytes.length - 1 > NUTROOT_MAX_LEAF_BYTES) {
+      throw new CTSError(`Leaf body exceeds ${NUTROOT_MAX_LEAF_BYTES} bytes`);
+    }
+    const keys: string[] = [];
+    if (version === NUTROOT_LEAF_VERSION) {
+      const field = readTlvRecords(bytes.subarray(2), true).find((r) => r.type === FIELD_KEYS);
+      if (field && field.value.length % 33 !== 0) {
+        throw new CTSError('Invalid keys field length');
+      }
+      for (let i = 0; i < (field?.value.length ?? 0); i += 33) {
+        keys.push(bytesToHex(field!.value.subarray(i, i + 33)));
+      }
+    }
+    return { type: 'unknown', version, leafType, keys };
+  });
 }
 
 /**
@@ -833,9 +882,7 @@ export function verifyNutrootSpendInfo(
       throw new CTSError('Spend info ephemeral must be a 33-byte point');
     }
     const leaves =
-      spendInfo.tree && spendInfo.tree.length > 0
-        ? spendInfo.tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf)))
-        : undefined;
+      spendInfo.tree && spendInfo.tree.length > 0 ? readDisclosedTree(spendInfo.tree) : undefined;
     if (leaves) enumerateLeafKeySlots(leaves);
     // With K disclosed beside the tree (NUT-10), completeness is checkable here rather than only at
     // trial-match, and by any holder rather than only the receiver.
@@ -896,9 +943,8 @@ export function verifyNutrootSpendInfo(
     throw new CTSError('Spend info is incomplete: tree and a key source are required');
   }
   const treeBytes = spendInfo.tree.map((leaf) => hexToBytes(leaf));
-  // Acceptance policy: every disclosed leaf must be one the wallet can reason about.
-  const leaves = treeBytes.map(parseNutrootLeaf);
-  enumerateLeafKeySlots(leaves);
+  // Every known leaf must be well formed. A leaf of an unknown version or type is kept as a value.
+  enumerateLeafKeySlots(readDisclosedTree(spendInfo.tree));
   const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
   if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
     throw new CTSError('Disclosed tree does not reconstruct the proof secret');
@@ -916,11 +962,11 @@ export function verifyNutrootSpendInfo(
  * @throws If the tree needs more than {@link NUTROOT_MAX_SLOTS} slots.
  */
 export function enumerateLeafKeySlots(
-  leaves: NutrootLeaf[],
+  leaves: Array<NutrootLeaf | UnknownNutrootLeaf>,
 ): Array<{ leafIndex: number; keyIndex: number; slot: number; key: string }> {
   const slots: Array<{ leafIndex: number; keyIndex: number; slot: number; key: string }> = [];
   leaves.forEach((leaf, leafIndex) => {
-    if (!isConditionLeaf(leaf)) return; // inert: occupies no slots
+    if (leaf.type === 'commit') return; // inert: occupies no slots
     leaf.keys.forEach((key, keyIndex) => {
       slots.push({ leafIndex, keyIndex, slot: slots.length + 1, key: key.toLowerCase() });
     });
@@ -1307,7 +1353,7 @@ export function recoverLeafKeySecretKeys(
   secretKey: string;
   blinded: boolean;
 }> {
-  const slots = enumerateLeafKeySlots(tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf))));
+  const slots = enumerateLeafKeySlots(readDisclosedTree(tree));
   const hits = [];
   for (const privHex of privkeysHex) {
     const pub = cache.pubkey(privHex);

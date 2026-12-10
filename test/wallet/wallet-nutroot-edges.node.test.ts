@@ -17,6 +17,9 @@ import {
   NUTROOT_NUMS_KEY,
   buildNutrootSecret,
   deriveReceiverKeyedSecret,
+  nutrootLeafHash,
+  nutrootMerkleRoot,
+  nutrootTweakPubkey,
   numsOffsetKey,
   serializeNutrootLeafHex,
   type NutrootLeaf,
@@ -433,5 +436,44 @@ describe('nutroot edge cases', () => {
     expect(new Wallet(mintUrl).spendOptions([proof], { privkeys: priv(1) })[0]).toMatchObject({
       spendable: true,
     });
+  });
+
+  test('a leaf of an unknown version counts for others only when the mint lists it', () => {
+    // A script-only proof with a leaf for key 1 beside a version 0x01 leaf this library cannot read.
+    const u = 'ab'.repeat(32);
+    const K = numsOffsetKey(hexToBytes(u));
+    const tree = [serializeNutrootLeafHex({ type: 'threshold', n: 1, keys: [pub(1)] }), '0101beef'];
+    const root = nutrootMerkleRoot(tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf))));
+    const proof = {
+      id,
+      amount: Amount.from(1),
+      secret: bytesToHex(nutrootTweakPubkey(K, root)),
+      C: 'aa'.repeat(48),
+      spend_info: { K: bytesToHex(K), u, tree },
+    };
+    const report = (w: Wallet) => w.spendOptions([proof], { privkeys: priv(1) })[0];
+    const loaded = (leaves: string[]) => {
+      const w = new Wallet(mintUrl);
+      w.loadMintFromCache(
+        { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves } } },
+        cache(),
+      );
+      return report(w);
+    };
+    const unknown = { type: 'unknown', version: 1, leafType: 1 };
+    // Not listed: nobody spends through it at this mint, so the proof reads as if it were absent.
+    const ignored = loaded(['0001']);
+    expect(ignored).toMatchObject({ spendable: true, soleSpenderUntil: Number.MAX_SAFE_INTEGER });
+    expect(ignored.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unlisted' });
+    // Listed: another party may spend through it at any time.
+    const open = loaded(['0001', '0101']);
+    expect(open).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
+    expect(open.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unknown' });
+    // With no mint info loaded it counts as open.
+    expect(report(new Wallet(mintUrl))).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
+    // The known leaf plans as usual.
+    expect(new Wallet(mintUrl).planScriptPaths([proof], { privkeys: priv(1) })).toEqual([
+      { secret: proof.secret, leafIndex: 0 },
+    ]);
   });
 });

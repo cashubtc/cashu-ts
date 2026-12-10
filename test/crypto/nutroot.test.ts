@@ -27,6 +27,7 @@ import {
   readTlvRecords,
   minimalBE,
   readMinimalBE,
+  readDisclosedTree,
   serializeNutrootLeaf,
   serializeNutrootLeafHex,
   numsOffsetKey,
@@ -754,23 +755,58 @@ describe('locked secret construction and spend info cascade', () => {
         tree: [vCommit.leaf_threshold],
       }),
     ).toThrow(/reconstruct/);
-    // With an unknown leaf in place of the commit leaf, acceptance fails closed.
+    // An unknown leaf in place of the commit leaf is read, and the tree no longer reconstructs.
     expect(() =>
       verifyNutrootSpendInfo(vCommit.secret, {
         K: vCommit.K,
         u: vCommit.u,
         tree: [vCommit.leaf_threshold, vectors.leaf_forms.leaf_unknown_type],
       }),
-    ).toThrow(/type/);
+    ).toThrow(/reconstruct/);
   });
 
-  test('receiver-keyed disclosure parses every leaf even without K', () => {
+  test('receiver-keyed disclosure parses every known leaf even without K', () => {
+    const malformed = vCommit.leaf_threshold.slice(0, -2);
     expect(() =>
       verifyNutrootSpendInfo(vCommit.secret, {
         E: vRefund.ephemeral_pub,
-        tree: [vectors.leaf_forms.leaf_unknown_type, vCommit.leaf_threshold],
+        tree: [vectors.leaf_forms.leaf_unknown_type, malformed],
       }),
-    ).toThrow(/type/);
+    ).toThrow();
+  });
+
+  test('a tree with a leaf of an unknown version or type still verifies', () => {
+    const tree = [vCommit.leaf_threshold, vectors.leaf_forms.leaf_unknown_type, '0101beef'];
+    const root = nutrootMerkleRoot(tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf))));
+    const secret = bytesToHex(nutrootTweakPubkey(hexToBytes(vRefund.internal_key), root));
+    expect(verifyNutrootSpendInfo(secret, { K: vRefund.internal_key, tree })).toBe('tweaked');
+  });
+
+  test('an unknown leaf keeps its place in the slot map', () => {
+    // A version 0x00 leaf of an unknown type lists its keys like any other; another version has
+    // no slots (NUT-28).
+    const unknownType = vectors.leaf_forms.leaf_unknown_type;
+    const leaves = readDisclosedTree([unknownType, '0101beef', vCommit.leaf_threshold]);
+    expect(leaves[0]).toEqual({
+      type: 'unknown',
+      version: 0,
+      leafType: 0xff,
+      keys: [unknownType.slice(-66)],
+    });
+    expect(leaves[1]).toEqual({ type: 'unknown', version: 1, leafType: 1, keys: [] });
+    expect(enumerateLeafKeySlots(leaves).map((s) => [s.leafIndex, s.slot])).toEqual([
+      [0, 1],
+      [2, 2],
+    ]);
+    // A version 0x00 leaf is a field stream whatever its type.
+    expect(() => readDisclosedTree(['00ffbeef'])).toThrow();
+    expect(() => readDisclosedTree(['00ff040002beef'])).toThrow(/keys field length/);
+    expect(readDisclosedTree(['00ff02000101'])[0]).toMatchObject({ type: 'unknown', keys: [] });
+    // The leaf size bounds hold for any version.
+    expect(() => readDisclosedTree(['01'])).toThrow(/too short/);
+    expect(() => readDisclosedTree(['0101' + 'ab'.repeat(NUTROOT_MAX_LEAF_BYTES)])).toThrow(
+      /exceeds/,
+    );
   });
 
   test('an over-large tree is refused when building, receiving and spending', () => {

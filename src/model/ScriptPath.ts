@@ -15,6 +15,7 @@ import {
   nutrootScriptDigest,
   nutrootMerklePath,
   parseNutrootLeaf,
+  readDisclosedTree,
   readTlvRecords,
   selectRequiredLeafSignatures,
   slotKeysByBlindedPubkey,
@@ -181,7 +182,7 @@ function buildPackage(
     const E = proof.spend_info?.E;
     // The package carries one leaf, so only the builder, holding the whole tree, knows the slots.
     const slots = E
-      ? enumerateLeafKeySlots(tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf))))
+      ? enumerateLeafKeySlots(readDisclosedTree(tree))
           .filter((s) => s.leafIndex === plan.leafIndex)
           .map((s) => s.slot)
       : undefined;
