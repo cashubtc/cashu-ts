@@ -30,6 +30,7 @@ Reports what this wallet can do with each proof, one result per proof in input o
 const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof], {
   privkeys: myStaticPrivkey, // optional: trial-matched against E, blinded keys and leaf keys
   now: 1_712_345_678, // optional: unix seconds for locktime checks, defaults to now
+  preimage, // optional: opens the hashlock leaves whose hash it matches
 });
 
 // spendable: the key path or some leaf spends it from what this wallet holds
@@ -41,16 +42,18 @@ const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof],
 //   { leafIndex, leaf, keys, satisfiable, blockedBy?, availableAt? }
 ```
 
-`spendable` and `blockedBy` are the one-line answer, worded for the caller to phrase: `'locktime'` only when a leaf this wallet covers is merely waiting (a stranger's refund leaf is `'not-keyed-to-you'`), `'threshold'` when it holds some but not enough keys, `'not-keyed-to-you'` when none. Per leaf, `satisfiable` is this wallet's own assessment from what it holds and `blockedBy` names the first obstacle: `'locktime'` (see `availableAt`), `'threshold'` (key shortfall), or `'preimage'` (a hashlock leaf whose keys are covered; the preimage comes from the caller, so a hashlock leaf is never satisfiable from the wallet alone). The mint judges an `after` leaf against its own clock, so a leaf that unlocked seconds ago may still be refused. A leaf the wallet cannot parse throws rather than reporting as spendable, the same fail-closed rule the receive cascade applies. A disclosed v3 tree must reconstruct the proof secret before its leaves are evaluated; mismatched metadata or an internal key that is neither disclosed nor recoverable throws.
+`spendable` and `blockedBy` are the one-line answer, worded for the caller to phrase: `'locktime'` only when a leaf this wallet covers is merely waiting (a stranger's refund leaf is `'not-keyed-to-you'`), `'threshold'` when it holds some but not enough keys, `'not-keyed-to-you'` when none. Per leaf, `satisfiable` is this wallet's own assessment from what it holds and `blockedBy` names the first obstacle: `'locktime'` (see `availableAt`), `'threshold'` (key shortfall), or `'preimage'` (a hashlock leaf whose keys are covered but which the `preimage` option, if any, does not open). The mint judges an `after` leaf against its own clock, so a leaf that unlocked seconds ago may still be refused. A leaf the wallet cannot parse throws rather than reporting as spendable, the same fail-closed rule the receive cascade applies. A disclosed v3 tree must reconstruct the proof secret before its leaves are evaluated; mismatched metadata or an internal key that is neither disclosed nor recoverable throws.
 
 A legacy proof reports in the same shape. A NUT-11 P2PK or HTLC lock reads as a main leaf (`threshold` or `hashlock`) and, given a locktime, its refund path as an `after` leaf at index 1; keys match across parity, so an x-only import (any nostr key) is found under either prefix, and a blinded (P2BK) key through `p2pk_e`. An unlocked bearer proof is `keyPath: true` with no leaves, since it spends with no witness at all. An unknown NUT-10 kind throws, as does a malformed NUT-10 secret or NUT-11 tag (a non-integer `n_sigs`, or a scalar tag with more than one value), and a v3 keyset proof whose secret is not a point. So a wallet receiving mixed proofs asks one question of each, with no `isBlsKeyset` branch of its own.
 
 Triage a whole token in one call rather than proof by proof: each supplied key's public key is derived once per call. Proofs keyed through an ephemeral (receiver-keyed, a blinded leaf key, or legacy P2BK) are still matched one by one, at an ECDH per supplied key (NUT-28), so a wallet holding many static keys pays for each of them on every such proof.
 
 ```ts
-const options = wallet.spendOptions(proofs, { privkeys: [myStaticPrivkey] });
+const options = wallet.spendOptions(proofs, { privkeys: [myStaticPrivkey], preimage });
 const canReceive = options.every((o) => o.spendable);
 ```
+
+Pass the same `privkey` and `preimage` to `receive` or `send` and whatever reported `spendable` through the key path or a hashlock leaf spends, v3 or legacy. Any other leaf takes a plan, below.
 
 `spendable` says you can spend a proof, not that you alone can. Two fields report who else can, for a wallet that keeps a proof instead of swapping it (eg an offline receive):
 
@@ -114,7 +117,9 @@ const fresh = await wallet.ops
   .run();
 ```
 
-For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkeys })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held. Name plans yourself when a later leaf is preferable.
+For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkeys })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held and no other leaf is satisfiable. Name plans yourself when a later leaf is preferable.
+
+A hashlock leaf needs no plan when the operation carries the preimage: `.preimage(x)` plans the leaf it opens on each v3 input that has no plan and no key path key.
 
 Plans are keyed by `secret`, not input index: proof selection decides input order. Everything except the signatures is checked when the transaction is prepared, so a plan that cannot be honored (undisclosed leaf, missing preimage, key shortfall with no cosigner) fails before any request is built.
 

@@ -8,6 +8,7 @@ import { hashToCurveHex } from '../crypto/curves';
 import { parseSecret } from '../crypto/NUT10';
 import { maybeDeriveP2BKPrivateKeys, p2pkToSpendLeaves } from '../crypto/NUT11';
 import { createKeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
+import { verifyHTLCHash } from '../crypto/NUT14';
 import {
   assertPreimageOpensLeaf,
   buildScriptPathWitness,
@@ -187,14 +188,14 @@ export async function attachTransactionWitnesses(
  */
 export function proofSpendOptions(
   proofs: Proof[],
-  opts: { privkeys?: string | string[]; now?: number } | undefined,
+  opts: { privkeys?: string | string[]; now?: number; preimage?: string } | undefined,
   state: NutrootWalletState,
 ): ProofSpendOptions[] {
   const privkeys = opts?.privkeys === undefined ? [] : [opts.privkeys].flat();
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   // One cache for the call: a key is derived once however many proofs it is tried on.
   const cache = keyTrialCache();
-  return proofs.map((proof) => spendOptionsOf(proof, privkeys, now, cache, state));
+  return proofs.map((proof) => spendOptionsOf(proof, privkeys, now, cache, state, opts?.preimage));
 }
 
 function spendOptionsOf(
@@ -203,8 +204,9 @@ function spendOptionsOf(
   now: number,
   cache: KeyTrialCache,
   state: NutrootWalletState,
+  preimage?: string,
 ): ProofSpendOptions {
-  if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache);
+  if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache, preimage);
   assertNutrootSecret(proof.secret);
 
   // Key path: the spend-info key, bearer or receiver-keyed. Nothing scans the seed: every v3
@@ -228,7 +230,7 @@ function spendOptionsOf(
   const hits = recoverLeafKeySecretKeys(tree, proof.spend_info?.E, privkeys, cache);
   // `u` was checked against `K` above, so a NUMS key is one nobody signs for.
   const unkeyed = info?.u !== undefined ? 'nobody' : 'other';
-  const script = scriptOptions(leaves, hits, now, state.listedLeafTypes);
+  const script = scriptOptions(leaves, hits, now, preimage, state.listedLeafTypes);
   return withVerdict(keyPath, script, keyPath ? mine : unkeyed);
 }
 
@@ -241,6 +243,7 @@ function legacySpendOptions(
   privkeys: string[],
   now: number,
   cache: KeyTrialCache,
+  preimage?: string,
 ): ProofSpendOptions {
   try {
     parseSecret(proof.secret);
@@ -261,16 +264,18 @@ function legacySpendOptions(
       held.has(key.slice(2)) ? [{ leafIndex, keyIndex, blinded }] : [],
     ),
   );
-  return withVerdict(false, scriptOptions(leaves, hits, now), 'nobody');
+  return withVerdict(false, scriptOptions(leaves, hits, now, preimage), 'nobody');
 }
 
 /**
- * Judges each leaf from the key hits against it, at `now`.
+ * Judges each leaf from the key hits against it, at `now`. A `preimage` opens the hashlock leaves
+ * whose hash it matches.
  */
 function scriptOptions(
   leaves: Array<NutrootLeaf | UnknownNutrootLeaf>,
   hits: Array<{ leafIndex: number; keyIndex: number; blinded: boolean }>,
   now: number,
+  preimage?: string,
   listed?: string[],
 ): LeafSpendOption[] {
   return leaves.map((leaf, leafIndex) => {
@@ -309,7 +314,7 @@ function scriptOptions(
       option.blockedBy = 'locktime';
     } else if (keys.length < leaf.n) {
       option.blockedBy = 'threshold';
-    } else if (leaf.type === 'hashlock') {
+    } else if (leaf.type === 'hashlock' && !(preimage && verifyHTLCHash(preimage, leaf.hash))) {
       option.blockedBy = 'preimage';
     } else {
       option.satisfiable = true;
@@ -364,6 +369,32 @@ function withVerdict(
   if (script.some((o) => o.blockedBy === 'preimage')) return { ...stuck, blockedBy: 'preimage' };
   if (script.some((o) => o.keys.length > 0)) return { ...stuck, blockedBy: 'threshold' };
   return { ...stuck, blockedBy: 'not-keyed-to-you' };
+}
+
+/**
+ * Plans the hashlock leaf `preimage` opens, for each v3 input that has no other way to sign.
+ *
+ * @remarks
+ * Skips an input that is signed, named in `skip`, or spendable by the key path, so a preimage is
+ * revealed only where it is needed.
+ * @param skip - Secrets that already have a plan or a key path key.
+ */
+export function planHashlockLeaves(
+  inputs: Proof[],
+  preimage: string,
+  privkeys: string[],
+  skip: Set<string>,
+  state: NutrootWalletState,
+  cache: KeyTrialCache,
+): ScriptPathPlan[] {
+  const now = Math.floor(Date.now() / 1000);
+  return inputs.flatMap((proof) => {
+    if (!isBlsKeyset(proof.id) || proof.witness || skip.has(proof.secret)) return [];
+    if (!proof.spend_info?.tree?.length) return [];
+    const { script } = spendOptionsOf(proof, privkeys, now, cache, state, preimage);
+    const open = script.find((o) => o.satisfiable && o.leaf.type === 'hashlock');
+    return open ? [{ secret: proof.secret, leafIndex: open.leafIndex, preimage }] : [];
+  });
 }
 
 /**

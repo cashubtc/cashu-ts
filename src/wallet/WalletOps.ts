@@ -395,8 +395,10 @@ export class SendBuilder {
   }
 
   /**
-   * NUT-14: preimage for HTLC inputs, placed on their witness before signing.
+   * Hashlock preimage: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose hash it matches.
    *
+   * @remarks
+   * A v3 input the key path or a `scriptPath` plan already spends does not reveal it.
    * @param preimage 64 hex characters.
    */
   preimage(preimage: string) {
@@ -668,8 +670,10 @@ export class ReceiveBuilder {
   }
 
   /**
-   * NUT-14: preimage for HTLC inputs, placed on their witness before signing.
+   * Hashlock preimage: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose hash it matches.
    *
+   * @remarks
+   * A v3 input the key path or a `scriptPath` plan already spends does not reveal it.
    * @param preimage 64 hex characters.
    */
   preimage(preimage: string) {

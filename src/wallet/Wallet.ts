@@ -34,7 +34,6 @@ import {
   serializeWitnessForMint,
   type P2PKOptions,
 } from '../crypto/NUT11';
-import { verifyHTLCHash } from '../crypto/NUT14';
 import { mintQuoteDigest, signMintQuoteLegacy } from '../crypto/NUT20';
 import {
   NUTROOT_NUMS_KEY,
@@ -144,6 +143,7 @@ import {
   createQuoteLockKeyPair,
   dropTransactionWitnesses,
   prepareScriptPathSpends,
+  planHashlockLeaves,
   proofSpendOptions,
   scanQuoteLockKey,
 } from './nutroot';
@@ -184,6 +184,18 @@ const PENDING_KEYSET_ID = '__PENDING__';
 
 // NUT-20 "Signature for mint request invalid"
 const MINT_QUOTE_SIGNATURE_INVALID_CODE = 20008;
+
+/**
+ * The complete-step options a one-shot send or receive config implies.
+ */
+function completeSwapOptionsFrom(
+  config?: Pick<SendConfig, 'scriptPath' | 'preimage'>,
+): CompleteSwapOptions | undefined {
+  const scriptPath = config?.scriptPath?.length ? config.scriptPath : undefined;
+  const preimage = config?.preimage;
+  if (!scriptPath && preimage === undefined) return undefined;
+  return { ...(scriptPath && { scriptPath }), ...(preimage !== undefined && { preimage }) };
+}
 
 /**
  * True when a proof's DLEQ has all of `e`, `s` and `r`.
@@ -1498,11 +1510,7 @@ class Wallet {
     // Prepare and complete the send
     const txn = await this.prepareSwapToReceive(token, config, outputType);
     // no abort
-    const { keep } = await this.completeSwap(
-      txn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    const { keep } = await this.completeSwap(txn, config?.privkey, completeSwapOptionsFrom(config));
     return keep;
   }
 
@@ -1796,7 +1804,7 @@ class Wallet {
     const result = await this.completeSwap(
       preview,
       config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
+      completeSwapOptionsFrom(config),
     );
     // One-shot callers never see the split, so keep is the full remainder.
     return { ...result, keep: [...result.keep, ...unselected] };
@@ -2042,29 +2050,39 @@ class Wallet {
     const keepOutputs: OutputDataLike[] = swapPreview.keepOutputs ?? [];
     const sendOutputs: OutputDataLike[] = swapPreview.sendOutputs ?? [];
 
-    // SIG_ALL covers the outputs, so it must see them in the order the payload will carry, which
-    // is what orderOutputsForPayload decides for both.
-    const inputs = privkey
-      ? this.signP2PKProofs(
-          swapPreview.inputs,
-          privkey,
-          orderOutputsForPayload(keepOutputs, sendOutputs).outputData,
-        )
-      : swapPreview.inputs;
+    // Pre-v3 inputs first: an HTLC takes the preimage on its witness, then any signatures.
+    const preimage = options?.preimage;
+    let inputs = swapPreview.inputs;
+    if (preimage !== undefined) inputs = attachHTLCPreimage(inputs, preimage);
+    if (privkey) {
+      // SIG_ALL covers the outputs, so it must see them in the order the payload will carry.
+      const { outputData } = orderOutputsForPayload(keepOutputs, sendOutputs);
+      inputs = this.signP2PKProofs(inputs, privkey, outputData);
+    }
 
     // A signed script path input keeps its witness: planning it again would re-sign, and call any
     // co-signer a second time.
-    const scriptPath = options?.scriptPath?.filter(
+    const scriptPath = (options?.scriptPath ?? []).filter(
       (plan) => !inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id))?.witness,
     );
     const { payload } = this.createSwapTransaction(inputs, keepOutputs, sendOutputs);
     const privkeys = privkey === undefined ? [] : [privkey].flat();
     const cache = keyTrialCache();
+    const keyPathKeys = collectSpendInfoKeys(inputs, privkey, this._logger, cache);
+    if (preimage !== undefined) {
+      // Inputs that already have a way to sign, by secret: a caller's plan or a key path key.
+      const planned = scriptPath.map((plan) => plan.secret);
+      const keyed = keyPathKeys.keys();
+      const skip = new Set([...planned, ...keyed]);
+      scriptPath.push(
+        ...planHashlockLeaves(inputs, preimage, privkeys, skip, this._nutrootState(), cache),
+      );
+    }
     await attachTransactionWitnesses(
       payload,
       undefined,
-      collectSpendInfoKeys(inputs, privkey, this._logger, cache),
-      scriptPath?.length
+      keyPathKeys,
+      scriptPath.length
         ? prepareScriptPathSpends(inputs, scriptPath, privkeys, {
             cache,
             listed: this._mintInfo?.nutrootLeafTypes,
@@ -2559,19 +2577,27 @@ class Wallet {
    * full contract is in `docs-src/wallet_ops/spend_locked.md`.
    * @param opts.privkeys Static keys to trial-match, for receiver-keyed proofs and leaf keys.
    * @param opts.now Unix seconds to judge locktimes against. Defaults to the current time.
-   * @throws If `proofs` is not an array, or a proof, its lock or a disclosed leaf cannot be read.
+   * @param opts.preimage 64 hex characters. A hashlock leaf it opens is satisfiable once its keys
+   *   are covered, on a pre-v3 HTLC as well.
+   * @throws If `proofs` is not an array, `opts.preimage` is malformed, or a proof, its lock or a
+   *   disclosed leaf cannot be read.
    */
   spendOptions(
     proofs: Proof[],
-    opts?: { privkeys?: string | string[]; now?: number },
+    opts?: { privkeys?: string | string[]; now?: number; preimage?: string },
   ): ProofSpendOptions[] {
     this.failIf(!Array.isArray(proofs), 'spendOptions takes an array of proofs');
+    this.failIf(
+      opts?.preimage !== undefined && !/^[0-9a-f]{64}$/i.test(opts.preimage),
+      'spendOptions: preimage must be 64 hex characters',
+    );
     return proofSpendOptions(proofs, opts, this._nutrootState());
   }
 
   /**
    * Builds script path plans for the v3 proofs the key path cannot spend: first satisfiable leaf
-   * each, else the hashlock leaf a supplied preimage opens, for `ReceiveConfig.scriptPath`.
+   * each, else the hashlock leaf a supplied preimage opens, for the `scriptPath` of a send, receive
+   * or melt.
    *
    * @remarks
    * Skips non-v3 proofs (they sign in receive, not by plan), proofs the key path spends, and proofs
@@ -2596,19 +2622,17 @@ class Wallet {
     for (const [i, proof] of v3.entries()) {
       const spend = spends[i];
       if (spend.keyPath) continue;
-      const open = spend.script.find((o) => o.satisfiable);
-      if (open) {
-        plans.push({ secret: proof.secret, leafIndex: open.leafIndex });
-        continue;
-      }
-      if (preimage === undefined) continue;
-      const hashlock = spend.script.find(
-        (o) =>
-          o.blockedBy === 'preimage' &&
-          o.leaf.type === 'hashlock' &&
-          verifyHTLCHash(preimage, o.leaf.hash),
-      );
-      if (hashlock) plans.push({ secret: proof.secret, leafIndex: hashlock.leafIndex, preimage });
+      // Prefer a non-hashlock leaf, falling back to a hashlock: spending one reveals the preimage.
+      const open =
+        spend.script.find((o) => o.satisfiable && o.leaf.type !== 'hashlock') ??
+        spend.script.find((o) => o.satisfiable);
+      if (!open) continue;
+      const hashlock = open.leaf.type === 'hashlock';
+      plans.push({
+        secret: proof.secret,
+        leafIndex: open.leafIndex,
+        ...(hashlock && { preimage }),
+      });
     }
     return plans;
   }
