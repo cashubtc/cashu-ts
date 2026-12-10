@@ -20,7 +20,9 @@ type SpendInfo = {
 
 `k` and `E` are mutually exclusive, and the wallet refuses a proof carrying both: that shape leaks the receiver's static key. `spend_info` is local-only, stripped from every mint payload, and **fund-critical**: for a locked proof it belongs in storage and backups, because until the proof is swept it is the only thing that can spend it. Nothing scans the seed for a missing key at spend time: every v3 output the wallet makes keeps its key in `spend_info`, and a proof that lost it is recovered with a NUT-09 restore, which re-derives it.
 
-Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gates on the keyset id (nutroot rules apply), and `classifyNutrootSpendInfo(proof)` reads `spend_info` to `'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none'`, eg to route a pasted token to the right UI before asking for keys. `script-only` is a NUMS claim (`u` present): only the leaves spend. `disclosed` is `K` without a key for you: the key path is held elsewhere (eg an aggregated key's cosigners), so treat it as theirs to sweep unless a leaf is yours.
+Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gates on the keyset id (nutroot rules apply), and `classifyNutrootSpendInfo(proof)` reads `spend_info` to `'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none'`, eg to route a pasted token to the right UI before asking for keys. `script-only` is a NUMS claim (`u` present): only the leaves spend. `disclosed` is `K` without a key for you: the key path is held elsewhere (eg an aggregated key's cosigners), so treat it as theirs to sweep unless a leaf is yours. The classifier reads the claimed shape only; `verifyNutrootSpendInfo(proof.secret, proof.spend_info)` checks that the spend info reconstructs the secret, and throws when it does not.
+
+To lock to an internal key of your own choosing (eg an aggregated key), `buildNutrootSecret(K, leaves)` returns the secret with its `tree` and `K`, and `OutputData.createSingleNutrootData(secret, amount, keysetId)` makes the output. The caller keeps the spend info.
 
 ## Inspecting: `wallet.spendOptions()`
 
@@ -124,6 +126,21 @@ A hashlock leaf needs no plan when the operation carries the preimage: `.preimag
 Plans are keyed by `secret`, not input index: proof selection decides input order. Everything except the signatures is checked when the transaction is prepared, so a plan that cannot be honored (undisclosed leaf, missing preimage, key shortfall with no cosigner) fails before any request is built.
 
 **Cosigning.** A leaf whose other keys live elsewhere takes a `cosign` hook. It runs once the transaction is fixed and its input digest known (the digest covers the outputs, so it cannot exist earlier), and returns BIP-340 signature hex over `digest`, the leaf's script digest. `transactionMessage` is the TLV transcript and `inputContainer` the input's own TLV container record (NUT-10): `input_digest = tagged_hash("Cashu_TransactionInput", SHA256(transactionMessage) || SHA256(inputContainer))` and `digest = tagged_hash("Cashu_NutrootScript", input_digest || leaf_hash)`, so a signer can recompute what it signs. It is awaited mid-flight: fine for a remote signer measured in seconds, not for approval ceremonies measured in days. Duplicate and non-verifying signatures are trimmed; the leaf still needs `n` valid ones or the spend fails.
+
+## What to pass where
+
+The wallet does not remember keys or plans between calls. Pass them to every call that needs them:
+
+| Call                                                | Pass                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------- |
+| `spendOptions`, `planScriptPaths`                   | `privkeys`, plus `preimage` for a hashlock                                  |
+| send or receive in one step                         | `privkey`, plus `scriptPath` for a script path or `preimage` for a hashlock |
+| melt in one step                                    | `privkey`, plus `scriptPath` for a script path                              |
+| `completeSwap` or `completeMelt` after a prepare    | the same again                                                              |
+| `ScriptPath.mergeSwapPackage`, `mergeMeltPackage`   | the plans again, if one has a `preimage`                                    |
+| `ScriptPath.extractMeltPackage`, `mergeMeltPackage` | the same `feeIndex` to both, for an onchain melt                            |
+
+If a v3 input reaches the complete step with neither, the call fails with "No key or script path plan to sign a v3 input".
 
 ## Browser signers
 

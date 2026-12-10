@@ -273,6 +273,16 @@ export const BLS_HASH_TO_CURVE_DST = "CASHU_BLS12_381_G1_XMD:SHA-256_SSWU_RO_";
 export function buildMintBackupPayload(mints: string[], timestamp: number): string;
 
 // @public
+export function buildNutrootSecret(internalKeyHex: string, leaves: NutrootLeaf[], opts?: {
+    u?: Uint8Array;
+}): {
+    secret: string;
+    tree: string[];
+    K: string;
+    u?: string;
+};
+
+// @public
 export function bytesToHex(bytes: Uint8Array): string;
 
 // @public
@@ -2370,10 +2380,10 @@ export type ReceiveConfig = {
 };
 
 // @public
-export function recoverV3LeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, Uint8Array>;
+export function recoverNutrootLeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, Uint8Array>;
 
 // @public
-export function recoverV3SecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, Uint8Array>>;
+export function recoverNutrootSecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, Uint8Array>>;
 
 // @public (undocumented)
 export type RequestArgs = {
@@ -2946,6 +2956,15 @@ export function verifyMintQuoteSignature(pubkey: string, quote: string, blindedM
 export function verifyMintSignatures<T extends ProofLike>(proofs: T[], getKeyset: (id: string) => HasKeysetKeys, opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
 
 // @public
+export function verifyNutrootSpendInfo(secretHex: string, spendInfo: {
+    k?: string;
+    E?: string;
+    K?: string;
+    tree?: string[];
+    u?: string;
+}): 'bare' | 'empty-tweaked' | 'tweaked' | 'receiver-keyed';
+
+// @public
 export function verifyP2PKSpendingConditions(proof: Proof, logger?: Logger, digest?: DigestInput): P2PKVerificationResult;
 
 // @public (undocumented)
@@ -3121,6 +3140,7 @@ export class Wallet {
         preimage?: string;
     }): ProofSpendOptions[];
     get unit(): string;
+    validateLock(lock: LockOptions_2 | LockBuilder, keysetId?: string): CTSError[];
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {
         counterSource?: CounterSource;

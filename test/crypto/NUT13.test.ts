@@ -19,7 +19,7 @@ import {
   deriveLeafKey,
   deriveNumsOffset,
   deriveQuoteLockKey,
-  recoverV3LeafKeys,
+  recoverNutrootLeafKeys,
 } from '../../src/crypto/NUT13';
 import { CTSError } from '../../src/model/Errors';
 import { decodeBase64ToUint8Legacy } from '../../src/utils';
@@ -288,13 +288,13 @@ describe('v3 (BLS) derivation', () => {
     const ownPubs = own.map((k) => bytesToHex(getPubKeyFromPrivKey(k)));
     const foreign = '02'.padEnd(66, 'a');
     // Shuffled, and mixed with a key the wallet does not own: position tells you nothing.
-    const found = recoverV3LeafKeys(seed, v3KeysetId, 9, [ownPubs[2], foreign, ownPubs[0]]);
+    const found = recoverNutrootLeafKeys(seed, v3KeysetId, 9, [ownPubs[2], foreign, ownPubs[0]]);
     expect(found.size).toBe(2);
     expect(bytesToHex(found.get(ownPubs[0]) as Uint8Array)).toBe(bytesToHex(own[0]));
     expect(bytesToHex(found.get(ownPubs[2]) as Uint8Array)).toBe(bytesToHex(own[2]));
     expect(found.has(foreign)).toBe(false);
     // A different counter is a different proof allocation, so nothing matches.
-    expect(recoverV3LeafKeys(seed, v3KeysetId, 10, ownPubs).size).toBe(0);
+    expect(recoverNutrootLeafKeys(seed, v3KeysetId, 10, ownPubs).size).toBe(0);
   });
 
   test('the new types are v3 only', () => {
@@ -401,7 +401,9 @@ describe('seed length', () => {
       expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).toThrow(bad);
       expect(() => deriveNumsOffset(seed, v3KeysetId, 0)).toThrow(bad);
       expect(() => deriveLeafKey(seed, v3KeysetId, 0, 0)).toThrow(bad);
-      expect(() => recoverV3LeafKeys(seed, v3KeysetId, 0, ['02'.padEnd(66, 'a')])).toThrow(bad);
+      expect(() => recoverNutrootLeafKeys(seed, v3KeysetId, 0, ['02'.padEnd(66, 'a')])).toThrow(
+        bad,
+      );
     }
   });
 
