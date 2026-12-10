@@ -49,7 +49,7 @@ export type SendResponse = {
  * wallet's own assessment from what it holds; the mint compares an `after` leaf against its own
  * clock, so a leaf that unlocked seconds ago may still be refused.
  */
-export type SpendOption = {
+export type LeafSpendOption = {
   leafIndex: number;
   /**
    * The disclosed leaf. For a legacy NUT-11 lock this is the same shape read off the secret: the
@@ -75,11 +75,11 @@ export type SpendOption = {
 /**
  * What a v3 proof can be spent through: the key path, the script path, or neither.
  */
-export type SpendOptions = {
+export type ProofSpendOptions = {
   /**
    * True when the wallet can recover a key-path key: a bearer `k`, or a receiver-keyed `E` matched
    * against a supplied private key. Also true for an unlocked legacy proof, which spends with no
-   * witness at all.
+   * witness at all. Derived: true iff `keyPathHeldBy` is `you` or `bearer`.
    */
   keyPath: boolean;
   /**
@@ -99,7 +99,7 @@ export type SpendOptions = {
   /**
    * One entry per disclosed leaf, in tree order. Empty when the proof discloses no tree.
    */
-  script: SpendOption[];
+  script: LeafSpendOption[];
   /**
    * The key path or some leaf spends it from what this wallet holds.
    */

@@ -18,7 +18,7 @@ import { Amount } from '../../src/model/Amount';
 import { CashuNip07, type Nip07Like } from '../../src/model/CashuNip07';
 import type { Proof } from '../../src/model/types';
 import { bytesToHex, hexToBytes } from '../../src/utils';
-import type { SpendOption } from '../../src/wallet/types';
+import type { LeafSpendOption } from '../../src/wallet/types';
 import vectors from '../vectors/nutroot-v3.json';
 
 const KEYSET = vectors.nut13_v3.keyset_id;
@@ -68,7 +68,7 @@ const p2pkProof = (secret: string, witness?: Proof['witness']): Proof => ({
 const signaturesOf = (proof: Proof) =>
   (proof.witness as { signatures?: string[] } | undefined)?.signatures ?? [];
 
-const option = (over: Partial<SpendOption>): SpendOption => ({
+const option = (over: Partial<LeafSpendOption>): LeafSpendOption => ({
   leafIndex: 0,
   leaf: LEAF,
   keys: [],
