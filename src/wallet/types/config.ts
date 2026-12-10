@@ -251,7 +251,8 @@ export type SendConfig = {
   privkey?: string | string[];
   scriptPath?: ScriptPathPlan[];
   /**
-   * NUT-14: placed on the witness of every HTLC input whose hashlock it opens, before signing.
+   * Hashlock preimage, 64 hex characters: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose
+   * hash it matches. With prepare and complete, pass it to the complete step too.
    */
   preimage?: string;
   includeFees?: boolean;
@@ -282,7 +283,8 @@ export type ReceiveConfig = {
   privkey?: string | string[];
   scriptPath?: ScriptPathPlan[];
   /**
-   * NUT-14: placed on the witness of every HTLC input whose hashlock it opens, before signing.
+   * Hashlock preimage, 64 hex characters: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose
+   * hash it matches. With prepare and complete, pass it to the complete step too.
    */
   preimage?: string;
   requireDleq?: boolean;
@@ -369,6 +371,11 @@ export type CompleteSwapOptions = {
    * Script path spends for v3 inputs, evaluated when each transaction input digest exists.
    */
   scriptPath?: ScriptPathPlan[];
+  /**
+   * Hashlock preimage, 64 hex characters: goes on each pre-v3 HTLC input it opens, and plans the
+   * hashlock leaf it opens on a v3 input with no plan and no key path key.
+   */
+  preimage?: string;
   /**
    * Aborts the requests this call makes; the call rejects with `CallerAbortError`.
    */

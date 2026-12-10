@@ -8,10 +8,13 @@ import {
   Wallet,
   deserializeSwapPreview,
   serializeSwapPreview,
+  createHTLCHash,
+  createHTLCsecret,
   type CosignRequest,
   type MeltQuoteBaseResponse,
   type Proof,
   type RequestFn,
+  type ScriptPathPlan,
   type SerializedBlindedMessage,
   type SerializedSwapPreview,
   type SwapPreview,
@@ -225,6 +228,72 @@ describe('swap preview replay', () => {
     expect(cosign).toHaveBeenCalledTimes(1);
     expect(witnessOnWire(bodies[0])).toBeDefined();
     expect(bodies[1]).toBe(bodies[0]);
+  });
+
+  test('a preimage opens a v3 hashlock leaf and a pre-v3 HTLC alike', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const leaf: NutrootLeaf = { type: 'hashlock', n: 1, keys: [pub(2)], hash };
+    const { secret, E, tree, K } = deriveReceiverKeyedSecret(pub(1), { leaves: [leaf] });
+    const v3 = v3Proof(secret, { E, tree, K });
+    const htlc = locked(createHTLCsecret(hash, [['pubkeys', pub(2)]]));
+    const witnesses = async (
+      activeId: string,
+      proof: Proof,
+      run: (w: Wallet) => Promise<unknown>,
+    ) => {
+      const { wallet, bodies } = walletCapturingSwaps(activeId);
+      await expect(run(wallet)).rejects.toThrow('response lost');
+      return JSON.parse(witnessOnWire(bodies[0]) as string) as {
+        preimage?: string;
+        leaf?: string;
+        signatures: string[];
+      };
+    };
+
+    // One-shot: the same config spends either family.
+    const config = { privkey: priv(2), preimage };
+    const onV3 = await witnesses(v3Id, v3, (w) => w.receive([v3], config));
+    expect(onV3).toMatchObject({ preimage, leaf: tree![0] });
+    expect(onV3.signatures).toHaveLength(1);
+    const onHtlc = await witnesses(legacyId, htlc, (w) => w.receive([htlc], config));
+    expect(onHtlc.preimage).toBe(preimage);
+    expect(onHtlc.signatures).toHaveLength(1);
+
+    // Prepare and complete: the complete step takes it for both.
+    for (const [id, proof] of [
+      [v3Id, v3],
+      [legacyId, htlc],
+    ] as const) {
+      const late = await witnesses(id, proof, async (w) =>
+        w.completeSwap(await w.prepareSwapToReceive([proof]), priv(2), { preimage }),
+      );
+      expect(late.preimage).toBe(preimage);
+    }
+  });
+
+  test('a preimage is not revealed where the key path or a plan already spends', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const hashlock: NutrootLeaf = { type: 'hashlock', n: 1, keys: [pub(2)], hash };
+    const plain: NutrootLeaf = { type: 'threshold', n: 1, keys: [pub(2)] };
+    const wire = async (proof: Proof, privkey: string, scriptPath?: ScriptPathPlan[]) => {
+      const { wallet, bodies } = walletCapturingSwaps(v3Id);
+      await expect(wallet.receive([proof], { privkey, preimage, scriptPath })).rejects.toThrow(
+        'response lost',
+      );
+      return witnessOnWire(bodies[0]) as string;
+    };
+
+    // Keyed to the receiver: the key path signs.
+    const mine = deriveReceiverKeyedSecret(pub(2), { leaves: [hashlock] });
+    const keyPath = await wire(v3Proof(mine.secret, { E: mine.E, tree: mine.tree }), priv(2));
+    expect(keyPath).not.toContain(preimage);
+
+    // A plan for another leaf stands.
+    const two = deriveReceiverKeyedSecret(pub(1), { leaves: [hashlock, plain] });
+    const proof = v3Proof(two.secret, { E: two.E, tree: two.tree, K: two.K });
+    const planned = await wire(proof, priv(2), [{ secret: two.secret, leafIndex: 1 }]);
+    expect(planned).not.toContain(preimage);
+    expect(JSON.parse(planned)).toMatchObject({ leaf: two.tree![1] });
   });
 
   test('signing returns a copy and leaves the caller preview unsigned', async () => {

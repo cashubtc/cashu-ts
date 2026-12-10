@@ -343,6 +343,7 @@ export type CompleteMintOptions = AbortOptions;
 // @public (undocumented)
 export type CompleteSwapOptions = {
     scriptPath?: ScriptPathPlan[];
+    preimage?: string;
     signal?: AbortSignal;
 };
 
@@ -3110,6 +3111,7 @@ export class Wallet {
     spendOptions(proofs: Proof[], opts?: {
         privkeys?: string | string[];
         now?: number;
+        preimage?: string;
     }): ProofSpendOptions[];
     get unit(): string;
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;

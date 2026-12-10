@@ -40,8 +40,10 @@ const v3Proof = (secret: string, spend_info?: SpendInfo): Proof => ({
 // spendOptions is offline, so nothing here needs a loaded mint.
 const wallet = () => new Wallet(mint);
 // Most tests here judge a single proof.
-const spendOptions = (proof: Proof, opts?: { privkeys?: string | string[]; now?: number }) =>
-  wallet().spendOptions([proof], opts)[0];
+const spendOptions = (
+  proof: Proof,
+  opts?: { privkeys?: string | string[]; now?: number; preimage?: string },
+) => wallet().spendOptions([proof], opts)[0];
 
 /**
  * A pre-v3 proof with the given secret.
@@ -194,6 +196,21 @@ describe('wallet.spendOptions: the script path', () => {
     const { script } = spendOptions(proof, { privkeys: priv(ALICE) });
     expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'preimage' });
     expect(script[0].keys).toHaveLength(1); // the key is still reported, for the caller's plan
+  });
+
+  test('a preimage opens the hashlock it matches, once the keys are covered', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const proof = locked([{ type: 'hashlock', n: 1, keys: [pub(ALICE)], hash }]);
+    const open = spendOptions(proof, { privkeys: priv(ALICE), preimage });
+    expect(open.spendable).toBe(true);
+    expect(open.script[0]).toEqual(expect.objectContaining({ satisfiable: true }));
+    expect(open.script[0].blockedBy).toBeUndefined();
+    // The key shortfall still reports first, and a preimage for another hash opens nothing.
+    const stranger = spendOptions(proof, { privkeys: priv(STRANGER), preimage });
+    expect(stranger.script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold' });
+    const wrong = spendOptions(proof, { privkeys: priv(ALICE), preimage: 'ab'.repeat(32) });
+    expect(wrong).toMatchObject({ spendable: false, blockedBy: 'preimage' });
+    expect(() => spendOptions(proof, { preimage: 'not-hex' })).toThrow(/64 hex/);
   });
 
   test('leaves are reported in tree order, each judged on its own', async () => {
@@ -463,6 +480,16 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
     const keyless = spendOptions(legacy(createHTLCsecret(hash)));
     expect(keyless.script[0].leaf).toEqual({ type: 'hashlock', n: 0, keys: [], hash });
     expect(keyless).toMatchObject({ spendable: false, blockedBy: 'preimage' });
+  });
+
+  test('a preimage opens the HTLC it matches', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const keyed = legacy(createHTLCsecret(hash, [['pubkeys', pub(ALICE)]]));
+    expect(spendOptions(keyed, { privkeys: priv(ALICE), preimage }).spendable).toBe(true);
+    expect(spendOptions(keyed, { privkeys: priv(STRANGER), preimage }).spendable).toBe(false);
+    expect(spendOptions(legacy(createHTLCsecret(hash)), { preimage }).spendable).toBe(true);
+    const other = legacy(createHTLCsecret('cd'.repeat(32)));
+    expect(spendOptions(other, { preimage })).toMatchObject({ blockedBy: 'preimage' });
   });
 
   test('a blinded (P2BK) key is recovered through p2pk_e and reported as blinded', async () => {
