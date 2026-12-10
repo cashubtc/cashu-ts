@@ -2204,7 +2204,7 @@ class Wallet {
    * request; the rules are in `docs-src/usage/payment_requests.md`. Satisfied is not final: receive
    * the proofs before treating the payment as settled.
    * @param expectedAmount - For an amountless request; ignored when the request sets `a`.
-   * @param opts.privkeys - The payee's key(s). Required when the request keys anything to them.
+   * @param opts.privkey - The payee's key(s). Required when the request keys anything to them.
    * @returns False when the proofs fall short of the amount.
    * @throws If the request is invalid, this mint cannot settle it, or a proof does not carry the
    *   requested lock or cannot be spent by the payee.
@@ -2213,7 +2213,7 @@ class Wallet {
     pr: PaymentRequest,
     proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
     expectedAmount?: AmountLike,
-    opts?: { privkeys?: string | string[] },
+    opts?: { privkey?: string | string[] },
   ): boolean {
     const expected =
       pr.amount ?? (expectedAmount !== undefined ? Amount.from(expectedAmount) : undefined);
@@ -2231,7 +2231,7 @@ class Wallet {
     // checked against its own option.
     const nutrootOption = pr.toNutrootOptions();
     if (nutrootOption || pr.nut10) {
-      const privkeys = this.receiverKeysFor(nutrootOption, opts?.privkeys);
+      const privkeys = this.receiverKeysFor(nutrootOption, opts?.privkey);
       const nut10Lock = pr.nut10 ? pr.toP2PKOptions() : undefined;
       this.failIf(
         !!pr.nut10 && !nut10Lock,
@@ -2319,7 +2319,7 @@ class Wallet {
     const keys = privkeys === undefined ? [] : [privkeys].flat();
     this.failIf(
       keys.length === 0,
-      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as opts.privkeys, the proofs cannot be checked without them`,
+      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as opts.privkey, the proofs cannot be checked without them`,
     );
     const bad = keys.find((k) => {
       if (!/^[0-9a-f]{64}$/i.test(k)) return true;
@@ -2330,7 +2330,7 @@ class Wallet {
         return true;
       }
     });
-    this.failIf(bad !== undefined, 'opts.privkeys must be valid 32-byte hex private keys');
+    this.failIf(bad !== undefined, 'opts.privkey must be valid 32-byte hex private keys');
     return keys;
   }
 
@@ -2355,7 +2355,7 @@ class Wallet {
     const receiverPrivs = privkeys.filter((priv) => cache.pubkey(priv).slice(2) === receiverX);
     this.failIf(
       receiverPrivs.length === 0,
-      'Nutroot request: opts.privkeys holds no key for the requested receiver key',
+      'Nutroot request: opts.privkey holds no key for the requested receiver key',
     );
     // `E` is present: verifyNutrootRequestTree rejects a receiver-keyed proof without one.
     const E = proof.spend_info?.E as string;
@@ -2575,7 +2575,7 @@ class Wallet {
    * Offline, and it changes nothing; one result per proof, in input order. It fails closed: a proof
    * or leaf it cannot read throws. `spendable` is not sole control (see `soleSpenderUntil`). The
    * full contract is in `docs-src/wallet_ops/spend_locked.md`.
-   * @param opts.privkeys Static keys to trial-match, for receiver-keyed proofs and leaf keys.
+   * @param opts.privkey Static keys to trial-match, for receiver-keyed proofs and leaf keys.
    * @param opts.now Unix seconds to judge locktimes against. Defaults to the current time.
    * @param opts.preimage 64 hex characters. A hashlock leaf it opens is satisfiable once its keys
    *   are covered, on a pre-v3 HTLC as well.
@@ -2584,7 +2584,7 @@ class Wallet {
    */
   spendOptions(
     proofs: Proof[],
-    opts?: { privkeys?: string | string[]; now?: number; preimage?: string },
+    opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ProofSpendOptions[] {
     this.failIf(!Array.isArray(proofs), 'spendOptions takes an array of proofs');
     this.failIf(
@@ -2609,7 +2609,7 @@ class Wallet {
    */
   planScriptPaths(
     proofs: Proof[],
-    opts?: { privkeys?: string | string[]; now?: number; preimage?: string },
+    opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ScriptPathPlan[] {
     const preimage = opts?.preimage;
     this.failIf(

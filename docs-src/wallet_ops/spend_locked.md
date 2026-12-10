@@ -28,7 +28,7 @@ Reports what this wallet can do with each proof, one result per proof in input o
 
 ```ts
 const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof], {
-  privkeys: myStaticPrivkey, // optional: trial-matched against E, blinded keys and leaf keys
+  privkey: myStaticPrivkey, // optional: trial-matched against E, blinded keys and leaf keys
   now: 1_712_345_678, // optional: unix seconds for locktime checks, defaults to now
   preimage, // optional: opens the hashlock leaves whose hash it matches
 });
@@ -49,7 +49,7 @@ A legacy proof reports in the same shape. A NUT-11 P2PK or HTLC lock reads as a 
 Triage a whole token in one call rather than proof by proof: each supplied key's public key is derived once per call. Proofs keyed through an ephemeral (receiver-keyed, a blinded leaf key, or legacy P2BK) are still matched one by one, at an ECDH per supplied key (NUT-28), so a wallet holding many static keys pays for each of them on every such proof.
 
 ```ts
-const options = wallet.spendOptions(proofs, { privkeys: [myStaticPrivkey], preimage });
+const options = wallet.spendOptions(proofs, { privkey: [myStaticPrivkey], preimage });
 const canReceive = options.every((o) => o.spendable);
 ```
 
@@ -59,7 +59,7 @@ Pass the same `privkey` and `preimage` to `receive` or `send` and whatever repor
 
 - `soleSpenderUntil`: unix seconds until which no other party can spend. `0` means someone can now: a bearer proof, a key path someone else holds, or a leaf they can satisfy that has no locktime (including a hashlock, whose preimage may already be known). Otherwise it is the earliest `after` leaf they can satisfy, or `Number.MAX_SAFE_INTEGER` when no other party has a spend path. It is always a number, so one comparison is the whole check.
 - A leaf of a version or type cashu-ts does not know (eg one a later NUT defines) is reported as `leaf: { type: 'unknown', version, leafType }` and is never satisfiable here. When the mint does not list its type nobody can spend through it, so it reports `blockedBy: 'unlisted'` and the rest of the proof reads as if it were absent. When the mint lists it, or no mint info is loaded, it reports `blockedBy: 'unknown'` and `soleSpenderUntil` is `0`. The answer follows the mint's list as loaded, which a mint can extend later.
-- `keyPathHeldBy`: `'you'` for a receiver-keyed proof matched to one of your keys, `'bearer'` for a `k` that travels with the proof or an unlocked pre-v3 secret, `'other'` for a key not derived from the keys you passed, `'nobody'` for a NUMS key or a legacy lock. `'other'` is judged from `privkeys` alone: a receiver-keyed proof checked without its key, or an aggregated key you cosign, also reads as `'other'`.
+- `keyPathHeldBy`: `'you'` for a receiver-keyed proof matched to one of your keys, `'bearer'` for a `k` that travels with the proof or an unlocked pre-v3 secret, `'other'` for a key not derived from the keys you passed, `'nobody'` for a NUMS key or a legacy lock. `'other'` is judged from `privkey` alone: a receiver-keyed proof checked without its key, or an aggregated key you cosign, also reads as `'other'`.
 
 A bearer proof spends for whoever has it, so it reports `0`: a received bearer proof is its sender's to race until you swap it. Only you know where a proof came from, so the wallet cannot tell a bearer proof it made itself from a received one: `keyPathHeldBy: 'bearer'` marks both, for a caller that tracks provenance and wants to exempt its own.
 
@@ -68,7 +68,7 @@ The policy is yours. A wallet that swaps on receive needs neither field; one tha
 ```ts
 const horizon = Math.floor(Date.now() / 1000) + 3600;
 const safeToHold = wallet
-  .spendOptions(proofs, { privkeys: [myStaticPrivkey] })
+  .spendOptions(proofs, { privkey: [myStaticPrivkey] })
   .every((o) => o.spendable && o.soleSpenderUntil >= horizon);
 ```
 
@@ -108,7 +108,7 @@ type ScriptPathPlan = {
 
 ```ts
 // A refund leaf after its locktime:
-const [{ script }] = wallet.spendOptions([proof], { privkeys: refundPrivkey });
+const [{ script }] = wallet.spendOptions([proof], { privkey: refundPrivkey });
 const leafIndex = script.findIndex((o) => o.satisfiable);
 const fresh = await wallet.ops
   .receive([proof])
@@ -117,7 +117,7 @@ const fresh = await wallet.ops
   .run();
 ```
 
-For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkeys })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held and no other leaf is satisfiable. Name plans yourself when a later leaf is preferable.
+For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkey })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held and no other leaf is satisfiable. Name plans yourself when a later leaf is preferable.
 
 A hashlock leaf needs no plan when the operation carries the preimage: `.preimage(x)` plans the leaf it opens on each v3 input that has no plan and no key path key.
 

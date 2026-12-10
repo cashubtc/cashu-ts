@@ -71,4 +71,4 @@ const proofs = await wallet.ops
 const { privkeys, mints } = await CashuNip07.nip60Keys(nostr, xOnlyPubkey, walletEvent.content);
 ```
 
-Decrypts a NIP-60 wallet event's content through the extension's `nip44` and reads its `privkey` and `mint` tags. Fetching the event is the caller's business. The keys then go into `receive({ privkey })`, `spendOptions({ privkeys })` and `planScriptPaths({ privkeys })` like any other, which covers the locks the extension's own key cannot: blinded keys, and the nutroot key path.
+Decrypts a NIP-60 wallet event's content through the extension's `nip44` and reads its `privkey` and `mint` tags. Fetching the event is the caller's business. The keys then go into `receive({ privkey })`, `spendOptions({ privkey })` and `planScriptPaths({ privkey })` like any other, which covers the locks the extension's own key cannot: blinded keys, and the nutroot key path.

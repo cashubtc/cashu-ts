@@ -148,7 +148,7 @@ For an amountless request, pass the amount you expected as the third argument.
 A **locked** request needs a fourth: the private key it locks to. The check then also confirms each proof carries the lock you asked for. For a nutroot request that means an ECDH trial-match against your static key, `K = P_receiver + r0*G` (NUT-28), which is why the key is needed and why no observer can stand in for it. A nutroot request that keys anything to you, the receiver key or a blind-me leaf key, throws without it:
 
 ```typescript
-wallet.isPaymentRequestSatisfied(pr, payload.proofs, undefined, { privkeys: myPrivkey });
+wallet.isPaymentRequestSatisfied(pr, payload.proofs, undefined, { privkey: myPrivkey });
 ```
 
 What the check covers:
@@ -156,13 +156,13 @@ What the check covers:
 - **Amount**: `sum(proofs) - inputFees >= amount + mf`, with input fees from this wallet's keysets and `mf` priced from this mint's NUT-05 melt methods for the wallet unit. Underpaid returns `false`; everything below throws, as does an amountless request checked without an expected amount, or a proof on a keyset this wallet does not know.
 - **Mint**: it must be inside a strict mint list, and able to melt the request unit via a method the request accepts.
 - **Requested lock**: each proof carries exactly the requested tree for a nutroot request, and exactly the requested condition for a `nut10` one.
-- **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkeys`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.
-- **Unlocked requests**: only proofs you can spend count, bearer or locked to a key you pass as `privkeys`, so a payer cannot settle with proofs locked to themselves.
+- **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkey`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.
+- **Unlocked requests**: only proofs you can spend count, bearer or locked to a key you pass as `privkey`, so a payer cannot settle with proofs locked to themselves.
 
 What it leaves to you:
 
 - Proof integrity (pairing or DLEQ) is a separate check.
-- For a locked request, whether a script-path leaf is satisfiable today: ask `wallet.spendOptions(proofs, { privkeys })`.
+- For a locked request, whether a script-path leaf is satisfiable today: ask `wallet.spendOptions(proofs, { privkey })`.
 - Finality. Until you receive (swap) the proofs, the payer may still hold a spend path: a bearer key, or a leaf of their own. `wallet.spendOptions()` reports them, as `keyPathHeldBy` and `soleSpenderUntil` ([Spending locked proofs](../wallet_ops/spend_locked.md#inspecting-walletspendoptions)).
 
 ## Manual control
