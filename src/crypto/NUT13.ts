@@ -424,7 +424,7 @@ export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: nu
  * @remarks
  * `i` has no canonical meaning and **must not** be read from a leaf's position: transmitted leaf
  * order is not committed. Recover by deriving candidates and matching the tree's keys by value
- * ({@link recoverV3LeafKeys}).
+ * ({@link recoverNutrootLeafKeys}).
  */
 export function deriveLeafKey(
   seed: Uint8Array,
@@ -480,7 +480,7 @@ function assertV3Keyset(keysetId: string, what: string): void {
  * @returns A map of leaf key hex to its 32-byte private key; keys the wallet does not own are
  *   absent.
  */
-export function recoverV3LeafKeys(
+export function recoverNutrootLeafKeys(
   seed: Uint8Array,
   keysetId: string,
   counter: number,
@@ -511,7 +511,7 @@ export function recoverV3LeafKeys(
  * @param secretsHex - The 66-char hex secrets to resolve.
  * @param maxCounter - Exclusive scan bound; use the wallet's current counter for the keyset.
  */
-export async function recoverV3SecretKeys(
+export async function recoverNutrootSecretKeys(
   seed: Uint8Array,
   keysetId: string,
   secretsHex: string[],

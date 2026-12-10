@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, test, expect } from 'vitest';
 
 import { hashToCurveHex } from '../../src/crypto/curves';
-import { recoverV3SecretKeys } from '../../src/crypto/NUT13';
+import { recoverNutrootSecretKeys } from '../../src/crypto/NUT13';
 import {
   buildRequestTranscript,
   buildTransactionTranscript,
@@ -408,11 +408,16 @@ describe('transaction transcript (vectors)', () => {
     expect(verifyTransactionInputWitness(digest, secret, repeated)).toBe(false);
   });
 
-  test('recoverV3SecretKeys resolves self-owned secrets by counter scan', async () => {
+  test('recoverNutrootSecretKeys resolves self-owned secrets by counter scan', async () => {
     const seed = hexToBytes(vectors.nut13_v3.seed_hex);
     const keysetId = vectors.nut13_v3.keyset_id;
     const secrets = vectors.nut13_v3.outputs.map((o) => o.secret);
-    const found = await recoverV3SecretKeys(seed, keysetId, [...secrets, '02'.padEnd(66, 'f')], 16);
+    const found = await recoverNutrootSecretKeys(
+      seed,
+      keysetId,
+      [...secrets, '02'.padEnd(66, 'f')],
+      16,
+    );
     expect(found.size).toBe(secrets.length);
     for (const output of vectors.nut13_v3.outputs) {
       expect(bytesToHex(found.get(output.secret) as Uint8Array)).toBe(output.secret_key);
@@ -757,25 +762,27 @@ describe('transcript input guards', () => {
     );
   });
 
-  test('recoverV3SecretKeys guards its keyset and scan bound', async () => {
+  test('recoverNutrootSecretKeys guards its keyset and scan bound', async () => {
     const seed = seed64('seed');
-    await expect(recoverV3SecretKeys(seed, `00${'11'.repeat(32)}`, [], 4)).rejects.toThrow(
+    await expect(recoverNutrootSecretKeys(seed, `00${'11'.repeat(32)}`, [], 4)).rejects.toThrow(
       /v3 keyset/,
     );
     const bls = vectors.nut13_v3.keyset_id;
-    await expect(recoverV3SecretKeys(seed, bls, [], -1)).rejects.toThrow(/maxCounter/);
-    await expect(recoverV3SecretKeys(seed, bls, [], 1.5)).rejects.toThrow(/maxCounter/);
-    await expect(recoverV3SecretKeys(seed, bls, [], (1 << 20) + 1)).resolves.toEqual(new Map());
-    await expect(recoverV3SecretKeys(seed, bls, [], Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(
-      /maxCounter/,
+    await expect(recoverNutrootSecretKeys(seed, bls, [], -1)).rejects.toThrow(/maxCounter/);
+    await expect(recoverNutrootSecretKeys(seed, bls, [], 1.5)).rejects.toThrow(/maxCounter/);
+    await expect(recoverNutrootSecretKeys(seed, bls, [], (1 << 20) + 1)).resolves.toEqual(
+      new Map(),
     );
+    await expect(
+      recoverNutrootSecretKeys(seed, bls, [], Number.MAX_SAFE_INTEGER + 1),
+    ).rejects.toThrow(/maxCounter/);
   });
 
-  test('recoverV3SecretKeys stays responsive and stops on abort during a long scan', async () => {
+  test('recoverNutrootSecretKeys stays responsive and stops on abort during a long scan', async () => {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 20);
     // A secret no counter derives, so only the abort can end a scan this long.
-    const scan = recoverV3SecretKeys(
+    const scan = recoverNutrootSecretKeys(
       seed64('seed'),
       vectors.nut13_v3.keyset_id,
       ['02'.padEnd(66, 'f')],
