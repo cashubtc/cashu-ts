@@ -179,6 +179,16 @@ describe('isMintOperationError', () => {
     expect(isMintOperationError(lookAlike)).toBe(true);
   });
 
+  test('accepts a StaleKeysetError, from this copy or another', () => {
+    const cause = new MintOperationError(12002, 'Keyset is inactive');
+    expect(isMintOperationError(new StaleKeysetError(false, cause))).toBe(true);
+    const otherCopy = Object.assign(new Error('stale'), { name: 'StaleKeysetError', code: 12002 });
+    expect(isMintOperationError(otherCopy)).toBe(true);
+    expect(
+      isMintOperationError(Object.assign(new Error('stale'), { name: 'StaleKeysetError' })),
+    ).toBe(false);
+  });
+
   test('rejects other errors and non-errors', () => {
     expect(isMintOperationError(new NetworkError('offline'))).toBe(false);
     expect(isMintOperationError(new Error('MintOperationError'))).toBe(false);
@@ -324,20 +334,25 @@ describe('UnknownKeysetError', () => {
 });
 
 describe('StaleKeysetError', () => {
-  test('reports a repaired snapshot and extends CTSError', () => {
-    const e = new StaleKeysetError(true);
+  const cause = new MintOperationError(12002, 'Keyset is inactive, cannot sign messages');
+
+  test('reports a repaired snapshot as a MintOperationError with the mint code', () => {
+    const e = new StaleKeysetError(true, cause);
+    expect(e).toBeInstanceOf(MintOperationError);
     expect(e).toBeInstanceOf(CTSError);
     expect(e.name).toBe('StaleKeysetError');
+    expect(e.code).toBe(12002);
+    expect(e.status).toBe(400);
     expect(e.repaired).toBe(true);
     expect(e.message).toBe(
       'Mint rejected a stale keyset; the snapshot has been refreshed, re-prepare the operation',
     );
-    expect(e.cause).toBeUndefined();
+    expect(e.cause).toBe(cause);
+    expect(hasMintErrorCode(e, [MintErrorCode.KEYSET_INACTIVE])).toBe(true);
   });
 
   test('tells the caller to refresh when nothing was repaired', () => {
-    const cause = new MintOperationError(12002, 'Keyset is inactive, cannot sign messages');
-    const e = new StaleKeysetError(false, { cause });
+    const e = new StaleKeysetError(false, cause);
     expect(e.repaired).toBe(false);
     expect(e.message).toBe(
       'Mint rejected a stale keyset; refresh the snapshot (loadMint(true)) and re-prepare',

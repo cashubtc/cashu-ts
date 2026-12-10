@@ -1560,7 +1560,9 @@ export type MintMethod = 'bolt11' | 'bolt12' | 'onchain';
 
 // @public
 export class MintOperationError extends HttpResponseError {
-    constructor(code: number, detail: string);
+    constructor(code: number, detail: string, options?: {
+        cause?: unknown;
+    });
     // (undocumented)
     code: number;
 }
@@ -2778,10 +2780,8 @@ export type SpendOptions = {
 export function splitAmount(value: AmountLike, keys: Keys, split?: AmountLike[], order?: 'desc' | 'asc'): Amount[];
 
 // @public
-export class StaleKeysetError extends CTSError {
-    constructor(repaired: boolean, options?: {
-        cause?: unknown;
-    });
+export class StaleKeysetError extends MintOperationError {
+    constructor(repaired: boolean, cause: MintOperationError);
     readonly repaired: boolean;
 }
 
