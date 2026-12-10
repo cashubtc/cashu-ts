@@ -29,6 +29,16 @@ Keys must be 33-byte compressed hex and on the secp256k1 curve (NUT-11); a 32-by
 
 Shapes only one encoding can express refuse at encode time, naming the reason: extra tags, anyone-after-locktime, and keyless hashlocks do not fit v3; explicit leaves and partial blind lists do not fit pre-v3. See the [v5 migration guide](../../migration-5.0.0.md) for the full matrix.
 
+A leaf for `addLeaf` is one of four shapes, told apart by `type`, so a missing `time` or a stray `hash` is a compile error:
+
+```ts
+type NutrootLeaf =
+  | { type: 'threshold'; n: number; keys: string[] } // n of keys
+  | { type: 'after'; n: number; keys: string[]; time: number } // n of keys, from unix time
+  | { type: 'hashlock'; n: number; keys: string[]; hash: string } // n of keys plus the preimage
+  | { type: 'commit'; hash: string }; // binds outside data; never a spend path
+```
+
 On a pre-v3 keyset a lock also refuses unless the mint advertises NUT-11 (and NUT-14 for a hashlock). A mint signs a lock blind and reads it only at spend time, so a kind it does not support would spend as a bearer proof. v3 keysets enforce locks by construction and need no flag.
 
 To surface these refusals before building a transaction (eg to gate a form), call `validate(target)`: it runs that lock family's encoder checks and returns the refusal as a `CTSError` array, empty when the lock encodes for that keyset version. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a v3 leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).

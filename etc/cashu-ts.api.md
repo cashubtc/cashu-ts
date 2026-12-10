@@ -1772,11 +1772,19 @@ export type NutrootCommitLeaf = {
 
 // @public
 export type NutrootConditionLeaf = {
-    type: Exclude<keyof typeof NUTROOT_LEAF_TYPE, 'commit'>;
+    type: 'threshold';
     n: number;
     keys: string[];
-    time?: number;
-    hash?: string;
+} | {
+    type: 'after';
+    n: number;
+    keys: string[];
+    time: number;
+} | {
+    type: 'hashlock';
+    n: number;
+    keys: string[];
+    hash: string;
 };
 
 // @public
