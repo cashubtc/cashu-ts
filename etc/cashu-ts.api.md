@@ -1015,6 +1015,7 @@ export class LockBuilder {
     lockUntil(when: Date | number): this;
     requireMainSignatures(n: number): this;
     requireRefundSignatures(n: number): this;
+    scriptOnly(): this;
     sigAll(): this;
     toOptions(): LockOptions_2;
     validate(target: LockFamily): CTSError[];
@@ -1047,6 +1048,7 @@ type LockOptions_2 = {
     blindKeys?: boolean | string[];
     additionalTags?: P2PKTag[];
     sigAll?: boolean;
+    scriptOnly?: boolean;
 };
 export { LockOptions_2 as LockOptions }
 

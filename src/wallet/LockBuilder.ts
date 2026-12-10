@@ -73,6 +73,7 @@ export class LockBuilder {
   private extraTags: P2PKTag[] = [];
   private _blindKeys?: boolean | string[];
   private _sigAll?: boolean;
+  private _scriptOnly?: boolean;
   private hashlock?: string;
   private leaves: NutrootLeaf[] = [];
 
@@ -168,6 +169,15 @@ export class LockBuilder {
    */
   sigAll() {
     this._sigAll = true;
+    return this;
+  }
+
+  /**
+   * Forces the main key into a leaf on a v3 keyset, instead of using the key path, eg for an
+   * external signer or a key third parties must read. No effect on pre-v3.
+   */
+  scriptOnly() {
+    this._scriptOnly = true;
     return this;
   }
 
@@ -273,6 +283,7 @@ export class LockBuilder {
       }),
       ...(this.extraTags.length > 0 && { additionalTags: this.extraTags.map((t) => [...t]) }),
       ...(this._sigAll && { sigAll: true }),
+      ...(this._scriptOnly && { scriptOnly: true }),
     };
     return lock;
   }
@@ -328,6 +339,7 @@ export class LockBuilder {
     }
     if (lock.additionalTags?.length) b.addTags(lock.additionalTags);
     if (lock.sigAll) b.sigAll();
+    if (lock.scriptOnly) b.scriptOnly();
     return b;
   }
 }

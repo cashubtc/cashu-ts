@@ -204,6 +204,56 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
     );
   });
 
+  test('scriptOnly: a single main key goes in a 1-of-1 leaf under NUMS, verbatim', () => {
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true })).toEqual({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [{ type: 'threshold', n: 1, keys: [PUB_A] }],
+    });
+  });
+
+  test('scriptOnly is independent of blindKeys: the leaf key is blinded only when named', () => {
+    const leaves = [{ type: 'threshold', n: 1, keys: [PUB_A] }];
+    for (const blindKeys of [true, [PUB_A]]) {
+      expect(lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true, blindKeys })).toEqual({
+        receiverKey: NUTROOT_NUMS_KEY,
+        leaves,
+        blindKeys: [PUB_A],
+      });
+    }
+  });
+
+  test('scriptOnly keeps the refund leaf beside the main leaf', () => {
+    expect(
+      lockToNutrootOptions({
+        mainKeys: [PUB_A],
+        scriptOnly: true,
+        locktime: TIME,
+        refundKeys: [PUB_R],
+      }),
+    ).toEqual({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [
+        { type: 'threshold', n: 1, keys: [PUB_A] },
+        { type: 'after', n: 1, time: TIME, keys: [PUB_R] },
+      ],
+    });
+  });
+
+  test.each<LockOptions>([
+    { mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 2 },
+    { hashlock: HASH, mainKeys: [PUB_A] },
+    { leaves: [{ type: 'threshold', n: 1, keys: [PUB_B] }] },
+  ])('scriptOnly changes nothing for a lock already under NUMS', (lock) => {
+    expect(lockToNutrootOptions({ ...lock, scriptOnly: true })).toEqual(lockToNutrootOptions(lock));
+  });
+
+  test('a scriptOnly lock decodes as its leaf and encodes back the same', () => {
+    const encoded = lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true });
+    const decoded = nutrootToLockOptions(encoded);
+    expect(decoded).toEqual({ leaves: [{ type: 'threshold', n: 1, keys: [PUB_A] }] });
+    expect(lockToNutrootOptions(decoded)).toEqual(encoded);
+  });
+
   test('refuses a threshold above the key count', () => {
     expect(() =>
       lockToNutrootOptions({ mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 3 }),
@@ -214,6 +264,13 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
 describe('lockToP2PKOptions (v2 encoder)', () => {
   test('single main key: data slot only', () => {
     expect(lockToP2PKOptions({ mainKeys: [PUB_A] })).toEqual({ kind: 'P2PK', data: PUB_A });
+  });
+
+  test('scriptOnly has no effect: NUT-11 has no key path', () => {
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], scriptOnly: true })).toEqual({
+      kind: 'P2PK',
+      data: PUB_A,
+    });
   });
 
   test('n-of-m: first key in data, rest in pubkeys, threshold kept', () => {
