@@ -26,6 +26,9 @@ import { hexToBytes } from '../utils';
  * refuses tags and absorbs sigAll: every v3 input signs the whole transaction). On v3 a single main
  * key with no hashlock takes the key path; any other main keys go in a leaf, as `scriptOnly`
  * forces.
+ *
+ * The top-level fields use long names; `leaves` holds {@link NutrootLeaf} values, which keep the
+ * spec's field names (`n`, `time`, `hash`).
  */
 export type LockOptions = {
   /**

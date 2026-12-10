@@ -13,7 +13,7 @@ new LockBuilder()
   .requireRefundSignatures(n: number)     // n of m for refund keys
   .addTag(key: string, values?: string[] | string) // extra NUT-11 tag (eg: NutZap 'e'); pre-v3 only
   .addTags(tags: P2PKTag[]) // add multiple tags at once
-  .addHashlock(hashlock: string) // preimage required alongside signatures (NUT-14 semantics)
+  .addHashlock(hashlock: string) // preimage required alongside signatures (NUT-14 semantics); one per lock, a second call replaces it
   .addLeaf(leaf: NutrootLeaf) // explicit tree leaf (eg staged reclaim); v3 only
   .blindKeys(keys?: string | string[]) // blind every key, or exactly the listed keys (list is v3 only)
   .sigAll() // NUT-11 SIG_ALL; on v3 this is the default and only behavior

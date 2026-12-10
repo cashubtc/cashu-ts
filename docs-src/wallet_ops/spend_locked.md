@@ -24,6 +24,18 @@ Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gat
 
 To lock to an internal key of your own choosing (eg an aggregated key), `buildNutrootSecret(K, leaves)` returns the secret with its `tree` and `K`, and `OutputData.createSingleNutrootData(secret, amount, keysetId)` makes the output. The caller keeps the spend info.
 
+`classifyNutrootSpendInfo` needs no keys. `spendOptions` checks the same proof against your keys and reports the result as `keyPathHeldBy`. The two line up like this:
+
+| `classifyNutrootSpendInfo` | `keyPathHeldBy`                                       |
+| -------------------------- | ----------------------------------------------------- |
+| `bearer`                   | `bearer`                                              |
+| `receiver-keyed`           | `you` when one of your keys matches `E`, else `other` |
+| `script-only`              | `nobody`                                              |
+| `disclosed`                | `other`                                               |
+| `none`                     | `other` (no spend info, so nothing to sign with)      |
+
+To write a lock, use `LockOptions`. To read a proof, use `spendOptions`. `nutrootToLockOptions()` turns a lock from a payment request, or one you stored, back into `LockOptions`; it does not read proofs.
+
 ## Inspecting: `wallet.spendOptions()`
 
 Reports what this wallet can do with each proof, one result per proof in input order. Offline and changes nothing; use it to triage received proofs, pick a leaf for a script path plan, or show a user why a proof is stuck. Safely handles legacy P2PK/HTLC proofs too.
@@ -36,7 +48,7 @@ const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof],
 });
 
 // spendable: the key path or some leaf spends it from what this wallet holds
-// blockedBy: when not, why: 'not-keyed-to-you' | 'locktime' (see availableAt) | 'threshold' | 'preimage'
+// blockedBy: when not, why: 'not-keyed-to-you' | 'locktime' (see availableAt) | 'threshold' | 'preimage' | 'unlisted'
 // keyPath: true when a key-path key is recoverable (bearer k or matched E)
 // keyPathHeldBy: who can sign the key path: 'you' | 'bearer' | 'other' | 'nobody'
 // soleSpenderUntil: unix seconds until which nobody else can spend (0: someone can now)
@@ -45,6 +57,19 @@ const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof],
 ```
 
 `spendable` and `blockedBy` are the one-line answer, worded for the caller to phrase: `'locktime'` only when a leaf this wallet covers is merely waiting (a stranger's refund leaf is `'not-keyed-to-you'`), `'threshold'` when it holds some but not enough keys, `'not-keyed-to-you'` when none. Per leaf, `satisfiable` is this wallet's own assessment from what it holds and `blockedBy` names the first obstacle: `'locktime'` (see `availableAt`), `'threshold'` (key shortfall), or `'preimage'` (a hashlock leaf whose keys are covered but which the `preimage` option, if any, does not open). The mint judges an `after` leaf against its own clock, so a leaf that unlocked seconds ago may still be refused. A leaf the wallet cannot parse throws rather than reporting as spendable, the same fail-closed rule the receive cascade applies. A disclosed v3 tree must reconstruct the proof secret before its leaves are evaluated; mismatched metadata or an internal key that is neither disclosed nor recoverable throws.
+
+A leaf that cannot be spent has a `blockedBy` reason. The first one that applies, in this order, is reported:
+
+| Leaf `blockedBy` | Meaning                                                                             |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `commit`         | a commitment leaf: it binds data and is never a spend path                          |
+| `unknown`        | a leaf version or type cashu-ts does not know, which the mint lists or may list     |
+| `unlisted`       | the mint does not list the leaf type (NUT-10), so nobody can spend through it there |
+| `locktime`       | an `after` leaf that has not opened; see `availableAt`                              |
+| `threshold`      | fewer of the leaf's keys are held than it requires                                  |
+| `preimage`       | a hashlock leaf with its keys covered, waiting on the preimage                      |
+
+The proof's own `blockedBy` is one of `locktime`, `unlisted`, `preimage`, `threshold` or `not-keyed-to-you`.
 
 A legacy proof reports in the same shape. A NUT-11 P2PK or HTLC lock reads as a main leaf (`threshold` or `hashlock`) and, given a locktime, its refund path as an `after` leaf at index 1; keys match across parity, so an x-only import (any nostr key) is found under either prefix, and a blinded (P2BK) key through `p2pk_e`. An unlocked bearer proof is `keyPath: true` with no leaves, since it spends with no witness at all. An unknown NUT-10 kind throws, as does a malformed NUT-10 secret or NUT-11 tag (a non-integer `n_sigs`, or a scalar tag with more than one value), and a v3 keyset proof whose secret is not a point. So a wallet receiving mixed proofs asks one question of each, with no `isBlsKeyset` branch of its own.
 
