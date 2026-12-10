@@ -24,7 +24,7 @@ import {
   attachHTLCPreimage,
   getHTLCWitnessPreimage,
   createSecretAndBlindingFactorDeriver,
-  isV3PointSecret,
+  isNutrootSecret,
 } from '../crypto';
 // Internal transitional fallback — not part of crypto/index.ts
 import { getPubKeyFromPrivKey, isValidSecpPubkey, normalizeSecpPubkey } from '../crypto/curve_secp';
@@ -37,11 +37,9 @@ import {
 import { verifyHTLCHash } from '../crypto/NUT14';
 import { mintQuoteDigest, signMintQuoteLegacy } from '../crypto/NUT20';
 import {
-  NUTROOT_LEAF_TYPE,
   NUTROOT_NUMS_KEY,
   type KeyTrialCache,
   keyTrialCache,
-  nutrootLeafTypeHex,
   recoverReceiverKeyedSecretKey,
   verifyNutrootRequestTree,
   verifyNutrootSpendInfo,
@@ -2225,7 +2223,7 @@ class Wallet {
       for (const p of proofs) {
         // The keyset alone picks the family: a v3 keyset spends only point secrets.
         if (isBlsKeyset(p.id)) {
-          this.failIf(!isV3PointSecret(p.secret), 'v3 proof: the secret is not a v3 point secret');
+          this.failIf(!isNutrootSecret(p.secret), 'v3 proof: the secret is not a v3 point secret');
           this.failIfNullish(nutrootOption, 'v3 proof: the request carries no nutroot option');
           verifyNutrootRequestTree(nutrootOption, p.spend_info, privkeys, cache);
           verifyNutrootSpendInfo(p.secret, p.spend_info!);
@@ -2275,10 +2273,8 @@ class Wallet {
    */
   private listedLeavesOnly(option: ParsedNutrootOption): ParsedNutrootOption {
     // NUT-10: a wallet MUST only build a lock from leaf types the mint lists.
-    const listed = this.getMintInfo().nutrootLeafTypes;
-    const unlisted = (option.leaves ?? []).find(
-      (leaf) => !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type])),
-    );
+    const info = this.getMintInfo();
+    const unlisted = (option.leaves ?? []).find((leaf) => !info.supportsNutrootLeaf(leaf.type));
     this.failIf(
       unlisted !== undefined,
       `Mint does not list the ${unlisted?.type} leaf type (NUT-10): that path of the lock could not be spent`,
@@ -2595,7 +2591,7 @@ class Wallet {
       'planScriptPaths: preimage must be 64 hex characters',
     );
     const plans: ScriptPathPlan[] = [];
-    const v3 = proofs.filter((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret));
+    const v3 = proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
     const spends = proofSpendOptions(v3, opts, this._nutrootState());
     for (const [i, proof] of v3.entries()) {
       const spend = spends[i];
@@ -2627,7 +2623,7 @@ class Wallet {
   private _normalizeWitness(proof: Proof): string | undefined {
     if (!proof.witness) return undefined;
     // Nutroot (v3) point secrets carry transaction witnesses (key or script path): keep them.
-    if (isBlsKeyset(proof.id) && isV3PointSecret(proof.secret)) {
+    if (isBlsKeyset(proof.id) && isNutrootSecret(proof.secret)) {
       return typeof proof.witness !== 'string' ? JSON.stringify(proof.witness) : proof.witness;
     }
     const witness =
@@ -4886,7 +4882,7 @@ class Wallet {
     // Attach nutroot transaction witnesses (v3 keysets). The digest binds the melt output's
     // amount (quote amount plus the selected fee reserve) and any selected fee index, so a slim
     // quote object cannot sign v3 inputs: fail fast rather than send them unsigned.
-    if (inputs.some((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret))) {
+    if (inputs.some((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret))) {
       const quoteAmount =
         'amount' in meltPreview.quote ? (meltPreview.quote.amount as AmountLike) : undefined;
       this.failIfNullish(

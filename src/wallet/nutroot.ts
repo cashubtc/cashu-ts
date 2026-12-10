@@ -1,4 +1,4 @@
-import { assertV3PointSecret, isBlsKeyset, isV3PointSecret, schnorrSignDigest } from '../crypto';
+import { assertNutrootSecret, isBlsKeyset, isNutrootSecret, schnorrSignDigest } from '../crypto';
 import {
   createRandomSecretKey,
   getPubKeyFromPrivKey,
@@ -79,7 +79,7 @@ export type ScriptPathSpend = {
  */
 export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
   return proofs.map((proof) => {
-    if (!isBlsKeyset(proof.id) || !isV3PointSecret(proof.secret)) return proof;
+    if (!isBlsKeyset(proof.id) || !isNutrootSecret(proof.secret)) return proof;
     const { witness, ...withoutWitness } = proof;
     void witness;
     return withoutWitness;
@@ -104,7 +104,7 @@ export async function attachTransactionWitnesses(
   state: NutrootWalletState,
   signal?: AbortSignal,
 ): Promise<void> {
-  const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret));
+  const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
   if (v3Inputs.length === 0) return;
   // Each input has its own input digest over the shared transcript (NUT-00), which names
   // inputs by Y, so hash each v3 secret once here.
@@ -204,7 +204,7 @@ function spendOptionsOf(
   state: NutrootWalletState,
 ): SpendOptions {
   if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache);
-  assertV3PointSecret(proof.secret);
+  assertNutrootSecret(proof.secret);
 
   // Key path: the spend-info key, bearer or receiver-keyed. Nothing scans the seed: every v3
   // output this wallet makes keeps its key in spend info, and a lost one is a NUT-09 restore.

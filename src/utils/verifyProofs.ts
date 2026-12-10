@@ -3,7 +3,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 import {
   type G1Point,
   type G2Point,
-  assertV3PointSecret,
+  assertNutrootSecret,
   batchVerifyUnblindedSignatureBls,
   isBlsKeyset,
   pointFromHex,
@@ -194,7 +194,7 @@ function verifyBlsSlice(
       return;
     }
     try {
-      assertV3PointSecret(p.secret);
+      assertNutrootSecret(p.secret);
       items.push({
         K2: pointFromHexG2(found.key),
         C: pointFromHexG1(p.C),
