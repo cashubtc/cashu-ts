@@ -77,7 +77,8 @@ const lc = (k: string) => k.toLowerCase();
  * @remarks
  * The key path is used if there is one main key with no threshold, no hashlock and no `scriptOnly`.
  * @throws On a shape v3 cannot express: extra tags, anyone-after-locktime, a keyless hashlock, an
- *   unattainable threshold, an empty lock, or a tree over the leaf limit.
+ *   unattainable threshold, an empty lock, a tree over the leaf limit, a key path key that is not a
+ *   compressed pubkey, or a blind-me key no leaf holds.
  */
 export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   if (lock.additionalTags?.length) {
@@ -102,6 +103,12 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   const leaves: NutrootLeaf[] = [];
   const keyPath =
     !lock.scriptOnly && lock.hashlock === undefined && mainKeys.length === 1 && n === 1;
+  if (keyPath) {
+    if (mainKeys[0] === NUTROOT_NUMS_KEY) {
+      throw new CTSError('The NUMS key cannot be a main key: nobody can sign for it');
+    }
+    normalizeSecpPubkey(mainKeys[0]);
+  }
   if (lock.hashlock !== undefined) {
     leaves.push({ type: 'hashlock', n, hash: lc(lock.hashlock), keys: mainKeys });
   } else if (!keyPath && mainKeys.length > 0) {
@@ -141,6 +148,10 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
       : (Array.isArray(lock.blindKeys) ? lock.blindKeys : [])
           .map(lc)
           .filter((key) => !keyPath || key !== mainKeys[0] || leafKeys.has(key));
+  const stray = blindKeys.find((key) => !leafKeys.has(key));
+  if (stray !== undefined) {
+    throw new CTSError(`Blind-me key is not in the lock's leaves: ${stray}`);
+  }
   return {
     receiverKey: keyPath ? mainKeys[0] : NUTROOT_NUMS_KEY,
     ...(leaves.length > 0 && { leaves }),

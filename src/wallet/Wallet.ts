@@ -2295,11 +2295,19 @@ class Wallet {
    * @remarks
    * Offline. Checks the lock against the keyset's own encoder, then against the mint's info: a leaf
    * type it does not list (NUT-10), or NUT-11 or NUT-14 missing on a pre-v3 keyset.
-   * @param keysetId Defaults to the wallet's keyset.
-   * @throws If mint info is not loaded.
+   * @param keysetId Defaults to the wallet's keyset. One the wallet cannot use is an issue.
+   * @throws If the wallet has no mint info or no bound keyset.
    */
   validateLock(lock: LockOptions | LockBuilder, keysetId?: string): CTSError[] {
-    const id = keysetId ?? this.keysetId;
+    this.getMintInfo();
+    let id = this.keysetId;
+    if (keysetId !== undefined) {
+      try {
+        ({ id } = this.getKeyset(keysetId));
+      } catch (e) {
+        return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
+      }
+    }
     const family = isBlsKeyset(id) ? 'nutroot' : 'p2pk';
     let options: LockOptions;
     if (lock instanceof LockBuilder) {

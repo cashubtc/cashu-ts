@@ -1,3 +1,5 @@
+import { bls12_381 } from '@noble/curves/bls12-381.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import { LockBuilder, type Logger, Wallet } from '../../src';
@@ -6,7 +8,7 @@ import { NUTROOT_NUMS_KEY, parseNutrootLeaf, serializeNutrootLeaf } from '../../
 import { NULL_LOGGER } from '../../src/logger';
 import { Amount } from '../../src/model/Amount';
 import type { OutputData } from '../../src/model/OutputData';
-import { bytesToHex, hexToBytes } from '../../src/utils';
+import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 import {
   lockToNutrootOptions,
   lockToP2PKOptions,
@@ -593,44 +595,125 @@ describe('Wallet.createOutputData lock chokepoint', () => {
     wallet = walletFor({ '10': { supported: true, leaves: ['0003'] } });
     expect(() => create(V3_KEYSET, hashlock)).not.toThrow();
   });
+});
 
-  test('validateLock reports what a build on that keyset would refuse', () => {
+describe('wallet.validateLock', () => {
+  const mintUrl = 'http://localhost:3338';
+  const blsKeys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
+  const V3 = deriveKeysetId(blsKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
+  const legacyKeys = { '1': PUB_C };
+  const LEGACY = deriveKeysetId(legacyKeys, { versionByte: 0 });
+  const walletFor = (nuts: Record<string, { supported: boolean; leaves?: string[] }>) => {
+    const w = new Wallet(mintUrl, { unit: 'sat', keysetId: V3 });
+    w.loadMintFromCache(
+      {
+        name: 'lock mint',
+        pubkey: PUB_B,
+        version: 'test/1',
+        contact: [],
+        nuts: {
+          '4': { methods: [], disabled: false },
+          '5': { methods: [], disabled: false },
+          ...nuts,
+        },
+      },
+      {
+        mintUrl,
+        savedAt: Date.now(),
+        keysets: [
+          { id: V3, unit: 'sat', active: true, input_fee_ppk: 0, keys: blsKeys },
+          { id: LEGACY, unit: 'sat', active: true, input_fee_ppk: 0, keys: legacyKeys },
+        ],
+      },
+    );
+    return w;
+  };
+  const ALL = {
+    '10': { supported: true, leaves: ['0001', '0002', '0003', '0004'] },
+    '11': { supported: true },
+    '14': { supported: true },
+  };
+  const messages = (w: Wallet, lock: LockOptions | LockBuilder, id?: string) =>
+    w.validateLock(lock, id).map((e) => e.message);
+  /**
+   * The error a real build of the lock on that keyset throws, if any.
+   */
+  const buildError = (w: Wallet, options: LockOptions, id: string): string | undefined => {
+    const build = w as unknown as {
+      createOutputData(a: Amount, k: unknown, ot: OutputType): OutputData[];
+    };
+    try {
+      build.createOutputData(Amount.from(1), w.getKeyset(id), { type: 'lock', options });
+      return undefined;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+
+  test('lists every mint refusal, and none once the mint lists the lock', () => {
     const htlc = new LockBuilder().addMainPubkey(PUB_A).addHashlock(HASH);
     const refundable = { mainKeys: [PUB_A, PUB_B], locktime: TIME, refundKeys: [PUB_R] };
-    const messages = (lock: LockOptions | LockBuilder, keyset: { id: string }) =>
-      wallet.validateLock(lock, keyset.id).map((e) => e.message);
-
-    // v3: every unlisted leaf type is named, and none once the mint lists them.
-    wallet = walletFor({});
-    expect(messages(htlc, V3_KEYSET)).toEqual([expect.stringMatching(/hashlock leaf type/)]);
-    expect(messages(refundable, V3_KEYSET)).toEqual([
+    const bare = walletFor({});
+    expect(messages(bare, htlc)).toEqual([expect.stringMatching(/hashlock leaf type/)]);
+    expect(messages(bare, refundable, V3)).toEqual([
       expect.stringMatching(/threshold leaf type/),
       expect.stringMatching(/after leaf type/),
     ]);
-    expect(messages({ mainKeys: [PUB_A] }, V3_KEYSET)).toEqual([]);
-    wallet = walletFor({ '10': { supported: true, leaves: ['0001', '0002', '0003'] } });
-    expect(messages(htlc, V3_KEYSET)).toEqual([]);
-    expect(messages(refundable, V3_KEYSET)).toEqual([]);
-
-    // Pre-v3: the mint must enforce the lock kind.
-    wallet = walletFor({ '10': { supported: true } });
-    expect(messages(htlc, LEGACY_KEYSET)).toEqual([
+    expect(messages(bare, { mainKeys: [PUB_A] })).toEqual([]);
+    expect(messages(walletFor({ '10': { supported: true } }), htlc, LEGACY)).toEqual([
       expect.stringMatching(/NUT-11/),
       expect.stringMatching(/NUT-14/),
     ]);
-    wallet = walletFor({ '11': { supported: true }, '14': { supported: true } });
-    expect(messages(htlc, LEGACY_KEYSET)).toEqual([]);
+    const full = walletFor(ALL);
+    expect(messages(full, htlc)).toEqual([]);
+    expect(messages(full, refundable)).toEqual([]);
+    expect(messages(full, htlc, LEGACY)).toEqual([]);
+  });
 
-    // The encoder of the keyset's own family runs first, for a builder or plain options.
-    const anyoneAfter = { mainKeys: [PUB_A], locktime: TIME };
-    expect(messages(anyoneAfter, LEGACY_KEYSET)).toEqual([]);
-    expect(messages(anyoneAfter, V3_KEYSET)).toEqual([expect.stringMatching(/anyone-after/i)]);
-    expect(messages({ mainKeys: ['not-a-public-key'] }, V3_KEYSET)).toHaveLength(1);
-    expect(messages({ mainKeys: ['not-a-public-key', PUB_B] }, V3_KEYSET)).toHaveLength(1);
+  test('reports a builder-level refusal and a keyset the wallet cannot use', () => {
+    const w = walletFor(ALL);
     const noLocktime = new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R);
-    expect(messages(noLocktime, V3_KEYSET)).toEqual([
+    expect(messages(w, noLocktime)).toEqual([
       expect.stringMatching(/refund keys require a locktime/),
     ]);
+    expect(messages(w, { mainKeys: [PUB_A] }, `02${'ee'.repeat(32)}`)).toEqual([
+      expect.stringMatching(/not found/),
+    ]);
+  });
+
+  test('agrees with a real build, lock by lock and keyset by keyset', () => {
+    const w = walletFor(ALL);
+    const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
+    const uncompressed = bytesToHex(secp256k1.Point.fromHex(PUB_A).toBytes(false));
+    const flipped = (PUB_B.startsWith('02') ? '03' : '02') + PUB_B.slice(2);
+    const cases: Array<[LockOptions, RegExp | undefined]> = [
+      [{ mainKeys: [PUB_A] }, undefined],
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] }, undefined],
+      [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }, undefined],
+      [{ mainKeys: [PUB_A], blindKeys: [PUB_A] }, undefined],
+      [{ mainKeys: [PUB_A], locktime: TIME }, /anyone-after/i],
+      // A blind-me key must be one a leaf holds, matched as written.
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [flipped] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      // The key path key must be a compressed key somebody can sign for.
+      [{ mainKeys: ['not-a-public-key'] }, /Invalid pubkey/],
+      [{ mainKeys: [uncompressed] }, /Invalid pubkey/],
+      [{ mainKeys: [NUTROOT_NUMS_KEY] }, /NUMS key cannot be a main key/],
+      [{ mainKeys: ['not-a-public-key', PUB_B] }, /./],
+    ];
+    for (const [lock, refusal] of cases) {
+      const [issue] = messages(w, lock, V3);
+      expect(issue, JSON.stringify(lock)).toBe(buildError(w, lock, V3));
+      if (refusal) expect(issue).toMatch(refusal);
+      else expect(issue).toBeUndefined();
+    }
+    // The same lock can fit one family and not the other.
+    for (const lock of [cases[0][0], cases[4][0], cases[1][0]]) {
+      const [issue] = messages(w, lock, LEGACY);
+      expect(issue, JSON.stringify(lock)).toBe(buildError(w, lock, LEGACY));
+    }
   });
 });
 

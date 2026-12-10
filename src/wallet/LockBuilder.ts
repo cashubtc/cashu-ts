@@ -6,7 +6,6 @@ import {
   normalizeP2PKOptions,
   type P2PKTag,
 } from '../crypto';
-import { normalizeSecpPubkey } from '../crypto/curve_secp';
 import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
@@ -38,13 +37,10 @@ function assertP2PKLockEncodes(lock: LockOptions): void {
 }
 
 /**
- * Runs the v3 encoder, then checks the receiver key and serializes the leaves, so key validity and
- * the leaf size limit are checked too.
+ * Runs the v3 encoder and serializes its leaves, so the leaf size limit is checked too.
  */
 function assertNutrootLockEncodes(lock: LockOptions): void {
-  const option = lockToNutrootOptions(lock);
-  normalizeSecpPubkey(option.receiverKey);
-  for (const leaf of option.leaves ?? []) serializeNutrootLeaf(leaf);
+  for (const leaf of lockToNutrootOptions(lock).leaves ?? []) serializeNutrootLeaf(leaf);
 }
 
 /**
