@@ -166,6 +166,16 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
     });
   });
 
+  test('a blind-me list drops the key path key: derivation already blinds it', () => {
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], blindKeys: [PUB_A] })).toEqual({
+      receiverKey: PUB_A,
+    });
+    const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
+    expect(
+      lockToNutrootOptions({ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }),
+    ).toEqual({ receiverKey: PUB_A, leaves: [leaf], blindKeys: [PUB_R] });
+  });
+
   test('sigAll is absorbed: every v3 input signs the whole transaction', () => {
     expect(lockToNutrootOptions({ mainKeys: [PUB_A], sigAll: true })).toEqual({
       receiverKey: PUB_A,
@@ -575,6 +585,43 @@ describe('Wallet.createOutputData lock chokepoint', () => {
     expect(() => create(V3_KEYSET, hashlock)).toThrow(/does not list the hashlock leaf type/);
     wallet = walletFor({ '10': { supported: true, leaves: ['0003'] } });
     expect(() => create(V3_KEYSET, hashlock)).not.toThrow();
+  });
+
+  test('validateLock reports what a build on that keyset would refuse', () => {
+    const htlc = new LockBuilder().addMainPubkey(PUB_A).addHashlock(HASH);
+    const refundable = { mainKeys: [PUB_A, PUB_B], locktime: TIME, refundKeys: [PUB_R] };
+    const messages = (lock: LockOptions | LockBuilder, keyset: { id: string }) =>
+      wallet.validateLock(lock, keyset.id).map((e) => e.message);
+
+    // v3: every unlisted leaf type is named, and none once the mint lists them.
+    wallet = walletFor({});
+    expect(messages(htlc, V3_KEYSET)).toEqual([expect.stringMatching(/hashlock leaf type/)]);
+    expect(messages(refundable, V3_KEYSET)).toEqual([
+      expect.stringMatching(/threshold leaf type/),
+      expect.stringMatching(/after leaf type/),
+    ]);
+    expect(messages({ mainKeys: [PUB_A] }, V3_KEYSET)).toEqual([]);
+    wallet = walletFor({ '10': { supported: true, leaves: ['0001', '0002', '0003'] } });
+    expect(messages(htlc, V3_KEYSET)).toEqual([]);
+    expect(messages(refundable, V3_KEYSET)).toEqual([]);
+
+    // Pre-v3: the mint must enforce the lock kind.
+    wallet = walletFor({ '10': { supported: true } });
+    expect(messages(htlc, LEGACY_KEYSET)).toEqual([
+      expect.stringMatching(/NUT-11/),
+      expect.stringMatching(/NUT-14/),
+    ]);
+    wallet = walletFor({ '11': { supported: true }, '14': { supported: true } });
+    expect(messages(htlc, LEGACY_KEYSET)).toEqual([]);
+
+    // The encoder of the keyset's own family runs first, for a builder or plain options.
+    const anyoneAfter = { mainKeys: [PUB_A], locktime: TIME };
+    expect(messages(anyoneAfter, LEGACY_KEYSET)).toEqual([]);
+    expect(messages(anyoneAfter, V3_KEYSET)).toEqual([expect.stringMatching(/anyone-after/i)]);
+    const noLocktime = new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R);
+    expect(messages(noLocktime, V3_KEYSET)).toEqual([
+      expect.stringMatching(/refund keys require a locktime/),
+    ]);
   });
 });
 

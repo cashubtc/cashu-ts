@@ -133,10 +133,13 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
     throw new CTSError('A lock needs a spend path: a commit leaf alone is unspendable');
   }
   // sigAll is absorbed: every v3 input signs the whole transaction (NUT-10).
+  // The key path key is blinded by derivation, so a blind-me list need not carry it.
   const blindKeys =
     lock.blindKeys === true
       ? [...new Set(leaves.filter(isConditionLeaf).flatMap((leaf) => leaf.keys))]
-      : (Array.isArray(lock.blindKeys) ? lock.blindKeys : []).map(lc);
+      : (Array.isArray(lock.blindKeys) ? lock.blindKeys : [])
+          .map(lc)
+          .filter((key) => !keyPath || key !== mainKeys[0]);
   return {
     receiverKey: keyPath ? mainKeys[0] : NUTROOT_NUMS_KEY,
     ...(leaves.length > 0 && { leaves }),

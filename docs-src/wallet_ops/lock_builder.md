@@ -18,7 +18,7 @@ new LockBuilder()
   .blindKeys(keys?: string | string[]) // blind every key, or exactly the listed keys (list is v3 only)
   .sigAll() // NUT-11 SIG_ALL; on v3 this is the default and only behavior
   .scriptOnly() // keep the main keys in a leaf and not the key path; no effect on pre-v3
-  .validate(target: 'nutroot' | 'p2pk'): CTSError[] // pre-flight check; empty array = encodes clean
+  .validate(target: 'nutroot' | 'p2pk'): CTSError[] // encoder checks for one lock family; see wallet.validateLock
   .toOptions(): LockOptions;
 
 LockBuilder.fromOptions(lock: LockOptions): LockBuilder
@@ -40,11 +40,13 @@ type NutrootLeaf =
   | { type: 'commit'; hash: string }; // binds outside data; never a spend path
 ```
 
-On a pre-v3 keyset a lock also refuses unless the mint advertises NUT-11 (and NUT-14 for a hashlock). A mint signs a lock blind and reads it only at spend time, so a kind it does not support would spend as a bearer proof. v3 keysets enforce locks by construction and need no flag.
+On a pre-v3 keyset a lock also refuses unless the mint advertises NUT-11 (and NUT-14 for a hashlock). A mint signs a lock blind and reads it only at spend time, so a kind it does not support would spend as a bearer proof. A v3 keyset enforces the key path by construction and needs no flag, but a lock with a leaf refuses unless the mint lists that leaf type (NUT-10).
 
 On a v3 keyset a single main key with no threshold and no hashlock uses the key path: the secret is derived from that key under a fresh ephemeral, so the key appears nowhere and the witness is one signature. This is the most private shape and the default. Any other main keys go in a leaf under an unspendable internal key. `scriptOnly()` puts a single key in a 1-of-1 leaf too, verbatim unless `blindKeys` names it. Like any lock with a leaf, it needs a mint that lists the `threshold` leaf type (`wallet.getMintInfo().supportsNutrootLeaf('threshold')`). Use it when the key must be visible or signed for from outside the wallet: an external signer such as a [NIP-07 extension](../usage/nip07_signers.md) or a signing package, a Nutzap whose recipient key third parties check, or a lock an auditor should be able to read.
 
-To surface these refusals before building a transaction (eg to gate a form), call `validate(target)`: it runs that lock family's encoder checks and returns the refusal as a `CTSError` array, empty when the lock encodes for that keyset version. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a v3 leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
+To surface these refusals before building a transaction (eg to gate a form), call `wallet.validateLock(lock)` with a builder or its options. It picks the lock family from the wallet's keyset (or a `keysetId` you pass), runs that family's encoder checks, then adds what the mint's info rules out: a leaf type it does not list, or NUT-11 or NUT-14 missing on a pre-v3 keyset. It returns a `CTSError` array, empty when the wallet would build the lock.
+
+Without a wallet, `validate(target)` on the builder runs one family's encoder checks alone and reports the first refusal. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a v3 leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
 
 Example usage:
 
@@ -57,7 +59,7 @@ const builder = new LockBuilder()
   .addRefundPubkey('02def...');
 
 // optional pre-flight, eg before enabling a form's submit button
-const issues = builder.validate('nutroot');
+const issues = wallet.validateLock(builder);
 if (issues.length) throw issues[0]; // or show issues[0].message in the UI
 
 const lock = builder.toOptions();

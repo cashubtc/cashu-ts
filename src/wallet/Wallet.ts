@@ -135,7 +135,8 @@ import {
 } from './CounterSource';
 import { KeyChain } from './KeyChain';
 import { type Keyset } from './Keyset';
-import { lockToNutrootOptions, lockToP2PKOptions } from './lock';
+import { lockToNutrootOptions, lockToP2PKOptions, type LockOptions } from './lock';
+import { LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
   assertQuoteLockedTo,
@@ -1317,16 +1318,9 @@ class Wallet {
         // consumers never pick an encoding. Inexpressible shapes refuse naming the reason.
         // A mint signs a lock blind and reads it only at spend time, so a kind it does not
         // support spends as a bearer proof (NUT-10). v3 keysets enforce locks by construction.
-        if (!isBlsKeyset(keyset.id)) {
-          const info = this.getMintInfo();
-          this.failIf(
-            !info.isSupported(11).supported,
-            'Mint does not support NUT-11: the lock would be spendable by anyone',
-          );
-          this.failIf(
-            outputType.options.hashlock !== undefined && !info.isSupported(14).supported,
-            'Mint does not support NUT-14: the hashlock would be spendable by anyone',
-          );
+        {
+          const [refusal] = this.lockMintRefusals(outputType.options, keyset.id);
+          this.failIf(refusal !== undefined, refusal);
         }
         // Allowed for testing, but the refund path (or anyone, with no refund keys) can spend now.
         if (
@@ -1339,7 +1333,7 @@ class Wallet {
         }
         outputData = isBlsKeyset(keyset.id)
           ? OutputData.createNutrootData(
-              this.listedLeavesOnly(lockToNutrootOptions(outputType.options)),
+              lockToNutrootOptions(outputType.options),
               outputAmount,
               keyset,
               outputType.denominations,
@@ -2266,20 +2260,58 @@ class Wallet {
   }
 
   /**
-   * Refuses a lock using a leaf type the mint does not list (NUT-10).
+   * What the mint's info rules out for a lock on a keyset, beyond the encoder's own checks.
    *
    * @remarks
-   * A mint treats an unlisted leaf type as unsatisfiable, so that path could never be spent.
+   * A pre-v3 mint signs a lock blind and reads it only at spend time, so a kind it does not support
+   * spends as a bearer proof (NUT-10). A v3 mint treats an unlisted leaf type as unsatisfiable.
+   * @throws If the lock does not encode for a v3 keyset.
    */
-  private listedLeavesOnly(option: NutrootOptions): NutrootOptions {
-    // NUT-10: a wallet MUST only build a lock from leaf types the mint lists.
+  private lockMintRefusals(lock: LockOptions, keysetId: string): string[] {
     const info = this.getMintInfo();
-    const unlisted = (option.leaves ?? []).find((leaf) => !info.supportsNutrootLeaf(leaf.type));
-    this.failIf(
-      unlisted !== undefined,
-      `Mint does not list the ${unlisted?.type} leaf type (NUT-10): that path of the lock could not be spent`,
-    );
-    return option;
+    if (!isBlsKeyset(keysetId)) {
+      const refusals: string[] = [];
+      if (!info.isSupported(11).supported) {
+        refusals.push('Mint does not support NUT-11: the lock would be spendable by anyone');
+      }
+      if (lock.hashlock !== undefined && !info.isSupported(14).supported) {
+        refusals.push('Mint does not support NUT-14: the hashlock would be spendable by anyone');
+      }
+      return refusals;
+    }
+    // NUT-10: a wallet MUST only build a lock from leaf types the mint lists.
+    const types = new Set((lockToNutrootOptions(lock).leaves ?? []).map((leaf) => leaf.type));
+    return [...types]
+      .filter((type) => !info.supportsNutrootLeaf(type))
+      .map(
+        (type) =>
+          `Mint does not list the ${type} leaf type (NUT-10): that path of the lock could not be spent`,
+      );
+  }
+
+  /**
+   * Lists why this wallet would refuse to build a lock; empty means it builds.
+   *
+   * @remarks
+   * Offline. Checks the lock against the keyset's own encoder, then against the mint's info: a leaf
+   * type it does not list (NUT-10), or NUT-11 or NUT-14 missing on a pre-v3 keyset.
+   * @param keysetId Defaults to the wallet's keyset.
+   * @throws If mint info is not loaded.
+   */
+  validateLock(lock: LockOptions | LockBuilder, keysetId?: string): CTSError[] {
+    const id = keysetId ?? this.keysetId;
+    const family = isBlsKeyset(id) ? 'nutroot' : 'p2pk';
+    let options: LockOptions;
+    if (lock instanceof LockBuilder) {
+      const issues = lock.validate(family);
+      if (issues.length) return issues;
+      options = lock.toOptions();
+    } else {
+      const issue = lockEncodeIssue(lock, family);
+      if (issue) return [issue];
+      options = lock;
+    }
+    return this.lockMintRefusals(options, id).map((message) => new CTSError(message));
   }
 
   /**
