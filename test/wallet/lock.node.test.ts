@@ -174,6 +174,13 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
     expect(
       lockToNutrootOptions({ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }),
     ).toEqual({ receiverKey: PUB_A, leaves: [leaf], blindKeys: [PUB_R] });
+    // The same key in a leaf stays on the list, so that occurrence is blinded too.
+    const own = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_A] };
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], leaves: [own], blindKeys: [PUB_A] })).toEqual({
+      receiverKey: PUB_A,
+      leaves: [own],
+      blindKeys: [PUB_A],
+    });
   });
 
   test('sigAll is absorbed: every v3 input signs the whole transaction', () => {
@@ -618,6 +625,8 @@ describe('Wallet.createOutputData lock chokepoint', () => {
     const anyoneAfter = { mainKeys: [PUB_A], locktime: TIME };
     expect(messages(anyoneAfter, LEGACY_KEYSET)).toEqual([]);
     expect(messages(anyoneAfter, V3_KEYSET)).toEqual([expect.stringMatching(/anyone-after/i)]);
+    expect(messages({ mainKeys: ['not-a-public-key'] }, V3_KEYSET)).toHaveLength(1);
+    expect(messages({ mainKeys: ['not-a-public-key', PUB_B] }, V3_KEYSET)).toHaveLength(1);
     const noLocktime = new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R);
     expect(messages(noLocktime, V3_KEYSET)).toEqual([
       expect.stringMatching(/refund keys require a locktime/),
