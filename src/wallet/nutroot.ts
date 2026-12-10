@@ -91,15 +91,15 @@ export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
  *
  * @remarks
  * Builds the transcript from the request's own inputs and outputs, then signs each input's digest
- * with its spend-info key, delivered in `extraKeys`, or its script digest for a script path spend.
- * Signing is per input, so a mixed transaction signs its v3 inputs and leaves v0-v2 inputs to their
- * own rules (NUT-10). Inputs whose key is not recoverable are left unsigned and the mint rejects
- * them.
+ * with its spend-info key, delivered in `keyPathKeys`, or its script digest for a script path
+ * spend. Signing is per input, so a mixed transaction signs its v3 inputs and leaves v0-v2 inputs
+ * to their own rules (NUT-10). Inputs whose key is not recoverable are left unsigned and the mint
+ * rejects them.
  */
 export async function attachTransactionWitnesses(
   payload: Pick<MeltRequest, 'inputs' | 'outputs'>,
   meltQuote: { quoteId: string; amount: Amount; feeIndex?: number } | undefined,
-  extraKeys: Map<string, Uint8Array> | undefined,
+  keyPathKeys: Map<string, Uint8Array> | undefined,
   scriptSpends: Map<string, ScriptPathSpend> | undefined,
   state: NutrootWalletState,
   signal?: AbortSignal,
@@ -162,7 +162,7 @@ export async function attachTransactionWitnesses(
     v3Inputs,
     (input) => {
       if (input.witness) return; // pre-built witness (e.g. script path): leave it alone
-      const secretKey = extraKeys?.get(input.secret);
+      const secretKey = keyPathKeys?.get(input.secret);
       const context = inputContexts.get(Ys.get(input.secret)!);
       if (secretKey && context) input.witness = signTransactionInput(context.digest, secretKey);
     },
@@ -406,9 +406,7 @@ export function prepareScriptPathSpends(
     const recovered = recoverLeafKeySecretKeys(tree, proof.spend_info?.E, privkeys, cache)
       .filter((h) => h.leafIndex === plan.leafIndex)
       .map((h) => h.secretKey);
-    const keys = [
-      ...new Set([...recovered, ...(plan.extraKeys ?? []).map((k: string) => k.toLowerCase())]),
-    ];
+    const keys = [...new Set(recovered)];
     // A co-signer contributes signatures, not keys, so its share cannot be counted until the
     // digest exists. Everything else about the plan is checkable now.
     if (!plan.cosign && keys.length < leaf.n) {

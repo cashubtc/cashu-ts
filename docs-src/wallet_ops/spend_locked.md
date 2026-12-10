@@ -98,7 +98,6 @@ type ScriptPathPlan = {
   secret: string; // which input, by its point-secret hex
   leafIndex: number; // which disclosed leaf
   preimage?: string; // required for a hashlock leaf
-  extraKeys?: string[]; // signing keys beyond those the wallet recovers itself
   cosign?: (request: {
     digest: Uint8Array;
     transactionMessage: Uint8Array;

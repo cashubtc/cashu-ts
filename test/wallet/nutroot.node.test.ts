@@ -168,8 +168,8 @@ describe('prepareScriptPathSpends', () => {
   const lockedProof = () => v3Proof(built.secret, { k: PRIV_A, tree: built.tree });
 
   test('resolves a plan: internal key from the bearer scalar, keys deduped lowercase', () => {
-    const plan = { secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B.toUpperCase(), PRIV_B] };
-    const out = prepareScriptPathSpends([lockedProof()], [plan], []);
+    const plan = { secret: built.secret, leafIndex: 0 };
+    const out = prepareScriptPathSpends([lockedProof()], [plan], [PRIV_B.toUpperCase(), PRIV_B]);
     const spend = out.get(built.secret)!;
     expect(spend.K).toBe(PUB_A); // k*G, the control block's internal key
     expect(spend.keys).toEqual([PRIV_B]);
@@ -190,12 +190,12 @@ describe('prepareScriptPathSpends', () => {
 
   test('refuses a plan naming a leaf type the mint does not list', () => {
     // NUT-10: a mint treats a leaf type it does not list as unsatisfiable.
-    const plan = { secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] };
+    const plan = { secret: built.secret, leafIndex: 0 };
     expect(() =>
-      prepareScriptPathSpends([lockedProof()], [plan], [], { listed: ['0002'] }),
+      prepareScriptPathSpends([lockedProof()], [plan], [PRIV_B], { listed: ['0002'] }),
     ).toThrow(/mint does not list the threshold leaf type/);
     expect(() =>
-      prepareScriptPathSpends([lockedProof()], [plan], [], { listed: ['0001'] }),
+      prepareScriptPathSpends([lockedProof()], [plan], [PRIV_B], { listed: ['0001'] }),
     ).not.toThrow();
   });
 
@@ -203,8 +203,8 @@ describe('prepareScriptPathSpends', () => {
     const proof = v3Proof(built.secret, { K: PUB_A.toUpperCase(), tree: built.tree });
     const out = prepareScriptPathSpends(
       [proof],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-      [],
+      [{ secret: built.secret, leafIndex: 0 }],
+      [PRIV_B],
     );
     expect(out.get(built.secret)!.K).toBe(PUB_A);
   });
@@ -214,8 +214,8 @@ describe('prepareScriptPathSpends', () => {
     const proof = v3Proof(keyed.secret, { E: keyed.E, tree: keyed.tree, K: keyed.K });
     const out = prepareScriptPathSpends(
       [proof],
-      [{ secret: keyed.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-      [PRIV_A],
+      [{ secret: keyed.secret, leafIndex: 0 }],
+      [PRIV_A, PRIV_B],
     );
     expect(out.get(keyed.secret)!.K).toBe(keyed.K);
   });
@@ -227,72 +227,64 @@ describe('prepareScriptPathSpends', () => {
     const b = buildNutrootSecret(PUB_A, hashLeaves);
     const proof = v3Proof(b.secret, { k: PRIV_A, tree: b.tree });
     expect(() =>
-      prepareScriptPathSpends(
-        [proof],
-        [{ secret: b.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-        [],
-      ),
+      prepareScriptPathSpends([proof], [{ secret: b.secret, leafIndex: 0 }], [PRIV_B]),
     ).toThrow(/preimage/);
     const out = prepareScriptPathSpends(
       [proof],
-      [{ secret: b.secret, leafIndex: 0, preimage, extraKeys: [PRIV_B] }],
-      [],
+      [{ secret: b.secret, leafIndex: 0, preimage }],
+      [PRIV_B],
     );
     expect(out.get(b.secret)!.preimage).toBe(preimage);
     // A preimage that cannot open this hashlock never reaches a witness.
     expect(() =>
       prepareScriptPathSpends(
         [proof],
-        [{ secret: b.secret, leafIndex: 0, preimage: '22'.repeat(32), extraKeys: [PRIV_B] }],
-        [],
+        [{ secret: b.secret, leafIndex: 0, preimage: '22'.repeat(32) }],
+        [PRIV_B],
       ),
     ).toThrow(/does not open the hashlock leaf/);
   });
 
   test('refuses a preimage on a leaf that takes none', () => {
-    const plan = { secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] };
+    const plan = { secret: built.secret, leafIndex: 0 };
     expect(() =>
-      prepareScriptPathSpends([lockedProof()], [{ ...plan, preimage: '11'.repeat(32) }], []),
+      prepareScriptPathSpends([lockedProof()], [{ ...plan, preimage: '11'.repeat(32) }], [PRIV_B]),
     ).toThrow(/threshold leaf takes no preimage/);
   });
 
   test('rejects unresolvable plans before any request is built', () => {
     const proof = lockedProof();
-    const plan = { secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] };
-    expect(() => prepareScriptPathSpends([proof], [{ ...plan, secret: PUB_B }], [])).toThrow(
+    const plan = { secret: built.secret, leafIndex: 0 };
+    expect(() => prepareScriptPathSpends([proof], [{ ...plan, secret: PUB_B }], [PRIV_B])).toThrow(
       /not in this transaction/,
     );
-    expect(() => prepareScriptPathSpends([proof], [plan, plan], [])).toThrow(/twice/);
+    expect(() => prepareScriptPathSpends([proof], [plan, plan], [PRIV_B])).toThrow(/twice/);
     // A legacy proof with the same text is a different proof (NUT-10) and never carries the tree:
     // the plan must skip it even when it is ordered first.
     const legacyTwin: Proof = { ...proof, id: `00${'11'.repeat(16)}`, spend_info: undefined };
     expect(
-      prepareScriptPathSpends([legacyTwin, proof], [plan], []).get(built.secret)?.tree,
+      prepareScriptPathSpends([legacyTwin, proof], [plan], [PRIV_B]).get(built.secret)?.tree,
     ).toEqual(built.tree);
-    expect(() => prepareScriptPathSpends([proof], [{ ...plan, leafIndex: 1 }], [])).toThrow(
+    expect(() => prepareScriptPathSpends([proof], [{ ...plan, leafIndex: 1 }], [PRIV_B])).toThrow(
       /not disclosed/,
     );
-    expect(() => prepareScriptPathSpends([proof], [{ ...plan, leafIndex: -1 }], [])).toThrow(
+    expect(() => prepareScriptPathSpends([proof], [{ ...plan, leafIndex: -1 }], [PRIV_B])).toThrow(
       /not disclosed/,
     );
     const bare = v3Proof(PUB_A, { k: PRIV_A }); // no tree at all
     expect(() =>
-      prepareScriptPathSpends([bare], [{ secret: PUB_A, leafIndex: 0, extraKeys: [PRIV_B] }], []),
+      prepareScriptPathSpends([bare], [{ secret: PUB_A, leafIndex: 0 }], [PRIV_B]),
     ).toThrow(/not disclosed/);
     const keyless = v3Proof(built.secret, { tree: built.tree });
     expect(() =>
-      prepareScriptPathSpends(
-        [keyless],
-        [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-        [],
-      ),
+      prepareScriptPathSpends([keyless], [{ secret: built.secret, leafIndex: 0 }], [PRIV_B]),
     ).toThrow(/internal key/);
     expect(() =>
       prepareScriptPathSpends([proof], [{ secret: built.secret, leafIndex: 0 }], []),
     ).toThrow(/1 signatures, 0 keys/);
   });
 
-  test('recovers a verbatim leaf key from the privkeys held, no extraKeys needed', () => {
+  test('recovers a verbatim leaf key from the privkeys held', () => {
     const out = prepareScriptPathSpends(
       [lockedProof()],
       [{ secret: built.secret, leafIndex: 0 }],
@@ -305,27 +297,19 @@ describe('prepareScriptPathSpends', () => {
     // An out-of-curve bearer scalar yields no internal key.
     const badScalar = v3Proof(built.secret, { k: 'ff'.repeat(32), tree: built.tree });
     expect(() =>
-      prepareScriptPathSpends(
-        [badScalar],
-        [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-        [],
-      ),
+      prepareScriptPathSpends([badScalar], [{ secret: built.secret, leafIndex: 0 }], [PRIV_B]),
     ).toThrow(/internal key/);
     // An undecodable explicit K likewise.
     const badPoint = v3Proof(built.secret, { K: `02${'00'.repeat(32)}`, tree: built.tree });
     expect(() =>
-      prepareScriptPathSpends(
-        [badPoint],
-        [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-        [],
-      ),
+      prepareScriptPathSpends([badPoint], [{ secret: built.secret, leafIndex: 0 }], [PRIV_B]),
     ).toThrow(/internal key/);
     // A malformed k falls through to the explicit K beside it.
     const fallback = v3Proof(built.secret, { k: 'not-hex', K: PUB_A, tree: built.tree });
     const out = prepareScriptPathSpends(
       [fallback],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-      [],
+      [{ secret: built.secret, leafIndex: 0 }],
+      [PRIV_B],
     );
     expect(out.get(built.secret)!.K).toBe(PUB_A);
   });
@@ -337,8 +321,8 @@ describe('prepareScriptPathSpends', () => {
     const cosign = async () => ['00'.repeat(64)];
     const out = prepareScriptPathSpends(
       [proof],
-      [{ secret: b.secret, leafIndex: 0, extraKeys: [PRIV_B], cosign }],
-      [],
+      [{ secret: b.secret, leafIndex: 0, cosign }],
+      [PRIV_B],
     );
     expect(out.get(b.secret)!.cosign).toBe(cosign);
   });
@@ -366,7 +350,7 @@ describe('attachTransactionWitnesses', () => {
     expect(input.witness).toBeUndefined();
   });
 
-  test('falls back to extraKeys, which carry the keys proofs hold in spend info', async () => {
+  test('signs the key path from keyPathKeys, which carry the keys proofs hold in spend info', async () => {
     const fromExtra = v3Proof(PUB_A);
     // A random v3 output's key rides on the proof (spend_info.k), not in wallet state; callers
     // deliver it here through collectSpendInfoKeys, merged with any caller-held keys.
@@ -423,11 +407,7 @@ describe('attachTransactionWitnesses', () => {
       { inputs: [proof], outputs: [OUTPUT] },
       undefined,
       undefined,
-      prepareScriptPathSpends(
-        [proof],
-        [{ secret: tree.secret, leafIndex: 1, extraKeys: [PRIV_B], preimage }],
-        [],
-      ),
+      prepareScriptPathSpends([proof], [{ secret: tree.secret, leafIndex: 1, preimage }], [PRIV_B]),
       makeState(undefined),
     );
     const w = JSON.parse(proof.witness as string) as {
@@ -500,8 +480,8 @@ describe('attachTransactionWitnesses', () => {
     const input = v3Proof(built.secret, { k: PRIV_A, tree: built.tree });
     const spends = prepareScriptPathSpends(
       [input],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-      [],
+      [{ secret: built.secret, leafIndex: 0 }],
+      [PRIV_B],
     );
     const payload = { inputs: [input], outputs: [OUTPUT] };
     await attachTransactionWitnesses(payload, undefined, undefined, spends, makeState(undefined));
@@ -533,8 +513,8 @@ describe('attachTransactionWitnesses', () => {
     };
     const spends = prepareScriptPathSpends(
       [input],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_A], cosign }],
-      [],
+      [{ secret: built.secret, leafIndex: 0, cosign }],
+      [PRIV_A],
     );
     await attachTransactionWitnesses(
       { inputs: [input], outputs: [OUTPUT] },
@@ -596,8 +576,8 @@ describe('attachTransactionWitnesses', () => {
     };
     const spends = prepareScriptPathSpends(
       [locked, companion],
-      [{ secret: locked.secret, leafIndex: 0, extraKeys: [PRIV_A], cosign }],
-      [],
+      [{ secret: locked.secret, leafIndex: 0, cosign }],
+      [PRIV_A],
     );
     await attachTransactionWitnesses(
       { inputs: [locked, companion], outputs: [OUTPUT] },
@@ -625,8 +605,8 @@ describe('attachTransactionWitnesses', () => {
     ];
     const spends = prepareScriptPathSpends(
       [good],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B], cosign }],
-      [],
+      [{ secret: built.secret, leafIndex: 0, cosign }],
+      [PRIV_B],
     );
     await attachTransactionWitnesses(
       { inputs: [good], outputs: [OUTPUT] },
@@ -642,8 +622,8 @@ describe('attachTransactionWitnesses', () => {
     const short = makeInput();
     const badSpends = prepareScriptPathSpends(
       [short],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B], cosign: async () => [] }],
-      [],
+      [{ secret: built.secret, leafIndex: 0, cosign: async () => [] }],
+      [PRIV_B],
     );
     await expect(
       attachTransactionWitnesses(
@@ -662,8 +642,8 @@ describe('attachTransactionWitnesses', () => {
     const planned = v3Proof(built.secret, { k: PRIV_A, tree: built.tree });
     const spends = prepareScriptPathSpends(
       [planned],
-      [{ secret: built.secret, leafIndex: 0, extraKeys: [PRIV_B] }],
-      [],
+      [{ secret: built.secret, leafIndex: 0 }],
+      [PRIV_B],
     );
     const other = v3Proof(PUB_A);
     await expect(

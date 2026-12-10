@@ -2415,7 +2415,6 @@ export type ScriptPathPlan = {
     secret: string;
     leafIndex: number;
     preimage?: string;
-    extraKeys?: string[];
     cosign?: (request: CosignRequest) => Promise<string[]>;
 };
 
