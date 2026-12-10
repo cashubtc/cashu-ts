@@ -800,6 +800,13 @@ describe('locked secret construction and spend info cascade', () => {
     ]);
     // A version 0x00 leaf is a field stream whatever its type.
     expect(() => readDisclosedTree(['00ffbeef'])).toThrow();
+    expect(() => readDisclosedTree(['00ff040002beef'])).toThrow(/keys field length/);
+    expect(readDisclosedTree(['00ff02000101'])[0]).toMatchObject({ type: 'unknown', keys: [] });
+    // The leaf size bounds hold for any version.
+    expect(() => readDisclosedTree(['01'])).toThrow(/too short/);
+    expect(() => readDisclosedTree(['0101' + 'ab'.repeat(NUTROOT_MAX_LEAF_BYTES)])).toThrow(
+      /exceeds/,
+    );
   });
 
   test('an over-large tree is refused when building, receiving and spending', () => {
