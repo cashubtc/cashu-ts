@@ -425,10 +425,10 @@ describe('nutroot edge cases', () => {
         { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves } } },
         cache(),
       );
-      return w.spendOptions([scriptOnly], { privkeys: priv(3) })[0].othersCanSpendAt;
+      return w.spendOptions([scriptOnly], { privkeys: priv(3) })[0].soleSpenderUntil;
     };
     expect(stranger(['0001'])).toBe(0);
-    expect(stranger(['0002'])).toBeUndefined();
+    expect(stranger(['0002'])).toBe(Number.MAX_SAFE_INTEGER);
     // Offline, with no mint info loaded, the leaf is judged on its keys alone.
     expect(new Wallet(mintUrl).spendOptions([proof], { privkeys: priv(1) })[0]).toMatchObject({
       spendable: true,

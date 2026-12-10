@@ -323,12 +323,13 @@ function withVerdict(
       o.leaf.keys.length - o.keys.length >= o.leaf.n,
   );
   const opens = foreign.map((o) => o.availableAt ?? 0);
-  // A key path another party holds spends at any time (NUT-00 receive check 2).
-  if (keyPathHeldBy === 'other') opens.push(0);
+  // A key path another party holds spends at any time (NUT-00 receive check 2), and a bearer key
+  // is anyone's who has seen the proof.
+  if (keyPathHeldBy === 'other' || keyPathHeldBy === 'bearer') opens.push(0);
   const base = {
     keyPath,
     keyPathHeldBy,
-    ...(opens.length > 0 && { othersCanSpendAt: Math.min(...opens) }),
+    soleSpenderUntil: Math.min(...opens, Number.MAX_SAFE_INTEGER),
     script,
   };
   if (keyPath || script.some((o) => o.satisfiable)) return { ...base, spendable: true };

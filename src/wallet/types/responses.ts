@@ -90,12 +90,12 @@ export type SpendOptions = {
    */
   keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
   /**
-   * Unix seconds from which another party can spend without this wallet: 0 when one can now (a key
-   * path held by `other`, or a leaf with no locktime), else the earliest `after` leaf's time.
-   * Absent when none is known to: a `bearer` proof is not counted, since only the caller knows who
-   * else has it, so absence is not sole control. A hashlock counts as open.
+   * Unix seconds until which no other party can spend: 0 when one can now (a `bearer` proof, a key
+   * path held by `other`, or a leaf with no locktime; a hashlock counts as open), else the earliest
+   * `after` leaf another party can satisfy. `Number.MAX_SAFE_INTEGER` when no other party has a
+   * spend path. Says nothing of this wallet's own power to spend: pair it with `spendable`.
    */
-  othersCanSpendAt?: number;
+  soleSpenderUntil: number;
   /**
    * One entry per disclosed leaf, in tree order. Empty when the proof discloses no tree.
    */

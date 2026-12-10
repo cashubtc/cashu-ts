@@ -36,7 +36,7 @@ const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof],
 // blockedBy: when not, why: 'not-keyed-to-you' | 'locktime' (see availableAt) | 'threshold' | 'preimage'
 // keyPath: true when a key-path key is recoverable (bearer k or matched E)
 // keyPathHeldBy: who can sign the key path: 'you' | 'bearer' | 'other' | 'nobody'
-// othersCanSpendAt: unix seconds from which another party can spend without you (0: now)
+// soleSpenderUntil: unix seconds until which nobody else can spend (0: someone can now)
 // script: one entry per disclosed leaf, in tree order:
 //   { leafIndex, leaf, keys, satisfiable, blockedBy?, availableAt? }
 ```
@@ -54,10 +54,10 @@ const canReceive = options.every((o) => o.spendable);
 
 `spendable` says you can spend a proof, not that you alone can. Two fields report who else can, for a wallet that keeps a proof instead of swapping it (eg an offline receive):
 
-- `othersCanSpendAt`: unix seconds from which another party can spend without you. `0` means now: a key path someone else holds, or a leaf they can satisfy that has no locktime (including a hashlock, whose preimage may already be known). Otherwise it is the earliest `after` leaf they can satisfy. Absent when nobody else is known to: see the bearer note below.
+- `soleSpenderUntil`: unix seconds until which no other party can spend. `0` means someone can now: a bearer proof, a key path someone else holds, or a leaf they can satisfy that has no locktime (including a hashlock, whose preimage may already be known). Otherwise it is the earliest `after` leaf they can satisfy, or `Number.MAX_SAFE_INTEGER` when no other party has a spend path. It is always a number, so one comparison is the whole check.
 - `keyPathHeldBy`: `'you'` for a receiver-keyed proof matched to one of your keys, `'bearer'` for a `k` that travels with the proof or an unlocked pre-v3 secret, `'other'` for a key not derived from the keys you passed, `'nobody'` for a NUMS key or a legacy lock. `'other'` is judged from `privkeys` alone: a receiver-keyed proof checked without its key, or an aggregated key you cosign, also reads as `'other'`.
 
-A bearer proof spends for whoever has it, and only you know where a proof came from, so `'bearer'` does not count towards `othersCanSpendAt`: a received bearer proof is its sender's to race until you swap it.
+A bearer proof spends for whoever has it, so it reports `0`: a received bearer proof is its sender's to race until you swap it. Only you know where a proof came from, so the wallet cannot tell a bearer proof it made itself from a received one: `keyPathHeldBy: 'bearer'` marks both, for a caller that tracks provenance and wants to exempt its own.
 
 The policy is yours. A wallet that swaps on receive needs neither field; one that holds a received proof might require sole control up to its own horizon:
 
@@ -65,12 +65,7 @@ The policy is yours. A wallet that swaps on receive needs neither field; one tha
 const horizon = Math.floor(Date.now() / 1000) + 3600;
 const safeToHold = wallet
   .spendOptions(proofs, { privkeys: [myStaticPrivkey] })
-  .every(
-    (o) =>
-      o.spendable &&
-      o.keyPathHeldBy !== 'bearer' &&
-      (o.othersCanSpendAt === undefined || o.othersCanSpendAt >= horizon),
-  );
+  .every((o) => o.spendable && o.soleSpenderUntil >= horizon);
 ```
 
 ## Key path: receiving is the sweep
