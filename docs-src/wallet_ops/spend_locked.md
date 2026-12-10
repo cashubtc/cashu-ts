@@ -133,7 +133,7 @@ The wallet does not remember keys or plans between calls. Pass them to every cal
 
 | Call                                                | Pass                                                                        |
 | --------------------------------------------------- | --------------------------------------------------------------------------- |
-| `spendOptions`, `planScriptPaths`                   | `privkeys`, plus `preimage` for a hashlock                                  |
+| `spendOptions`, `planScriptPaths`                   | `privkey`, plus `preimage` for a hashlock                                   |
 | send or receive in one step                         | `privkey`, plus `scriptPath` for a script path or `preimage` for a hashlock |
 | melt in one step                                    | `privkey`, plus `scriptPath` for a script path                              |
 | `completeSwap` or `completeMelt` after a prepare    | the same again                                                              |
