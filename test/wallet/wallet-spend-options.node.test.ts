@@ -8,6 +8,9 @@ import {
   buildNutrootSecret,
   numsOffsetKey,
   deriveReceiverKeyedSecret,
+  nutrootLeafHash,
+  nutrootMerkleRoot,
+  nutrootTweakPubkey,
   serializeNutrootLeaf,
   type NutrootLeaf,
 } from '../../src/crypto/nutroot';
@@ -275,14 +278,30 @@ describe('wallet.spendOptions: the script path', () => {
     });
   });
 
-  test('an unparseable leaf throws rather than being reported as spendable', async () => {
-    // Leaf type 0x7f is not in the registry: the receive cascade fails closed on it, so this must
-    // not quietly report a tree it cannot reason about.
-    const good = serializeNutrootLeaf(threshold([pub(ALICE)]));
-    const unknown = new Uint8Array(good);
+  test('a leaf of an unknown type is reported, never as spendable', async () => {
+    // Leaf type 0x7f is not in the registry. Its keys are ALICE's, which must count for nothing.
+    const unknown = serializeNutrootLeaf(threshold([pub(ALICE)]));
     unknown[1] = 0x7f;
-    const proof = v3Proof(pub(BOB), { K: pub(BOB), tree: [bytesToHex(unknown)] });
-    expect(() => spendOptions(proof, { privkeys: priv(ALICE) })).toThrow(/type/);
+    const tree = [bytesToHex(unknown)];
+    const root = nutrootMerkleRoot([nutrootLeafHash(unknown)]);
+    const secret = bytesToHex(nutrootTweakPubkey(hexToBytes(pub(BOB)), root));
+    const report = spendOptions(v3Proof(secret, { K: pub(BOB), tree }), { privkeys: priv(ALICE) });
+    expect(report).toMatchObject({ spendable: false, blockedBy: 'not-keyed-to-you' });
+    expect(report.script).toEqual([
+      {
+        leafIndex: 0,
+        leaf: { type: 'unknown', version: 0, leafType: 0x7f },
+        keys: [],
+        satisfiable: false,
+        blockedBy: 'unknown',
+      },
+    ]);
+  });
+
+  test('a malformed known leaf still throws', async () => {
+    const bad = bytesToHex(serializeNutrootLeaf(threshold([pub(ALICE)]))).slice(0, -2);
+    const proof = v3Proof(pub(BOB), { K: pub(BOB), tree: [bad] });
+    expect(() => spendOptions(proof, { privkeys: priv(ALICE) })).toThrow();
   });
 });
 

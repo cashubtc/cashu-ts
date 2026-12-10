@@ -11,11 +11,12 @@ import { createKeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
 import {
   assertPreimageOpensLeaf,
   buildScriptPathWitness,
-  isConditionLeaf,
   NUTROOT_LEAF_TYPE,
   nutrootLeafTypeHex,
   parseNutrootLeaf,
+  readDisclosedTree,
   type NutrootLeaf,
+  type UnknownNutrootLeaf,
   type KeyTrialCache,
   keyTrialCache,
   recoverLeafKeySecretKeys,
@@ -223,8 +224,7 @@ function spendOptionsOf(
   if (!K) throw new CTSError('Disclosed tree needs an internal key to verify the proof secret');
   verifyNutrootSpendInfo(proof.secret, { ...proof.spend_info, K });
 
-  // Parses every leaf, so an unknown one throws here rather than being reported as spendable.
-  const leaves = tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf)));
+  const leaves = readDisclosedTree(tree);
   const hits = recoverLeafKeySecretKeys(tree, proof.spend_info?.E, privkeys, cache);
   // `u` was checked against `K` above, so a NUMS key is one nobody signs for.
   const unkeyed = info?.u !== undefined ? 'nobody' : 'other';
@@ -268,7 +268,7 @@ function legacySpendOptions(
  * Judges each leaf from the key hits against it, at `now`.
  */
 function scriptOptions(
-  leaves: NutrootLeaf[],
+  leaves: Array<NutrootLeaf | UnknownNutrootLeaf>,
   hits: Array<{ leafIndex: number; keyIndex: number; blinded: boolean }>,
   now: number,
   listed?: string[],
@@ -276,6 +276,19 @@ function scriptOptions(
   return leaves.map((leaf, leafIndex) => {
     if (leaf.type === 'commit') {
       return { leafIndex, leaf, keys: [], satisfiable: false, blockedBy: 'commit' };
+    }
+    if (leaf.type === 'unknown') {
+      // NUT-10: a mint treats a leaf type it does not list as unsatisfiable. With no list loaded
+      // the leaf counts as open to others.
+      const { version, leafType } = leaf;
+      const unlisted = listed && !listed.includes(bytesToHex(new Uint8Array([version, leafType])));
+      return {
+        leafIndex,
+        leaf: { type: 'unknown', version, leafType },
+        keys: [],
+        satisfiable: false,
+        blockedBy: unlisted ? 'unlisted' : 'unknown',
+      };
     }
     // One hit per leaf key slot: the same private key supplied twice is still one signer.
     const byKeyIndex = new Map(
@@ -287,7 +300,7 @@ function scriptOptions(
       .map(({ keyIndex, blinded }) => ({ keyIndex, pubkey: leaf.keys[keyIndex], blinded }));
     const option: LeafSpendOption = { leafIndex, leaf, keys, satisfiable: false };
     if (leaf.type === 'after') option.availableAt = leaf.time;
-    // Order matters: a locktime is absolute; then the key shortfall, which the leaf itself does
+    // Order matters: a locktime is absolute; then too few keys held, which the leaf itself does
     // not show; a hashlock's preimage need is readable off leaf.type, so it reports last.
     // NUT-00: a disclosed leaf counts only when the mint lists its type.
     if (listed && !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type]))) {
@@ -318,9 +331,11 @@ function withVerdict(
   // spend path (NUT-10).
   const foreign = script.filter(
     (o) =>
-      isConditionLeaf(o.leaf) &&
-      o.blockedBy !== 'unlisted' &&
-      o.leaf.keys.length - o.keys.length >= o.leaf.n,
+      o.blockedBy === 'unknown' ||
+      (o.leaf.type !== 'commit' &&
+        o.leaf.type !== 'unknown' &&
+        o.blockedBy !== 'unlisted' &&
+        o.leaf.keys.length - o.keys.length >= o.leaf.n),
   );
   const opens = foreign.map((o) => o.availableAt ?? 0);
   // A key path another party holds spends at any time (NUT-00 receive check 2), and a bearer key
@@ -333,17 +348,16 @@ function withVerdict(
     script,
   };
   if (keyPath || script.some((o) => o.satisfiable)) return { ...base, spendable: true };
+  const covered = (o: LeafSpendOption) =>
+    o.leaf.type !== 'commit' && o.leaf.type !== 'unknown' && o.keys.length >= o.leaf.n;
   const stuck = { ...base, spendable: false };
   // A locktime counts only on a leaf this wallet otherwise covers: a stranger's refund leaf is
   // not "unlocks later".
-  const waiting = script.filter(
-    (o) => o.blockedBy === 'locktime' && o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n,
-  );
+  const waiting = script.filter((o) => o.blockedBy === 'locktime' && covered(o));
   if (waiting.length) {
     const availableAt = Math.min(...waiting.map((o) => o.availableAt as number));
     return { ...stuck, blockedBy: 'locktime', availableAt };
   }
-  const covered = (o: LeafSpendOption) => o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n;
   if (script.some((o) => o.blockedBy === 'unlisted' && covered(o))) {
     return { ...stuck, blockedBy: 'unlisted' };
   }

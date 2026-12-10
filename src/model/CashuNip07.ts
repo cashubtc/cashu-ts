@@ -288,7 +288,7 @@ export const CashuNip07: CashuNip07Api = {
   completes(option, pubkey) {
     const x = xOnly(pubkey);
     const leaf = option.leaf;
-    if (leaf.type === 'commit') return false;
+    if (leaf.type === 'commit' || leaf.type === 'unknown') return false;
     const keyIndex = leaf.keys.findIndex((k) => xOnly(k) === x);
     if (keyIndex < 0 || option.keys.some((k) => k.keyIndex === keyIndex)) return false;
     return (

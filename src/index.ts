@@ -198,6 +198,7 @@ export {
   isConditionLeaf,
   NUTROOT_NUMS_KEY,
   type NutrootLeaf,
+  type NutrootUnknownLeaf,
   type NutrootConditionLeaf,
   type NutrootCommitLeaf,
   type NutrootOptions,

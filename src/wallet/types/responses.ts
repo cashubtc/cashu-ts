@@ -1,4 +1,4 @@
-import type { NutrootLeaf } from '../../crypto/nutroot';
+import type { NutrootLeaf, NutrootUnknownLeaf } from '../../crypto/nutroot';
 import type { OutputDataLike } from '../../model/OutputData';
 import type { MeltQuoteBaseResponse, Proof } from '../../model/types';
 
@@ -56,16 +56,18 @@ export type LeafSpendOption = {
    * main path at index 0, the refund path (if any) as an `after` leaf at index 1; `n: 0` with no
    * keys is NUT-11's anyone-after-expiry, which no nutroot tree can encode, so never serialize it.
    */
-  leaf: NutrootLeaf;
+  leaf: NutrootLeaf | NutrootUnknownLeaf;
   keys: Array<{ keyIndex: number; pubkey: string; blinded: boolean }>;
   satisfiable: boolean;
   /**
-   * Why the leaf is not satisfiable from what this wallet holds: `unlisted` when the loaded mint
-   * does not list its leaf type, then an unexpired locktime, then a key shortfall, then `preimage`,
-   * meaning a hashlock leaf whose keys are covered and which only needs the caller-supplied
-   * preimage. `commit` is a commitment leaf, which no one can spend through.
+   * Why the leaf is not satisfiable from what this wallet holds, first match wins: `unlisted` when
+   * the loaded mint does not list its leaf type; `locktime` when an `after` leaf has not opened
+   * yet; `threshold` when the wallet holds fewer of the leaf's keys than it requires; `preimage`
+   * when a hashlock leaf has its keys and only needs the caller-supplied preimage. `commit` is a
+   * commitment leaf, which no one can spend through. `unknown` is a leaf of a version or type this
+   * library does not know, which the mint lists or may list: another party may spend through it.
    */
-  blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted';
+  blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted' | 'unknown';
   /**
    * Unix seconds an `after` leaf unlocks.
    */
@@ -91,9 +93,10 @@ export type ProofSpendOptions = {
   keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
   /**
    * Unix seconds until which no other party can spend: 0 when one can now (a `bearer` proof, a key
-   * path held by `other`, or a leaf with no locktime; a hashlock counts as open), else the earliest
-   * `after` leaf another party can satisfy. `Number.MAX_SAFE_INTEGER` when no other party has a
-   * spend path. Says nothing of this wallet's own power to spend: pair it with `spendable`.
+   * path held by `other`, a leaf with no locktime, or an `unknown` leaf; a hashlock counts as
+   * open), else the earliest `after` leaf another party can satisfy. `Number.MAX_SAFE_INTEGER` when
+   * no other party has a spend path. Says nothing of this wallet's own power to spend: pair it with
+   * `spendable`.
    */
   soleSpenderUntil: number;
   /**
