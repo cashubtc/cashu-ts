@@ -3140,6 +3140,7 @@ export class Wallet {
         preimage?: string;
     }): ProofSpendOptions[];
     get unit(): string;
+    validateLock(lock: LockOptions_2 | LockBuilder, keysetId?: string): CTSError[];
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {
         counterSource?: CounterSource;

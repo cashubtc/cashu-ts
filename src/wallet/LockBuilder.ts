@@ -43,6 +43,22 @@ function assertNutrootLockEncodes(lock: LockOptions): void {
   for (const leaf of lockToNutrootOptions(lock).leaves ?? []) serializeNutrootLeaf(leaf);
 }
 
+/**
+ * The refusal of `family`'s encoder for a lock, or undefined when it encodes.
+ */
+export function lockEncodeIssue(lock: LockOptions, family: LockFamily): CTSError | undefined {
+  try {
+    if (family === 'nutroot') {
+      assertNutrootLockEncodes(lock);
+    } else {
+      assertP2PKLockEncodes(lock);
+    }
+    return undefined;
+  } catch (e) {
+    return e instanceof CTSError ? e : new CTSError(String(e), { cause: e });
+  }
+}
+
 function assertUnixSeconds(seconds: number): number {
   if (!Number.isFinite(seconds) || seconds < 0) {
     throw new CTSError(`locktime must be a non-negative finite Unix time, got ${seconds}`);
@@ -293,20 +309,18 @@ export class LockBuilder {
    *
    * @remarks
    * Runs the target family's own encoder checks, so a limit of the other family does not count.
-   * Reports the first refusal.
+   * Reports the first refusal. It knows no mint: {@link Wallet.validateLock} picks the family from
+   * the keyset and adds what the mint rules out.
    */
   validate(target: LockFamily): CTSError[] {
+    let lock: LockOptions;
     try {
-      const lock = this.build();
-      if (target === 'nutroot') {
-        assertNutrootLockEncodes(lock);
-      } else {
-        assertP2PKLockEncodes(lock);
-      }
-      return [];
+      lock = this.build();
     } catch (e) {
       return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
     }
+    const issue = lockEncodeIssue(lock, target);
+    return issue ? [issue] : [];
   }
 
   /**

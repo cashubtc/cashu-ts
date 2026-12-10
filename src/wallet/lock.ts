@@ -72,14 +72,26 @@ export type LockOptions = {
 const lc = (k: string) => k.toLowerCase();
 
 /**
+ * Refuses a `blindKeys` that is neither a flag nor a list, which would otherwise blind nothing.
+ */
+function assertBlindKeysShape(lock: LockOptions): void {
+  const value: unknown = lock.blindKeys;
+  if (value !== undefined && typeof value !== 'boolean' && !Array.isArray(value)) {
+    throw new CTSError('blindKeys must be true or an array of pubkeys');
+  }
+}
+
+/**
  * Encodes a lock for a v3 keyset: receiver key plus tree, in `createNutrootData` form.
  *
  * @remarks
  * The key path is used if there is one main key with no threshold, no hashlock and no `scriptOnly`.
  * @throws On a shape v3 cannot express: extra tags, anyone-after-locktime, a keyless hashlock, an
- *   unattainable threshold, an empty lock, or a tree over the leaf limit.
+ *   unattainable threshold, an empty lock, a tree over the leaf limit, a key path key that is not a
+ *   compressed pubkey, a NUMS key path with no spendable leaf, or a blind-me key no leaf holds.
  */
 export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
+  assertBlindKeysShape(lock);
   if (lock.additionalTags?.length) {
     throw new CTSError('Extra tags do not fit a v3 lock: v3 secrets carry no tags');
   }
@@ -102,6 +114,7 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   const leaves: NutrootLeaf[] = [];
   const keyPath =
     !lock.scriptOnly && lock.hashlock === undefined && mainKeys.length === 1 && n === 1;
+  if (keyPath) normalizeSecpPubkey(mainKeys[0]);
   if (lock.hashlock !== undefined) {
     leaves.push({ type: 'hashlock', n, hash: lc(lock.hashlock), keys: mainKeys });
   } else if (!keyPath && mainKeys.length > 0) {
@@ -132,11 +145,23 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   if (!keyPath && !leaves.some((leaf) => leaf.type !== 'commit')) {
     throw new CTSError('A lock needs a spend path: a commit leaf alone is unspendable');
   }
+  // Nobody signs for the NUMS key, so as the key path key it leaves only the leaves to spend.
+  if (keyPath && mainKeys[0] === NUTROOT_NUMS_KEY && !leaves.some(isConditionLeaf)) {
+    throw new CTSError('The NUMS key as the only main key needs a spendable leaf');
+  }
   // sigAll is absorbed: every v3 input signs the whole transaction (NUT-10).
+  // The key path key is blinded by derivation, so a blind-me list carries it only for a leaf.
+  const leafKeys = new Set(leaves.filter(isConditionLeaf).flatMap((leaf) => leaf.keys));
   const blindKeys =
     lock.blindKeys === true
-      ? [...new Set(leaves.filter(isConditionLeaf).flatMap((leaf) => leaf.keys))]
-      : (Array.isArray(lock.blindKeys) ? lock.blindKeys : []).map(lc);
+      ? [...leafKeys]
+      : (Array.isArray(lock.blindKeys) ? lock.blindKeys : [])
+          .map(lc)
+          .filter((key) => !keyPath || key !== mainKeys[0] || leafKeys.has(key));
+  const stray = blindKeys.find((key) => !leafKeys.has(key));
+  if (stray !== undefined) {
+    throw new CTSError(`Blind-me key is not in the lock's leaves: ${stray}`);
+  }
   return {
     receiverKey: keyPath ? mainKeys[0] : NUTROOT_NUMS_KEY,
     ...(leaves.length > 0 && { leaves }),
@@ -150,6 +175,7 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
  * @throws On a shape NUT-11 cannot express: explicit leaves, or a partial blind-me list.
  */
 export function lockToP2PKOptions(lock: LockOptions): P2PKOptions {
+  assertBlindKeysShape(lock);
   if (lock.leaves?.length) {
     throw new CTSError('Leaf locks need a v3 keyset: NUT-11 tags cannot express a tree');
   }
