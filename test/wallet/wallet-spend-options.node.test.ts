@@ -8,6 +8,7 @@ import {
   buildNutrootSecret,
   numsOffsetKey,
   deriveReceiverKeyedSecret,
+  isConditionLeaf,
   nutrootLeafHash,
   nutrootMerkleRoot,
   nutrootTweakPubkey,
@@ -296,6 +297,8 @@ describe('wallet.spendOptions: the script path', () => {
         blockedBy: 'unknown',
       },
     ]);
+    // The guard narrows what spendOptions returns: an unknown leaf has no keys to read.
+    expect(report.script.map((o) => o.leaf).filter(isConditionLeaf)).toEqual([]);
   });
 
   test('a malformed known leaf still throws', async () => {

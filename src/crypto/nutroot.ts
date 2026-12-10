@@ -109,11 +109,21 @@ export type NutrootCommitLeaf = {
 export type NutrootLeaf = NutrootConditionLeaf | NutrootCommitLeaf;
 
 /**
- * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
- * keyless leaf is inert by definition.
+ * A disclosed leaf of a version or type this library does not know, eg one a later NUT defines.
+ *
+ * @remarks
+ * Read off a proof only: it cannot be built, requested or spent through.
  */
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf {
-  return leaf.type !== 'commit';
+export type NutrootUnknownLeaf = { type: 'unknown'; version: number; leafType: number };
+
+/**
+ * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
+ * keyless leaf is inert by definition. False for a leaf this library does not know.
+ */
+export function isConditionLeaf(
+  leaf: NutrootLeaf | NutrootUnknownLeaf,
+): leaf is NutrootConditionLeaf {
+  return leaf.type !== 'commit' && leaf.type !== 'unknown';
 }
 
 /**
@@ -386,14 +396,6 @@ export function parseNutrootLeaf(bytes: Uint8Array): NutrootLeaf {
 export function parseNutrootLeafHex(leafHex: string): NutrootLeaf {
   return parseNutrootLeaf(hexToBytes(leafHex));
 }
-
-/**
- * A disclosed leaf of a version or type this library does not know, eg one a later NUT defines.
- *
- * @remarks
- * Read off a proof only: it cannot be built, requested or spent through.
- */
-export type NutrootUnknownLeaf = { type: 'unknown'; version: number; leafType: number };
 
 /**
  * An unknown leaf as read from a tree, with its NUT-28 slot keys: the `keys` field of a version

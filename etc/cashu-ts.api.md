@@ -867,7 +867,7 @@ export function isBlsKeyset(keysetId: string): boolean;
 export function isBlsProof(proof: Pick<Proof, 'id'>): boolean;
 
 // @public
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf;
+export function isConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
 
 // @public
 export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
