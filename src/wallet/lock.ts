@@ -12,7 +12,7 @@ import {
   parseNutrootLeaf,
   serializeNutrootLeaf,
   type NutrootLeaf,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
 import { hexToBytes } from '../utils';
@@ -79,7 +79,7 @@ const lc = (k: string) => k.toLowerCase();
  * @throws On a shape v3 cannot express: extra tags, anyone-after-locktime, a keyless hashlock, an
  *   unattainable threshold, an empty lock, or a tree over the leaf limit.
  */
-export function lockToNutrootOptions(lock: LockOptions): ParsedNutrootOption {
+export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   if (lock.additionalTags?.length) {
     throw new CTSError('Extra tags do not fit a v3 lock: v3 secrets carry no tags');
   }

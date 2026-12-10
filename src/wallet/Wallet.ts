@@ -45,7 +45,7 @@ import {
   recoverReceiverKeyedSecretKey,
   verifyNutrootRequestTree,
   verifyNutrootSpendInfo,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from '../crypto/nutroot';
 import { inputsForPayload, meltQuoteOutput } from '../crypto/transcript';
 import { type Logger, NULL_LOGGER, fail, failIf, failIfNullish, safeCallback } from '../logger';
@@ -2273,7 +2273,7 @@ class Wallet {
    * @remarks
    * A mint treats an unlisted leaf type as unsatisfiable, so that path could never be spent.
    */
-  private listedLeavesOnly(option: ParsedNutrootOption): ParsedNutrootOption {
+  private listedLeavesOnly(option: NutrootOptions): NutrootOptions {
     // NUT-10: a wallet MUST only build a lock from leaf types the mint lists.
     const listed = this.getMintInfo().nutrootLeafTypes;
     const unlisted = (option.leaves ?? []).find(
@@ -2296,7 +2296,7 @@ class Wallet {
    * @throws If a receiver-keyed request is checked with no key, or a key is not a 32-byte scalar.
    */
   private receiverKeysFor(
-    option: ParsedNutrootOption | undefined,
+    option: NutrootOptions | undefined,
     privkeys: string | string[] | undefined,
   ): string[] {
     if (!option) return [];
@@ -2331,7 +2331,7 @@ class Wallet {
    * @throws If no private key is the receiver key, or none reproduces the proof's secret.
    */
   private assertKeyedToReceiver(
-    option: ParsedNutrootOption,
+    option: NutrootOptions,
     proof: Pick<Proof, 'secret' | 'spend_info'>,
     privkeys: string[],
     cache: KeyTrialCache,

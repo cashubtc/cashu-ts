@@ -1056,7 +1056,7 @@ export { LockOptions_2 as LockOptions }
 export type LockState = 'PERMANENT' | 'ACTIVE' | 'EXPIRED';
 
 // @public
-export function lockToNutrootOptions(lock: LockOptions_2): ParsedNutrootOption;
+export function lockToNutrootOptions(lock: LockOptions_2): NutrootOptions;
 
 // @public
 export function lockToP2PKOptions(lock: LockOptions_2): P2PKOptions;
@@ -1793,7 +1793,14 @@ export type NutrootConditionLeaf = {
 export type NutrootLeaf = NutrootConditionLeaf | NutrootCommitLeaf;
 
 // @public
-export type NutrootOption = {
+export type NutrootOptions = {
+    receiverKey: string;
+    leaves?: NutrootLeaf[];
+    blindKeys?: string[];
+};
+
+// @public
+export type NutrootRequestOption = {
     receiverKey: string;
     leaves?: string[];
     blindKeys?: string[];
@@ -1899,7 +1906,7 @@ export class OutputData implements OutputDataLike {
     blindingFactor: bigint;
     // (undocumented)
     static createDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
-    static createNutrootData(options: ParsedNutrootOption, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
+    static createNutrootData(options: NutrootOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createP2PKData(p2pk: P2PKOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
@@ -2016,13 +2023,6 @@ export type P2PKWitness = {
 };
 
 // @public
-export type ParsedNutrootOption = {
-    receiverKey: string;
-    leaves?: NutrootLeaf[];
-    blindKeys?: string[];
-};
-
-// @public
 export function parseHTLCSecret(secret: string | Secret): Secret;
 
 // @public
@@ -2071,7 +2071,7 @@ class PaymentRequest_2 {
     // (undocumented)
     nut10?: NUT10Option;
     // (undocumented)
-    nutroot?: NutrootOption;
+    nutroot?: NutrootRequestOption;
     // (undocumented)
     singleUse?: boolean;
     // (undocumented)
@@ -2080,7 +2080,7 @@ class PaymentRequest_2 {
     toEncodedCreqB(): string;
     // (undocumented)
     toEncodedRequest(): string;
-    toNutrootOptions(): ParsedNutrootOption | undefined;
+    toNutrootOptions(): NutrootOptions | undefined;
     toP2PKOptions(): P2PKOptions | undefined;
     // (undocumented)
     toRawRequest(): RawPaymentRequest;
@@ -2111,7 +2111,7 @@ export class PaymentRequestBuilder {
         nut10?: string;
         nutroot?: string;
     }>;
-    requestNutroot(lock: NutrootOption | LockOptions_2 | LockBuilder): this;
+    requestNutroot(lock: NutrootRequestOption | LockOptions_2 | LockBuilder): this;
     // (undocumented)
     singleUse(single?: boolean): this;
     unit(unit: string): this;
@@ -2132,7 +2132,7 @@ export type PaymentRequestOptions = {
         method: string;
         fee?: AmountLike;
     }>;
-    nutroot?: NutrootOption;
+    nutroot?: NutrootRequestOption;
 };
 
 // @public (undocumented)

@@ -124,7 +124,7 @@ export type {
   RawTransport,
   NUT10Option,
   RawNUT10Option,
-  NutrootOption,
+  NutrootRequestOption,
   RawNutrootOption,
 } from './wallet/types';
 
@@ -200,5 +200,5 @@ export {
   type NutrootLeaf,
   type NutrootConditionLeaf,
   type NutrootCommitLeaf,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from './crypto/nutroot';

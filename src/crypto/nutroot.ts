@@ -117,9 +117,13 @@ export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf
 }
 
 /**
- * The parsed working form of a wire `NutrootOption`: same option, leaves parsed.
+ * A v3 lock as encoded: internal key, parsed leaves and blind-me keys.
+ *
+ * @remarks
+ * `receiverKey` is the NUMS key for a lock with no key path. A request carries the same option with
+ * hex leaves, as `NutrootRequestOption`.
  */
-export type ParsedNutrootOption = {
+export type NutrootOptions = {
   receiverKey: string;
   leaves?: NutrootLeaf[];
   blindKeys?: string[];
@@ -1017,7 +1021,7 @@ function blindTaggedLeafKeys(
  * @throws If the spend info does not satisfy the request.
  */
 export function verifyNutrootRequestTree(
-  option: ParsedNutrootOption,
+  option: NutrootOptions,
   spendInfo: { k?: string; E?: string; K?: string; tree?: string[]; u?: string } | undefined,
   privkeys: string[] = [],
   cache: KeyTrialCache = keyTrialCache(),

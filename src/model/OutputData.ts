@@ -34,7 +34,7 @@ import {
   type P2PKOptions,
   type DerivedSecretAndBlindingFactor,
 } from '../crypto';
-import { deriveReceiverKeyedSecret, type ParsedNutrootOption } from '../crypto/nutroot';
+import { deriveReceiverKeyedSecret, type NutrootOptions } from '../crypto/nutroot';
 import { numberToHexPadded64, splitAmount } from '../utils';
 import { decodeUtf8Field } from '../utils/bytes';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
@@ -467,7 +467,7 @@ export class OutputData implements OutputDataLike {
    *   this as a plain text secret.
    */
   static createNutrootData(
-    options: ParsedNutrootOption,
+    options: NutrootOptions,
     amount: AmountLike,
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
