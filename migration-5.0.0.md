@@ -1034,6 +1034,21 @@ Callers that only round-trip packages through `serializePackage`/`deserializePac
 
 ---
 
+## SIG_ALL `extract*Package` renamed to `create*Package`
+
+`SigAll` is `@experimental`, so this changes without a deprecation cycle. The package is built from the preview, so the verb is now `create`, matching the v3 `ScriptPath` packages.
+
+```ts
+// Before
+const pkg = SigAll.extractSwapPackage(preview);
+// After
+const pkg = SigAll.createSwapPackage(preview);
+```
+
+`extractMeltPackage` is now `createMeltPackage` the same way.
+
+---
+
 ## Custom `RequestFn`: string bodies must be sent verbatim
 
 `RequestArgs.requestBody` widens from `Record<string, unknown>` to `Record<string, unknown> | string`. `Mint` now serializes each request body once and hands the transport the string, because blind auth (NUT-22) signs the exact bytes sent: a transport that re-serializes breaks the witness.

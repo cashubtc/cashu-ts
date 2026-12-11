@@ -1353,7 +1353,7 @@ describeV3('M9 script path through the wallet API', () => {
       await alice.loadMint();
       const preview = await alice.prepareSwapToReceive([proof]);
       const plan = { secret: proof.secret, leafIndex: 0 };
-      const pkg = ScriptPath.extractSwapPackage(preview, [plan]);
+      const pkg = ScriptPath.createSwapPackage(preview, [plan]);
       expect(pkg.spends[0].signatures).toHaveLength(0);
       expect(pkg.spends[0].control.K).toBe(proof.spend_info?.K);
 
@@ -1398,7 +1398,7 @@ describeV3('M9 script path through the wallet API', () => {
       await alice.loadMint();
       const preview = await alice.prepareSwapToReceive([proof]);
       const pkg = ScriptPath.signPackage(
-        ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]),
+        ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]),
         alicePriv,
       );
       // A second preview builds different outputs, so the signatures do not cover it. Caught

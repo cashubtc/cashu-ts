@@ -99,7 +99,7 @@ const SCAN_TIMEOUT = 30_000;
 describe('ScriptPath signing packages', () => {
   test('signs a blinded key at its hinted absolute slot in a later leaf', () => {
     const { alice, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     // Leaf 0 holds slot 1, so leaf 1's single key sits at slot 2.
     expect(pkg.spends[0].slots).toEqual([2]);
     expect(ScriptPath.signPackage(pkg, alice).spends[0].signatures).toHaveLength(1);
@@ -107,7 +107,7 @@ describe('ScriptPath signing packages', () => {
 
   test('a wrong slot hint still signs through the full scan', { timeout: SCAN_TIMEOUT }, () => {
     const { alice, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const misled = { ...pkg, spends: [{ ...pkg.spends[0], slots: [7] }] };
     expect(ScriptPath.signPackage(misled, alice).spends[0].signatures).toHaveLength(1);
   });
@@ -137,7 +137,7 @@ describe('ScriptPath signing packages', () => {
       inputs: [proof],
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const hashes = locked.tree!.map((leaf) => nutrootLeafHash(hexToBytes(leaf)));
     const revealed = {
       ...pkg,
@@ -155,7 +155,7 @@ describe('ScriptPath signing packages', () => {
 
   test('refuses to sign a leaf that is not committed by the input secret', () => {
     const { alice, leaves, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const tampered = {
       ...pkg,
       spends: [
@@ -186,7 +186,7 @@ describe('ScriptPath signing packages', () => {
       spend_info: { E: otherLocked.E, K: otherLocked.K, tree: otherLocked.tree },
     };
     const both: SwapPreview = { ...preview, inputs: [other, proof] };
-    const pkg = ScriptPath.extractSwapPackage(both, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(both, [{ secret: proof.secret, leafIndex: 1 }]);
     expect(pkg.spends[0].input).toBe(1);
     // The leaf opens to proof's secret, but the spend points at the other input.
     const moved = { ...pkg, spends: [{ ...pkg.spends[0], input: 0 }] };
@@ -195,7 +195,7 @@ describe('ScriptPath signing packages', () => {
 
   test('a quote input spend must open the lock key its container commits', () => {
     const { alice, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     // A quote locked to a nutroot point: the same tree as the proof, for brevity.
     const quoteSpend = (lockKey: string) => ({
       ...pkg,
@@ -222,7 +222,7 @@ describe('ScriptPath signing packages', () => {
 
   test('merge counts valid leaf signers, not signature-shaped strings', () => {
     const { preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     pkg.spends[0].signatures = ['00'.repeat(64)];
     expect(() => ScriptPath.mergeSwapPackage(pkg, preview)).toThrow(/valid signatures/);
   });
@@ -247,7 +247,7 @@ describe('ScriptPath signing packages', () => {
       keepOutputs: [OutputData.createSingleRandomData(2, keysetId)],
     };
     const plans = inputs.map((p) => ({ secret: p.secret, leafIndex: 0 }));
-    const pkg = ScriptPath.extractSwapPackage(preview, plans);
+    const pkg = ScriptPath.createSwapPackage(preview, plans);
     const signed = [3, 5].reduce((p, n) => ScriptPath.signPackage(p, bytesToHex(sk(n))), pkg);
     expect(bytesToHex(spendDigest(signed, 0))).not.toBe(bytesToHex(spendDigest(signed, 1)));
     signed.spends.forEach((spend, i) => {
@@ -271,7 +271,7 @@ describe('ScriptPath signing packages', () => {
   // stay one call per test to fit slow CI runners inside the default timeout.
   test('signs a verbatim leaf key', () => {
     const { preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
     const signed = ScriptPath.signPackage(pkg, bytesToHex(sk(3)));
     expect(signed.spends[0].signatures).toHaveLength(1);
     // The signature is BIP-340 by the leaf key over the spend's script digest (NUT-10).
@@ -304,7 +304,7 @@ describe('ScriptPath signing packages', () => {
       inputs: [proof],
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
     const signed = ScriptPath.signPackage(pkg, bytesToHex(sk(3)));
     expect(signed.spends[0].signatures).toHaveLength(1);
     // BIP-340 is x-only, so the signature must verify against the leaf key as written.
@@ -333,7 +333,7 @@ describe('ScriptPath signing packages', () => {
       inputs: [proof],
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
     const signed = ScriptPath.signPackage(pkg, bytesToHex(sk(3)));
     expect(signed.spends[0].signatures).toHaveLength(1);
     // The merged witness takes K from the bearer key, as the control block needs.
@@ -346,7 +346,7 @@ describe('ScriptPath signing packages', () => {
     const { preview, proof } = fixture();
     const legacy = { ...proof, id: `01${'22'.repeat(32)}` };
     const mixed = { ...preview, inputs: [proof, legacy] };
-    const pkg = ScriptPath.extractSwapPackage(mixed, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(mixed, [{ secret: proof.secret, leafIndex: 0 }]);
     const signed = ScriptPath.signPackage(pkg, bytesToHex(sk(3)));
     const digest = spendDigest(pkg);
     expect(
@@ -368,7 +368,7 @@ describe('ScriptPath signing packages', () => {
     };
     // The locked proof second, so its spend must name input 1.
     const mixed: SwapPreview = { ...preview, inputs: [companion, proof] };
-    const pkg = ScriptPath.extractSwapPackage(mixed, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(mixed, [{ secret: proof.secret, leafIndex: 0 }]);
     expect(Object.keys(pkg).sort()).toEqual(['spends', 'transcript', 'version']);
     expect(Object.keys(pkg.spends[0]).sort()).toEqual([
       'E',
@@ -428,7 +428,7 @@ describe('ScriptPath signing packages', () => {
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
     const plans = [{ secret: proof.secret, leafIndex: 0, preimage }];
-    const pkg = ScriptPath.extractSwapPackage(preview, plans);
+    const pkg = ScriptPath.createSwapPackage(preview, plans);
     expect(pkg.spends[0]).not.toHaveProperty('preimage');
     expect(ScriptPath.serializePackage(pkg)).not.toContain(
       encodeUint8ToBase64Url(utf8ToBytes(preimage)),
@@ -446,14 +446,14 @@ describe('ScriptPath signing packages', () => {
 
   test('signing with a key the tree does not name adds nothing', { timeout: SCAN_TIMEOUT }, () => {
     const { preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]);
     // Leaf 0 names pub(3) verbatim; sk(9) appears nowhere in the tree.
     expect(ScriptPath.signPackage(pkg, bytesToHex(sk(9))).spends[0].signatures).toHaveLength(0);
   });
 
   test('round-trips through the nutspA transport string', () => {
     const { preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const encoded = ScriptPath.serializePackage(pkg);
     expect(encoded.startsWith('nutspA')).toBe(true);
     const decoded = ScriptPath.deserializePackage(encoded);
@@ -465,23 +465,23 @@ describe('ScriptPath signing packages', () => {
 
   test('extract refuses plans it cannot honour', () => {
     const { preview, proof } = fixture();
-    expect(() => ScriptPath.extractSwapPackage(preview, [])).toThrow(/at least one plan/);
+    expect(() => ScriptPath.createSwapPackage(preview, [])).toThrow(/at least one plan/);
+    expect(() => ScriptPath.createSwapPackage(preview, [{ secret: pub(9), leafIndex: 0 }])).toThrow(
+      /not in this transaction/,
+    );
     expect(() =>
-      ScriptPath.extractSwapPackage(preview, [{ secret: pub(9), leafIndex: 0 }]),
-    ).toThrow(/not in this transaction/);
-    expect(() =>
-      ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 2 }]),
+      ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 2 }]),
     ).toThrow(/not disclosed/);
     const treeless: SwapPreview = { ...preview, inputs: [{ ...proof, spend_info: undefined }] };
     expect(() =>
-      ScriptPath.extractSwapPackage(treeless, [{ secret: proof.secret, leafIndex: 0 }]),
+      ScriptPath.createSwapPackage(treeless, [{ secret: proof.secret, leafIndex: 0 }]),
     ).toThrow(/not disclosed/);
     const keyless: SwapPreview = {
       ...preview,
       inputs: [{ ...proof, spend_info: { E: proof.spend_info!.E, tree: proof.spend_info!.tree } }],
     };
     expect(() =>
-      ScriptPath.extractSwapPackage(keyless, [{ secret: proof.secret, leafIndex: 0 }]),
+      ScriptPath.createSwapPackage(keyless, [{ secret: proof.secret, leafIndex: 0 }]),
     ).toThrow(/internal key/);
   });
 
@@ -493,9 +493,9 @@ describe('ScriptPath signing packages', () => {
       inputs: [{ ...proof, spend_info: { k: 'ff'.repeat(32), tree } }],
     };
     expect(() =>
-      ScriptPath.extractSwapPackage(badBearer, [{ secret: proof.secret, leafIndex: 1 }]),
+      ScriptPath.createSwapPackage(badBearer, [{ secret: proof.secret, leafIndex: 1 }]),
     ).toThrow(/not a valid private key/);
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     expect(() =>
       ScriptPath.signPackage({ ...pkg, spends: [{ ...pkg.spends[0], secret: 'zz' }] }, alice),
     ).toThrow(/secret is malformed/);
@@ -512,7 +512,7 @@ describe('ScriptPath signing packages', () => {
 
   test.each([0x02, 0x03])('refuses a proof input missing field %i', (missing) => {
     const { alice, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const containers = transcriptContainers(hexToBytes(pkg.transcript));
     const input = containers[0];
     const fields = readTlvRecords(input.subarray(3))
@@ -525,7 +525,7 @@ describe('ScriptPath signing packages', () => {
 
   test('merge refuses a proof whose spend info is no longer available', () => {
     const { alice, preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     const signed = ScriptPath.signPackage(pkg, alice);
     const undisclosed: SwapPreview = {
       ...preview,
@@ -546,14 +546,14 @@ describe('ScriptPath signing packages', () => {
       },
     };
     const shouted: SwapPreview = { ...preview, inputs: [upper] };
-    const pkg = ScriptPath.extractSwapPackage(shouted, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(shouted, [{ secret: proof.secret, leafIndex: 1 }]);
     const signed = ScriptPath.signPackage(pkg, alice);
     expect(ScriptPath.mergeSwapPackage(signed, shouted).inputs[0].witness).toBeDefined();
   });
 
   test('deserialize fails closed on malformed transport strings', () => {
     const { preview, proof } = fixture();
-    const pkg = ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     expect(() => ScriptPath.deserializePackage('cashuA0000')).toThrow(/must start with/);
     expect(() => ScriptPath.deserializePackage('nutspA!!!not-base64!!!')).toThrow(/parse/);
     const dupKeyPackage =
@@ -610,14 +610,14 @@ describe('ScriptPath signing packages', () => {
   test('merge refuses a package whose transaction moved, or another transaction', () => {
     const { alice, preview, proof } = fixture();
     const pkg = ScriptPath.signPackage(
-      ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
+      ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
       alice,
     );
     const moved: SwapPreview = {
       ...preview,
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
-    expect(() => ScriptPath.mergeSwapPackage(pkg, moved)).toThrow(/moved since it was extracted/);
+    expect(() => ScriptPath.mergeSwapPackage(pkg, moved)).toThrow(/moved since it was created/);
     expect(() =>
       ScriptPath.mergeMeltPackage(pkg, {
         method: 'bolt11',
@@ -631,7 +631,7 @@ describe('ScriptPath signing packages', () => {
   test('merge applies a complete spend as the input witness', () => {
     const { alice, preview, proof } = fixture();
     const pkg = ScriptPath.signPackage(
-      ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
+      ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
       alice,
     );
     // A threshold leaf takes no preimage, so one passed at merge is refused, not sent.
@@ -669,9 +669,9 @@ describe('ScriptPath melt packages', () => {
   test('the melt quote is part of the signed transcript', () => {
     const { meltPreview, swapPreview, proof } = meltFixture();
     const plans = [{ secret: proof.secret, leafIndex: 1 }];
-    const melt = ScriptPath.extractMeltPackage(meltPreview, plans);
+    const melt = ScriptPath.createMeltPackage(meltPreview, plans);
     // Same inputs and outputs; the melt quote container moves the transcript (NUT-10).
-    expect(melt.transcript).not.toBe(ScriptPath.extractSwapPackage(swapPreview, plans).transcript);
+    expect(melt.transcript).not.toBe(ScriptPath.createSwapPackage(swapPreview, plans).transcript);
     expect(melt.transcript).toContain(bytesToHex(utf8ToBytes('quote-1')));
   });
 
@@ -687,7 +687,7 @@ describe('ScriptPath melt packages', () => {
         }),
       );
     const bolt11 = { ...meltPreview, quote: { ...meltPreview.quote, fee_reserve: Amount.from(2) } };
-    expect(ScriptPath.extractMeltPackage(bolt11, plans).transcript).toBe(transcriptFor(3n));
+    expect(ScriptPath.createMeltPackage(bolt11, plans).transcript).toBe(transcriptFor(3n));
     const onchain = {
       ...meltPreview,
       quote: {
@@ -698,17 +698,17 @@ describe('ScriptPath melt packages', () => {
         ],
       },
     };
-    expect(ScriptPath.extractMeltPackage({ ...onchain, feeIndex: 1 }, plans).transcript).toBe(
+    expect(ScriptPath.createMeltPackage({ ...onchain, feeIndex: 1 }, plans).transcript).toBe(
       transcriptFor(51n, 1),
     );
-    expect(() => ScriptPath.extractMeltPackage(onchain, plans)).toThrow(/feeIndex/);
+    expect(() => ScriptPath.createMeltPackage(onchain, plans)).toThrow(/feeIndex/);
   });
 
   test('merge rebuilds the melt transcript with the same fee reserve', () => {
     const { alice, meltPreview, proof } = meltFixture();
     const plans = [{ secret: proof.secret, leafIndex: 1 }];
     const bolt11 = { ...meltPreview, quote: { ...meltPreview.quote, fee_reserve: Amount.from(2) } };
-    const signed = ScriptPath.signPackage(ScriptPath.extractMeltPackage(bolt11, plans), alice);
+    const signed = ScriptPath.signPackage(ScriptPath.createMeltPackage(bolt11, plans), alice);
     expect(ScriptPath.mergeMeltPackage(signed, bolt11).inputs[0].witness).toBeDefined();
     const onchain = {
       ...meltPreview,
@@ -719,7 +719,7 @@ describe('ScriptPath melt packages', () => {
     };
     const chosen = { ...onchain, feeIndex: 1 };
     const onchainSigned = ScriptPath.signPackage(
-      ScriptPath.extractMeltPackage(chosen, plans),
+      ScriptPath.createMeltPackage(chosen, plans),
       alice,
     );
     expect(
@@ -733,7 +733,7 @@ describe('ScriptPath melt packages', () => {
     const pkg = ScriptPath.signPackage(
       ScriptPath.deserializePackage(
         ScriptPath.serializePackage(
-          ScriptPath.extractMeltPackage(meltPreview, [{ secret: proof.secret, leafIndex: 1 }]),
+          ScriptPath.createMeltPackage(meltPreview, [{ secret: proof.secret, leafIndex: 1 }]),
         ),
       ),
       alice,
@@ -750,7 +750,7 @@ describe('ScriptPath.witnessFor', () => {
   test('builds the same witness shape merge produces', () => {
     const { alice, preview, proof } = fixture();
     const signed = ScriptPath.signPackage(
-      ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
+      ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
       alice,
     );
     const witness = JSON.parse(ScriptPath.witnessFor(signed, 0)) as {
@@ -783,7 +783,7 @@ describe('ScriptPath mint packages', () => {
 
   test('a co-signed quote witness lands in the preview signature', () => {
     const preview = mintPreview();
-    const pkg = ScriptPath.extractMintPackage(preview, [plan]);
+    const pkg = ScriptPath.createMintPackage(preview, [plan]);
     // The digest the wallet's own key path would sign: the quote input under this transcript.
     const expected = messageForPayload({
       mintQuotes: [{ quoteId: 'q-1', amount: 2, lockKey, issued: 3 }],
@@ -828,21 +828,21 @@ describe('ScriptPath mint packages', () => {
   });
 
   test('a plan whose tree does not open the lock key is refused at extraction', () => {
-    expect(() => ScriptPath.extractMintPackage(mintPreview(), [{ ...plan, K: pub(8) }])).toThrow();
-    expect(() => ScriptPath.extractMintPackage(mintPreview(), [{ ...plan, quote: 'q-2' }])).toThrow(
+    expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, K: pub(8) }])).toThrow();
+    expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, quote: 'q-2' }])).toThrow(
       /not in this mint/,
     );
   });
 
   test('extraction refuses a mint the package could not describe', () => {
-    expect(() => ScriptPath.extractMintPackage(mintPreview(), [])).toThrow(/at least one plan/);
+    expect(() => ScriptPath.createMintPackage(mintPreview(), [])).toThrow(/at least one plan/);
     const unlocked = { ...mintPreview(), quote: { quote: 'q-1' } as MintQuoteBaseResponse };
-    expect(() => ScriptPath.extractMintPackage(unlocked, [plan])).toThrow(/^Mint quote #1 needs/);
+    expect(() => ScriptPath.createMintPackage(unlocked, [plan])).toThrow(/^Mint quote #1 needs/);
     const legacy = {
       ...mintPreview(),
       outputData: [OutputData.createSingleRandomData(2, '00bd033559de27d0')],
     };
-    expect(() => ScriptPath.extractMintPackage(legacy, [plan])).toThrow(/v3 keyset/);
+    expect(() => ScriptPath.createMintPackage(legacy, [plan])).toThrow(/v3 keyset/);
   });
 
   test('a hashlock quote takes its preimage from the plans at merge', () => {
@@ -864,7 +864,7 @@ describe('ScriptPath mint packages', () => {
     const preview = { ...mintPreview(), quote: quote('q-1', hashKey) };
     const hashPlan = { ...plan, tree: hashTree, preimage };
     const signed = ScriptPath.signPackage(
-      ScriptPath.extractMintPackage(preview, [hashPlan]),
+      ScriptPath.createMintPackage(preview, [hashPlan]),
       bytesToHex(sk(3)),
     );
     expect(() => ScriptPath.mergeMintPackage(signed, preview)).toThrow(/preimage/);
@@ -886,7 +886,7 @@ describe('ScriptPath mint packages', () => {
       outputData: [OutputData.createSingleRandomData(3, keysetId)],
       signatures: ['aa'.repeat(64), null],
     };
-    const pkg = ScriptPath.extractMintPackage(preview, [plan]);
+    const pkg = ScriptPath.createMintPackage(preview, [plan]);
     expect(pkg.spends[0].input).toBe(1);
     const signed = ScriptPath.signPackage(
       ScriptPath.signPackage(pkg, bytesToHex(sk(2))),

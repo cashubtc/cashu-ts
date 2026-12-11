@@ -287,7 +287,7 @@ function packageSignatures(pkg: SigAllSigningPackage): string[] {
   return entries.filter(isSignatureHex);
 }
 
-function extractSwapPackage(preview: SwapPreview): SigAllSigningPackage {
+function createSwapPackage(preview: SwapPreview): SigAllSigningPackage {
   // Both halves are needed for the message, in the order the payload will carry them: the same
   // ordering the swap applies, or the signatures cover outputs the mint never sees.
   const allOutputs = orderOutputsForPayload(
@@ -297,7 +297,7 @@ function extractSwapPackage(preview: SwapPreview): SigAllSigningPackage {
   return buildSigningPackage('swap', preview.inputs, outputsForWire(allOutputs));
 }
 
-function extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
+function createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
   preview: MeltPreview<TQuote>,
 ): SigAllSigningPackage {
   return buildSigningPackage(
@@ -383,7 +383,7 @@ export type SigAllApi = {
   ) => SigAllDigests;
 
   /**
-   * Extracts a signing package from a SwapPreview for multi-party SIG_ALL coordination.
+   * Creates a signing package from a SwapPreview for multi-party SIG_ALL coordination.
    *
    * @remarks
    * This creates a minimal, serializable package that can be passed to other signers. Secrets and
@@ -393,16 +393,16 @@ export type SigAllApi = {
    * @returns SigAllSigningPackage for distribution to signers.
    * @experimental
    */
-  extractSwapPackage: (preview: SwapPreview) => SigAllSigningPackage;
+  createSwapPackage: (preview: SwapPreview) => SigAllSigningPackage;
 
   /**
-   * Extracts a signing package from a MeltPreview for multi-party SIG_ALL coordination.
+   * Creates a signing package from a MeltPreview for multi-party SIG_ALL coordination.
    *
    * @param preview MeltPreview from prepareMelt.
    * @returns SigAllSigningPackage for distribution to signers.
    * @experimental
    */
-  extractMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
+  createMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
     preview: MeltPreview<TQuote>,
   ) => SigAllSigningPackage;
 
@@ -434,7 +434,7 @@ export type SigAllApi = {
    * @remarks
    * Signs the SIG_ALL transcripts recomputed from the package's own inputs, outputs and quote.
    * Multiple parties can call this sequentially to aggregate signatures for multi-party signing.
-   * @param pkg The signing package (from extract*SigningPackage or another signer)
+   * @param pkg The signing package (from create*Package or another signer)
    * @param privkey Private key to sign with.
    * @returns Package with signatures appended to witness field.
    * @throws {@link CTSError} If the inputs are not a valid SIG_ALL set, a C or B_ is not a
@@ -483,8 +483,8 @@ export type SigAllApi = {
  */
 export const SigAll: SigAllApi = {
   computeDigests,
-  extractSwapPackage,
-  extractMeltPackage,
+  createSwapPackage,
+  createMeltPackage,
   serializePackage,
   deserializePackage,
   signPackage,
