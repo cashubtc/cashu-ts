@@ -197,7 +197,7 @@ export type ScriptPathPlan = {
 };
 
 /**
- * One locked mint quote to spend by a script path, for {@link ScriptPathApi.extractMintPackage}.
+ * One locked mint quote to spend by a script path, for {@link ScriptPathApi.createMintPackage}.
  *
  * @remarks
  * A quote carries no spend info, so the wallet that chose its lock key supplies the tree and `K`.
@@ -330,7 +330,7 @@ export type MintProofsConfig = {
   sign?: (request: MintQuoteSignRequest) => Promise<string>;
   /**
    * By default, prepare throws if a locked quote has no signature. Set this to defer that check, so
-   * cosigners can sign through a signing package (`ScriptPath.extractMintPackage`) before you
+   * cosigners can sign through a signing package (`ScriptPath.createMintPackage`) before you
    * complete.
    *
    * @experimental Follows the draft signing package NUT; may change before GA.

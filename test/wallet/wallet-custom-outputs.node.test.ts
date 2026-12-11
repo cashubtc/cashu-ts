@@ -361,8 +361,8 @@ describe('an output B_ that is not lowercase hex is refused before the mint is c
       { type: 'custom', data: outputs(15) },
     );
     const badSwap = { ...swap, keepOutputs: uppercased(outputs(15)) };
-    expect(() => SigAll.extractSwapPackage(badSwap)).toThrow(refused);
-    expect(() => ScriptPath.extractSwapPackage(badSwap, [])).toThrow(refused);
+    expect(() => SigAll.createSwapPackage(badSwap)).toThrow(refused);
+    expect(() => ScriptPath.createSwapPackage(badSwap, [])).toThrow(refused);
   });
 
   test('a custom output creator on restore', async () => {

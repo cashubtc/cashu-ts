@@ -244,7 +244,7 @@ function mintTranscript(preview: AnyMintPreview): Uint8Array {
   return messageForPayload({ mintQuotes: mintQuoteInputs(preview), outputs });
 }
 
-function extractMintPackage(
+function createMintPackage(
   preview: AnyMintPreview,
   plans: ScriptPathQuotePlan[],
 ): ScriptPathSigningPackage {
@@ -297,14 +297,14 @@ function meltTranscript<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'am
   });
 }
 
-function extractSwapPackage(
+function createSwapPackage(
   preview: SwapPreview,
   plans: ScriptPathPlan[],
 ): ScriptPathSigningPackage {
   return buildPackage(preview.inputs, swapTranscript(preview), plans);
 }
 
-function extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+function createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
   preview: MeltPreview<TQuote>,
   plans: ScriptPathPlan[],
 ): ScriptPathSigningPackage {
@@ -504,7 +504,7 @@ function openingWitness(
   const leaf = parseNutrootLeaf(hexToBytes(spend.leaf));
   if (leaf.type === 'hashlock' && preimage === undefined) {
     throw new CTSError(
-      'A hashlock spend needs its preimage at merge: pass the plans the package was extracted with',
+      'A hashlock spend needs its preimage at merge: pass the plans the package was created with',
     );
   }
   assertPreimageOpensLeaf(leaf, preimage);
@@ -521,7 +521,7 @@ function openingWitness(
 function assertMatches(pkg: ScriptPathSigningPackage, expected: Uint8Array): void {
   if (!equalBytes(expected, hexToBytes(pkg.transcript))) {
     throw new CTSError(
-      'Signing package does not match this transaction: its inputs, outputs or their order moved since it was extracted',
+      'Signing package does not match this transaction: its inputs, outputs or their order moved since it was created',
     );
   }
 }
@@ -544,7 +544,7 @@ function spendWitness(
   const leaf = parseNutrootLeaf(hexToBytes(spend.leaf));
   if (leaf.type === 'hashlock' && preimage === undefined) {
     throw new CTSError(
-      'A hashlock spend needs its preimage at merge: pass the plans the package was extracted with',
+      'A hashlock spend needs its preimage at merge: pass the plans the package was created with',
     );
   }
   const signatures = selectRequiredLeafSignatures(leaf, digest, spend.signatures);
@@ -588,11 +588,11 @@ export type ScriptPathApi = {
   /**
    * Builds a signing package for a swap preview's script path plans.
    */
-  extractSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
+  createSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
   /**
    * Builds a signing package for a melt preview's script path plans.
    */
-  extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+  createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
     preview: MeltPreview<TQuote>,
     plans: ScriptPathPlan[],
   ): ScriptPathSigningPackage;
@@ -603,7 +603,7 @@ export type ScriptPathApi = {
    * Prepare the mint with `config.deferQuoteSignatures`: `prepareMint` then leaves `signature`
    * unset, and `prepareBatchMint` leaves `null` for each quote it holds no key for.
    */
-  extractMintPackage(
+  createMintPackage(
     preview: MintPreview | BatchMintPreview,
     plans: ScriptPathQuotePlan[],
   ): ScriptPathSigningPackage;
@@ -612,8 +612,8 @@ export type ScriptPathApi = {
    * `signature`.
    *
    * @remarks
-   * Refuses if the preview moved since extraction, as {@link ScriptPathApi.mergeSwapPackage} does.
-   * `plans` supply any hashlock preimage.
+   * Refuses if the preview moved since the package was created, as
+   * {@link ScriptPathApi.mergeSwapPackage} does. `plans` supply any hashlock preimage.
    */
   mergeMintPackage<T extends MintPreview | BatchMintPreview>(
     pkg: ScriptPathSigningPackage,
@@ -643,8 +643,8 @@ export type ScriptPathApi = {
    * @remarks
    * Recomputes the digest from the preview and refuses if it moved: a package signed against one
    * set of outputs cannot be spent against another, and output order is part of that. `plans` are
-   * the ones the package was extracted with: a hashlock leaf takes its preimage from there, since
-   * the package never carries it.
+   * the ones the package was created with: a hashlock leaf takes its preimage from there, since the
+   * package never carries it.
    * @throws If the package does not belong to this preview, a spend is short of its leaf's
    *   signature threshold, or a hashlock spend has no preimage in `plans`.
    */
@@ -675,16 +675,16 @@ export type ScriptPathApi = {
  * Out-of-band signing for script path spends (draft signing package NUT).
  *
  * @remarks
- * Extract a package from a preview, send it to whoever holds the keys, merge the signatures back,
+ * Create a package from a preview, send it to whoever holds the keys, merge the signatures back,
  * then complete. The transaction is not in flight while signing happens, so the ceremony can
  * outlive the process: use this where a co-signer is a person or another device, and the `cosign`
  * hook on {@link ScriptPathPlan} where it is a service answering in seconds.
  * @experimental Follows the draft signing package NUT; may change before GA.
  */
 export const ScriptPath: ScriptPathApi = {
-  extractSwapPackage,
-  extractMeltPackage,
-  extractMintPackage,
+  createSwapPackage,
+  createMeltPackage,
+  createMintPackage,
   serializePackage,
   deserializePackage,
   signPackage,

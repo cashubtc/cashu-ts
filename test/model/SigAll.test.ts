@@ -142,9 +142,9 @@ describe('SigAll — input C case', () => {
   });
 });
 
-describe('SigAll — extractSwapPackage', () => {
+describe('SigAll — createSwapPackage', () => {
   test('produces valid package shape', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     expect(pkg.version).toBe('sigallA');
     expect(pkg.type).toBe('swap');
     expect(pkg.quote).toBeUndefined();
@@ -154,27 +154,27 @@ describe('SigAll — extractSwapPackage', () => {
 
   test('merges keepOutputs and sendOutputs in order', () => {
     const preview = makeSwapPreview();
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     // 1 keepOutput + 1 sendOutput = 2 outputs
     expect(pkg.outputs.length).toBe(2);
   });
 
   test('works with empty keepOutputs', () => {
     const preview = { ...makeSwapPreview(), keepOutputs: [] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     expect(pkg.outputs.length).toBe(1);
   });
 
   test('works with empty sendOutputs', () => {
     const preview = { ...makeSwapPreview(), sendOutputs: [] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     expect(pkg.outputs.length).toBe(1);
   });
 });
 
-describe('SigAll — extractMeltPackage', () => {
+describe('SigAll — createMeltPackage', () => {
   test('produces valid package shape', () => {
-    const pkg = SigAll.extractMeltPackage(makeMeltPreview());
+    const pkg = SigAll.createMeltPackage(makeMeltPreview());
     expect(pkg.version).toBe('sigallA');
     expect(pkg.type).toBe('melt');
     expect(pkg.quote).toBe('019218a3-7c4e-7f2b-9a1d-3e5f6a7b8c9d');
@@ -183,7 +183,7 @@ describe('SigAll — extractMeltPackage', () => {
   });
 
   test('includes quote id', () => {
-    const pkg = SigAll.extractMeltPackage(makeMeltPreview());
+    const pkg = SigAll.createMeltPackage(makeMeltPreview());
     expect(pkg.quote).toBe('019218a3-7c4e-7f2b-9a1d-3e5f6a7b8c9d');
   });
 });
@@ -212,7 +212,7 @@ describe('SigAll — serializePackage / deserializePackage', () => {
   });
 
   test('round-trip preserves melt quote', () => {
-    const pkg = SigAll.extractMeltPackage(makeMeltPreview());
+    const pkg = SigAll.createMeltPackage(makeMeltPreview());
     const parsed = SigAll.deserializePackage(SigAll.serializePackage(pkg));
     expect(parsed.quote).toBe('019218a3-7c4e-7f2b-9a1d-3e5f6a7b8c9d');
     expect(parsed.type).toBe('melt');
@@ -260,7 +260,7 @@ describe('SigAll — serializePackage / deserializePackage', () => {
   });
 
   test('serialization is deterministic', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     expect(SigAll.serializePackage(pkg)).toBe(SigAll.serializePackage(pkg));
   });
 
@@ -466,20 +466,20 @@ describe('SigAll — serializePackage / deserializePackage', () => {
 
 describe('SigAll — signPackage', () => {
   test('appends signatures to empty witness', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     expect(signed.witness?.signatures.length).toBeGreaterThan(0);
   });
 
   test('accumulates signatures across multiple signers (multi-party)', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const s1 = SigAll.signPackage(pkg, dummyPrivkey);
     const s2 = SigAll.signPackage(s1, dummyPrivkey);
     expect(s2.witness!.signatures.length).toBeGreaterThan(s1.witness!.signatures.length);
   });
 
   test('preserves existing witness signatures', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const existing = 'ab'.repeat(64);
     const withWitness = { ...pkg, witness: { signatures: [existing, 'not-a-signature'] } };
     const signed = SigAll.signPackage(withWitness, dummyPrivkey);
@@ -488,7 +488,7 @@ describe('SigAll — signPackage', () => {
   });
 
   test('a package built in memory serializes only its signature-shaped entries', () => {
-    const signed = SigAll.signPackage(SigAll.extractSwapPackage(makeSwapPreview()), dummyPrivkey);
+    const signed = SigAll.signPackage(SigAll.createSwapPackage(makeSwapPreview()), dummyPrivkey);
     const [ours] = signed.witness!.signatures;
     const padded = { ...signed, witness: { signatures: ['junk', ours] } };
     const parsed = SigAll.deserializePackage(SigAll.serializePackage(padded));
@@ -496,7 +496,7 @@ describe('SigAll — signPackage', () => {
   });
 
   test('a package whose signatures are not an array is refused', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const broken = { ...pkg, witness: { signatures: 'junk' } } as unknown as typeof pkg;
     for (const use of [
       () => SigAll.signPackage(broken, dummyPrivkey),
@@ -509,7 +509,7 @@ describe('SigAll — signPackage', () => {
 
   test('a package built in memory merges only its signature-shaped entries', () => {
     const preview = makeSwapPreview();
-    const signed = SigAll.signPackage(SigAll.extractSwapPackage(preview), dummyPrivkey);
+    const signed = SigAll.signPackage(SigAll.createSwapPackage(preview), dummyPrivkey);
     const [ours] = signed.witness!.signatures;
     const padded = { ...signed, witness: { signatures: ['junk', ours] } };
     const merged = SigAll.mergeSwapPackage(padded, preview);
@@ -519,7 +519,7 @@ describe('SigAll — signPackage', () => {
   });
 
   test('does not mutate original package', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     SigAll.signPackage(pkg, dummyPrivkey);
     expect(pkg.witness).toBeUndefined();
   });
@@ -620,7 +620,7 @@ describe('SigAll — signPackage', () => {
   });
 
   test('rejects a key the lock does not name', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     expect(() => SigAll.signPackage(pkg, otherPrivkey)).toThrow(/Signature not required/);
   });
 
@@ -654,7 +654,7 @@ describe('SigAll — signDigest', () => {
 describe('SigAll — mergeSwapPackage', () => {
   test('injects signatures into first proof witness', () => {
     const preview = makeSwapPreview();
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     expect(merged.inputs[0].witness).toBeDefined();
@@ -664,7 +664,7 @@ describe('SigAll — mergeSwapPackage', () => {
   test('only modifies first proof', () => {
     const secondProof: Proof = { ...dummyProof, id: 'second' };
     const preview = { ...makeSwapPreview(), inputs: [dummyProof, secondProof] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     expect(merged.inputs[1].witness).toBeUndefined();
@@ -675,7 +675,7 @@ describe('SigAll — mergeSwapPackage', () => {
     const existingWitness: P2PKWitness = { signatures: [existing, 'not-a-signature'] };
     const proofWithWitness: Proof = { ...dummyProof, witness: existingWitness };
     const preview = { ...makeSwapPreview(), inputs: [proofWithWitness] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     const sigs = (merged.inputs[0].witness as P2PKWitness).signatures;
@@ -689,7 +689,7 @@ describe('SigAll — mergeSwapPackage', () => {
     const witnessStr = JSON.stringify({ signatures: [existing] });
     const proofWithStringWitness: Proof = { ...dummyProof, witness: witnessStr };
     const preview = { ...makeSwapPreview(), inputs: [proofWithStringWitness] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     const sigs = (merged.inputs[0].witness as P2PKWitness).signatures;
@@ -699,21 +699,21 @@ describe('SigAll — mergeSwapPackage', () => {
   test('handles malformed string witness gracefully', () => {
     const proofWithBadWitness: Proof = { ...dummyProof, witness: 'not-valid-json' };
     const preview = { ...makeSwapPreview(), inputs: [proofWithBadWitness] };
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     expect(() => SigAll.mergeSwapPackage(signed, preview)).not.toThrow();
   });
 
   test('throws if no signatures in package', () => {
     const preview = makeSwapPreview();
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     expect(() => SigAll.mergeSwapPackage(pkg, preview)).toThrow('No signatures to merge');
   });
 
   test('refuses a merge that would take the witness past the signature limit', () => {
     const sigs = (n: number) => Array.from({ length: n }, () => 'ab'.repeat(64));
     const preview = makeSwapPreview();
-    const atLimit = { ...SigAll.extractSwapPackage(preview), witness: { signatures: sigs(64) } };
+    const atLimit = { ...SigAll.createSwapPackage(preview), witness: { signatures: sigs(64) } };
     expect(SigAll.mergeSwapPackage(atLimit, preview).inputs[0].witness).toBeDefined();
 
     const held = { ...preview, inputs: [{ ...dummyProof, witness: { signatures: sigs(1) } }] };
@@ -724,7 +724,7 @@ describe('SigAll — mergeSwapPackage', () => {
 describe('SigAll — mergeMeltPackage', () => {
   test('injects signatures into first proof witness', () => {
     const preview = makeMeltPreview();
-    const pkg = SigAll.extractMeltPackage(preview);
+    const pkg = SigAll.createMeltPackage(preview);
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
     const merged = SigAll.mergeMeltPackage(signed, preview);
     expect(merged.inputs[0].witness).toBeDefined();
@@ -733,7 +733,7 @@ describe('SigAll — mergeMeltPackage', () => {
 
   test('throws if no signatures in package', () => {
     const preview = makeMeltPreview();
-    const pkg = SigAll.extractMeltPackage(preview);
+    const pkg = SigAll.createMeltPackage(preview);
     expect(() => SigAll.mergeMeltPackage(pkg, preview)).toThrow('No signatures to merge');
   });
 });
@@ -741,7 +741,7 @@ describe('SigAll — mergeMeltPackage', () => {
 describe('SigAll — full transport roundtrip', () => {
   test('swap: extract → serialize → deserialize → sign → merge', () => {
     const preview = makeSwapPreview();
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     const encoded = SigAll.serializePackage(pkg);
     const decoded = SigAll.deserializePackage(encoded);
     const signed = SigAll.signPackage(decoded, dummyPrivkey);
@@ -751,7 +751,7 @@ describe('SigAll — full transport roundtrip', () => {
 
   test('melt: extract → serialize → deserialize → sign → merge', () => {
     const preview = makeMeltPreview();
-    const pkg = SigAll.extractMeltPackage(preview);
+    const pkg = SigAll.createMeltPackage(preview);
     const encoded = SigAll.serializePackage(pkg);
     const decoded = SigAll.deserializePackage(encoded);
     const signed = SigAll.signPackage(decoded, dummyPrivkey);
@@ -890,23 +890,23 @@ describe('SigAll — deserializePackage input/output shape guards', () => {
   });
 });
 
-describe('SigAll — extractSwapPackage output-list fallbacks', () => {
+describe('SigAll — createSwapPackage output-list fallbacks', () => {
   test('treats missing keepOutputs as no keep outputs', () => {
     const preview = { ...makeSwapPreview(), keepOutputs: undefined } as unknown as SwapPreview;
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     expect(pkg.outputs.length).toBe(1); // sendOutputs only
   });
 
   test('treats missing sendOutputs as no send outputs', () => {
     const preview = { ...makeSwapPreview(), sendOutputs: undefined } as unknown as SwapPreview;
-    const pkg = SigAll.extractSwapPackage(preview);
+    const pkg = SigAll.createSwapPackage(preview);
     expect(pkg.outputs.length).toBe(1); // keepOutputs only
   });
 });
 
 describe('SigAll — mergeSignatures edge cases', () => {
   test('returns proofs unchanged when there are no inputs', () => {
-    const signed = SigAll.signPackage(SigAll.extractSwapPackage(makeSwapPreview()), dummyPrivkey);
+    const signed = SigAll.signPackage(SigAll.createSwapPackage(makeSwapPreview()), dummyPrivkey);
     const preview = { ...makeSwapPreview(), inputs: [] };
     let merged: SwapPreview | undefined;
     expect(() => {
@@ -917,7 +917,7 @@ describe('SigAll — mergeSignatures edge cases', () => {
 
   test('does not inject spurious signatures when the first proof has no witness', () => {
     const preview = makeSwapPreview();
-    const signed = SigAll.signPackage(SigAll.extractSwapPackage(preview), dummyPrivkey);
+    const signed = SigAll.signPackage(SigAll.createSwapPackage(preview), dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     const sigs = (merged.inputs[0].witness as P2PKWitness).signatures!;
     // Exactly the package signatures, nothing prepended.
@@ -931,7 +931,7 @@ describe('SigAll — mergeSignatures edge cases', () => {
       witness: { preimage: 'deadbeef', signatures: ['x'] },
     };
     const preview = { ...makeSwapPreview(), inputs: [proofWithPreimage] };
-    const signed = SigAll.signPackage(SigAll.extractSwapPackage(preview), dummyPrivkey);
+    const signed = SigAll.signPackage(SigAll.createSwapPackage(preview), dummyPrivkey);
     const merged = SigAll.mergeSwapPackage(signed, preview);
     expect((merged.inputs[0].witness as { preimage?: string }).preimage).toBe('deadbeef');
   });
@@ -941,7 +941,7 @@ describe('SigAll — signing binds to package contents', () => {
   const signerPubkey = () => bytesToHex(getPubKeyFromPrivKey(hexToBytes(dummyPrivkey)));
 
   test('signPackage emits one signature, verifiable over the recomputed v0 digest', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
 
     expect(signed.witness?.signatures).toHaveLength(1);
@@ -950,7 +950,7 @@ describe('SigAll — signing binds to package contents', () => {
   });
 
   test('signPackage does not sign the amount-blind concat of secrets and B_ values', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
 
     const concat = pkg.inputs.map((i) => i.secret).join('') + pkg.outputs.map((o) => o.B_).join('');
@@ -961,7 +961,7 @@ describe('SigAll — signing binds to package contents', () => {
   });
 
   test('a digests field smuggled into the package is ignored by sign and serialize', () => {
-    const pkg = SigAll.extractSwapPackage(makeSwapPreview());
+    const pkg = SigAll.createSwapPackage(makeSwapPreview());
     const dirty = {
       ...pkg,
       digests: { current: '00'.repeat(32), legacy: '11'.repeat(32) },
@@ -977,7 +977,7 @@ describe('SigAll — signing binds to package contents', () => {
   });
 
   test('signPackage binds the melt quote', () => {
-    const pkg = SigAll.extractMeltPackage(makeMeltPreview());
+    const pkg = SigAll.createMeltPackage(makeMeltPreview());
     const signed = SigAll.signPackage(pkg, dummyPrivkey);
 
     const withQuote = SigAll.computeDigests(pkg.inputs, pkg.outputs, pkg.quote).v0;
@@ -993,7 +993,7 @@ describe('SigAll — signing binds to package contents', () => {
 
 describe('SigAll — transport format', () => {
   test('serializePackage emits the sigallA prefix and no digests', () => {
-    const encoded = SigAll.serializePackage(SigAll.extractSwapPackage(makeSwapPreview()));
+    const encoded = SigAll.serializePackage(SigAll.createSwapPackage(makeSwapPreview()));
     expect(encoded.startsWith('sigallA')).toBe(true);
     expect(JSON.stringify(SigAll.deserializePackage(encoded))).not.toContain('digests');
   });
@@ -1014,7 +1014,7 @@ describe('SigAll — transport format', () => {
   });
 
   test('rejects a melt package without a quote', () => {
-    const pkg = SigAll.extractMeltPackage(makeMeltPreview());
+    const pkg = SigAll.createMeltPackage(makeMeltPreview());
     const encoded = SigAll.serializePackage({ ...pkg, quote: undefined });
     expect(() => SigAll.deserializePackage(encoded)).toThrow(/quote/);
   });

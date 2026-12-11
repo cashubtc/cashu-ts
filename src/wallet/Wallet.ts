@@ -3991,7 +3991,7 @@ class Wallet {
    *
    * - Any quote without a pubkey is considered unlocked. Pass `pubkey` for locked quotes.
    * - With `config.deferQuoteSignatures` on a v3 keyset, a locked quote no `privkey` matches gets
-   *   `null`, for `ScriptPath.extractMintPackage` to fill.
+   *   `null`, for `ScriptPath.createMintPackage` to fill.
    * - Check all quotes are in the PAID state. If any quote is unpaid, the entire batch will fail.
    *
    * @param method Payment method identifier (e.g., 'bolt11', 'bolt12').
