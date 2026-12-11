@@ -730,18 +730,6 @@ export class PaymentRequestBuilder {
   private _transports: PaymentRequestTransport[] = [];
   private _nut10?: NUT10Option;
   private _nutroot?: NutrootRequestOption;
-  private _omitted: { nut10?: string; nutroot?: string } = {};
-
-  /**
-   * Why the last `lock()` left an encoding out, per encoding; empty when nothing was dropped.
-   *
-   * @remarks
-   * Lets a caller tell a deliberate omission (eg no `nut10` for blinded keys) from a bug, and show
-   * the reason. Reset by the next `lock()`.
-   */
-  get omitted(): Readonly<{ nut10?: string; nutroot?: string }> {
-    return { ...this._omitted };
-  }
   private _methods: Array<{ method: string; fee?: AmountLike }> = [];
 
   /**
@@ -864,51 +852,56 @@ export class PaymentRequestBuilder {
   }
 
   /**
-   * Sets the locking condition from semantic {@link LockOptions}, a {@link LockBuilder}, or wire
-   * {@link P2PKOptions}. Replaces any condition set earlier.
+   * Sets the request's lock, replacing any set earlier.
    *
    * @remarks
-   * Semantic input is encoded as `nutroot` (the current spec) and, while `legacy` is not `false`,
-   * also as `nut10` so payers that predate v3 can pay: a NUT-18 transition measure. Wire
-   * `P2PKOptions` target `nut10` alone; `requestNutroot()` makes a deliberately v3-only request.
-   * @throws If no permitted encoding can express the lock, or a wire lock is invalid.
+   * Writes both options: `nutroot` (v3 keysets) and `nut10` (pre-v3). `legacy: false` writes
+   * `nutroot` only, `legacy: true` writes `nut10` only. Wire `P2PKOptions` write `nut10` only.
+   * @throws If an option cannot express the lock.
    */
   lock(lock: LockOptions | LockBuilder | P2PKOptions, opts?: { legacy?: boolean }): this {
+    if (opts !== undefined && (opts === null || typeof opts !== 'object')) {
+      throw new CTSError('lock: options must be an object');
+    }
+    const legacy = opts?.legacy;
+    if (legacy !== undefined && typeof legacy !== 'boolean') {
+      throw new CTSError('lock: legacy must be a boolean');
+    }
     const semantic = asLockOptions(lock);
-    this._omitted = {};
     if (!semantic) {
+      if (legacy === false) {
+        throw new CTSError('lock: P2PKOptions are a nut10 lock, so legacy: false does not apply');
+      }
       this._nut10 = p2pkOptionsToPRNut10(lock as P2PKOptions);
       this._nutroot = undefined;
       return this;
     }
-    const omitted: { nut10?: string; nutroot?: string } = {};
-    const tryEncode = <T>(key: keyof typeof omitted, encode: () => T): T | undefined => {
+    const wantsNutroot = legacy !== true;
+    const wantsNut10 = legacy !== false;
+    // Encode before writing, so a refused lock leaves the builder as it was.
+    let nutroot: NutrootRequestOption | undefined;
+    let nut10: NUT10Option | undefined;
+    if (wantsNutroot) {
       try {
-        return encode();
+        nutroot = checkedNutrootRequest(encodeNutrootRequest(semantic));
       } catch (e) {
-        omitted[key] = e instanceof Error ? e.message : String(e);
-        return undefined;
+        throw lockMisfit('nutroot', e);
       }
-    };
-    const nut10 =
-      opts?.legacy === false
-        ? undefined
-        : tryEncode('nut10', () => p2pkOptionsToPRNut10(lockToP2PKOptions(semantic)));
-    const nutroot = tryEncode('nutroot', () => encodeNutrootRequest(semantic));
-    if (!nut10 && !nutroot) {
-      throw new CTSError(
-        `lock fits no permitted request encoding: ${Object.values(omitted).join('; ')}`,
-      );
     }
-    this._omitted = omitted;
+    if (wantsNut10) {
+      try {
+        nut10 = p2pkOptionsToPRNut10(lockToP2PKOptions(semantic));
+      } catch (e) {
+        throw lockMisfit('nut10', e);
+      }
+    }
+    this._nutroot = nutroot;
     this._nut10 = nut10;
-    this._nutroot = undefined;
-    if (nutroot) this.requestNutroot(nutroot);
     return this;
   }
 
   /**
-   * Sets the `nut10` locking condition verbatim, for kinds `lock()` cannot express.
+   * Sets the `nut10` option by hand, for kinds `lock()` cannot express. Leaves `nutroot` as it is.
    */
   nut10(option: NUT10Option): this {
     this._nut10 = copyNut10(option);
@@ -916,7 +909,8 @@ export class PaymentRequestBuilder {
   }
 
   /**
-   * Requests nutroot (v3 keyset) outputs derived to `receiverKey`, optionally under a tree.
+   * Sets the `nutroot` option by hand: v3 outputs derived to `receiverKey`, optionally under a
+   * tree. Leaves `nut10` as it is.
    *
    * @remarks
    * NUT-28: the receiver key is blinded at slot 0 by the payer, so one request can be reused
@@ -926,39 +920,12 @@ export class PaymentRequestBuilder {
    * @throws If the receiver key is not a valid point, a leaf is unparsable, or a blind-me key is
    *   not one of the leaves' keys.
    */
-  requestNutroot(lock: NutrootRequestOption | LockOptions | LockBuilder): this {
+  nutroot(lock: NutrootRequestOption | LockOptions | LockBuilder): this {
     const semantic = asLockOptions(lock);
     const option: NutrootRequestOption = semantic
       ? encodeNutrootRequest(semantic)
       : (lock as NutrootRequestOption);
-    const nutroot: NutrootRequestOption = {
-      receiverKey: normalizeSecpPubkey(option.receiverKey),
-      ...(option.leaves?.length && { leaves: [...option.leaves] }),
-      ...(option.blindKeys?.length && {
-        blindKeys: option.blindKeys.map((k) => normalizeSecpPubkey(k)),
-      }),
-    };
-    if ((nutroot.leaves?.length ?? 0) > NUTROOT_MAX_TREE_LEAVES) {
-      throw new CTSError(`nutroot tree exceeds ${NUTROOT_MAX_TREE_LEAVES} leaves`);
-    }
-    // Validate here rather than at build(): a request nobody can pay is worth catching at the
-    // point the payee wrote it, not at the payer.
-    const treeKeys = new Set(
-      (nutroot.leaves ?? [])
-        .map((hex) => parseNutrootLeaf(hexToBytes(hex)))
-        .filter(isConditionLeaf)
-        .flatMap((leaf) => leaf.keys),
-    );
-    for (const key of nutroot.blindKeys ?? []) {
-      if (!treeKeys.has(key)) {
-        throw new CTSError(`blind-me key is not in the requested tree: ${key}`);
-      }
-    }
-    // NUT-18: with a NUMS key, `l` MUST hold at least one spendable leaf.
-    if (nutroot.receiverKey === NUTROOT_NUMS_KEY && treeKeys.size === 0) {
-      throw new CTSError('A NUMS receiver key requires a spendable leaf');
-    }
-    this._nutroot = nutroot;
+    this._nutroot = checkedNutrootRequest(option);
     return this;
   }
 
@@ -1014,6 +981,48 @@ function asLockOptions(
   }
   if ('kind' in lock || 'receiverKey' in lock) return undefined;
   return lock as LockOptions;
+}
+
+/**
+ * A nutroot request option, normalized, or a throw for one no payer could honor.
+ */
+function checkedNutrootRequest(option: NutrootRequestOption): NutrootRequestOption {
+  const nutroot: NutrootRequestOption = {
+    receiverKey: normalizeSecpPubkey(option.receiverKey),
+    ...(option.leaves?.length && { leaves: [...option.leaves] }),
+    ...(option.blindKeys?.length && {
+      blindKeys: option.blindKeys.map((k) => normalizeSecpPubkey(k)),
+    }),
+  };
+  if ((nutroot.leaves?.length ?? 0) > NUTROOT_MAX_TREE_LEAVES) {
+    throw new CTSError(`nutroot tree exceeds ${NUTROOT_MAX_TREE_LEAVES} leaves`);
+  }
+  // Validate here rather than at build(): a request nobody can pay is worth catching at the
+  // point the payee wrote it, not at the payer.
+  const treeKeys = new Set(
+    (nutroot.leaves ?? [])
+      .map((hex) => parseNutrootLeaf(hexToBytes(hex)))
+      .filter(isConditionLeaf)
+      .flatMap((leaf) => leaf.keys),
+  );
+  for (const key of nutroot.blindKeys ?? []) {
+    if (!treeKeys.has(key)) {
+      throw new CTSError(`blind-me key is not in the requested tree: ${key}`);
+    }
+  }
+  // NUT-18: with a NUMS key, `l` MUST hold at least one spendable leaf.
+  if (nutroot.receiverKey === NUTROOT_NUMS_KEY && treeKeys.size === 0) {
+    throw new CTSError('A NUMS receiver key requires a spendable leaf');
+  }
+  return nutroot;
+}
+
+/**
+ * The error for a lock that a request option cannot express.
+ */
+function lockMisfit(option: 'nutroot' | 'nut10', cause: unknown): CTSError {
+  const reason = (cause as Error).message;
+  return new CTSError(`lock does not fit a ${option} request: ${reason}`, { cause });
 }
 
 /**

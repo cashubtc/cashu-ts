@@ -1184,7 +1184,7 @@ describe('nutroot (v3) request marking', () => {
   test('round-trips through creqA, tags and all', () => {
     const pr = PaymentRequest.builder()
       .amount(8, 'sat')
-      .requestNutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
+      .nutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
       .build();
     const decoded = decodePaymentRequest(pr.toEncodedRequest());
     expect(decoded.nutroot).toEqual({
@@ -1193,7 +1193,7 @@ describe('nutroot (v3) request marking', () => {
       blindKeys: [alicePub],
     });
     // A request with no tree is the bare receiver-keyed case, and stays that way.
-    const bare = PaymentRequest.builder().requestNutroot({ receiverKey: carolPub }).build();
+    const bare = PaymentRequest.builder().nutroot({ receiverKey: carolPub }).build();
     expect(decodePaymentRequest(bare.toEncodedRequest()).nutroot).toEqual({
       receiverKey: carolPub,
     });
@@ -1201,7 +1201,7 @@ describe('nutroot (v3) request marking', () => {
 
   test('the option converts to sender-side derivation arguments', () => {
     const pr = PaymentRequest.builder()
-      .requestNutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
+      .nutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
       .build();
     expect(pr.toNutrootOptions()).toEqual({
       receiverKey: carolPub,
@@ -1213,7 +1213,7 @@ describe('nutroot (v3) request marking', () => {
 
   test('editing the raw form of a nutroot request does not change the request', () => {
     const pr = PaymentRequest.builder()
-      .requestNutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
+      .nutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
       .build();
     const expected = pr.toEncodedRequest();
     const raw = pr.toRawRequest();
@@ -1224,9 +1224,9 @@ describe('nutroot (v3) request marking', () => {
 
   test('more than eight requested leaves are refused when authored and parsed', () => {
     const leaves = new Array(9).fill(leafAfter);
-    expect(() =>
-      PaymentRequest.builder().requestNutroot({ receiverKey: carolPub, leaves }),
-    ).toThrow(/exceeds 8 leaves/);
+    expect(() => PaymentRequest.builder().nutroot({ receiverKey: carolPub, leaves })).toThrow(
+      /exceeds 8 leaves/,
+    );
     expect(() =>
       new PaymentRequest({ nutroot: { receiverKey: carolPub, leaves } }).toNutrootOptions(),
     ).toThrow(/exceeds 8 leaves/);
@@ -1235,16 +1235,16 @@ describe('nutroot (v3) request marking', () => {
   test('the receiver key is validated and case-canonicalized, both directions', () => {
     const upper = '02' + carolPub.slice(2).toUpperCase();
     expect(
-      PaymentRequest.builder().requestNutroot({ receiverKey: upper }).build().nutroot?.receiverKey,
+      PaymentRequest.builder().nutroot({ receiverKey: upper }).build().nutroot?.receiverKey,
     ).toBe(carolPub);
     // A foreign request carrying the upper-case form canonicalizes on the way out.
     expect(
       new PaymentRequest({ nutroot: { receiverKey: upper } }).toNutrootOptions()?.receiverKey,
     ).toBe(carolPub);
     // x-only is rejected here as everywhere: the prepend-02 convention is the caller's to apply.
-    expect(() =>
-      PaymentRequest.builder().requestNutroot({ receiverKey: carolPub.slice(2) }),
-    ).toThrow(/x-only/);
+    expect(() => PaymentRequest.builder().nutroot({ receiverKey: carolPub.slice(2) })).toThrow(
+      /x-only/,
+    );
     expect(() => new PaymentRequest({ nutroot: { receiverKey: '' } }).toNutrootOptions()).toThrow(
       /missing its receiver key/,
     );
@@ -1252,7 +1252,7 @@ describe('nutroot (v3) request marking', () => {
 
   test('a blind-me key outside the requested tree is refused when authored', () => {
     expect(() =>
-      PaymentRequest.builder().requestNutroot({
+      PaymentRequest.builder().nutroot({
         receiverKey: carolPub,
         leaves: [leafAfter],
         blindKeys: [carolPub],
@@ -1317,12 +1317,12 @@ describe('nutroot (v3) request marking', () => {
   test('a NUMS receiver key must come with leaves, but needs no blind-me key', () => {
     const numsKey = '0250929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0';
     // Authoring: refused without leaves, since nothing else could spend a proof with no key path.
-    expect(() => PaymentRequest.builder().requestNutroot({ receiverKey: numsKey })).toThrow(
+    expect(() => PaymentRequest.builder().nutroot({ receiverKey: numsKey })).toThrow(
       /requires a spendable leaf/,
     );
     // The payer's per-output offset supplies uniqueness, so no blind-me tag is needed.
     const pr = PaymentRequest.builder()
-      .requestNutroot({ receiverKey: numsKey, leaves: [leafAfter] })
+      .nutroot({ receiverKey: numsKey, leaves: [leafAfter] })
       .build();
     expect(decodePaymentRequest(pr.toEncodedRequest()).toNutrootOptions()?.receiverKey).toBe(
       numsKey,
@@ -1334,7 +1334,7 @@ describe('nutroot (v3) request marking', () => {
     // A commit leaf is no spend path, so a tree of only those is refused the same way (NUT-18).
     const commitLeaf = '0004' + '080020' + '11'.repeat(32);
     expect(() =>
-      PaymentRequest.builder().requestNutroot({ receiverKey: numsKey, leaves: [commitLeaf] }),
+      PaymentRequest.builder().nutroot({ receiverKey: numsKey, leaves: [commitLeaf] }),
     ).toThrow(/requires a spendable leaf/);
     expect(() =>
       new PaymentRequest({
@@ -1350,7 +1350,7 @@ describe('nutroot (v3) request marking', () => {
     const numsKey = '0250929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0';
     const pr = PaymentRequest.builder()
       .amount(8, 'sat')
-      .requestNutroot({ receiverKey: numsKey, leaves: [leafAfter], blindKeys: [alicePub] })
+      .nutroot({ receiverKey: numsKey, leaves: [leafAfter], blindKeys: [alicePub] })
       .build();
     expect(pr.toEncodedRequest()).toBe(specVector);
     const decoded = decodePaymentRequest(specVector);
@@ -1364,7 +1364,7 @@ describe('nutroot (v3) request marking', () => {
   test('creqB round-trips the option under NUT-26 tag 0x0b', () => {
     const pr = PaymentRequest.builder()
       .amount(8, 'sat')
-      .requestNutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
+      .nutroot({ receiverKey: carolPub, leaves: [leafAfter], blindKeys: [alicePub] })
       .build();
     const encoded = pr.toEncodedCreqB();
     expect(encoded.startsWith('CREQB1')).toBe(true);
@@ -1377,7 +1377,7 @@ describe('nutroot (v3) request marking', () => {
     expect(decoded.amount?.toNumber()).toBe(8);
     expect(decoded.unit).toBe('sat');
     // The bare receiver-keyed request survives too, with no leaves or blind keys materializing.
-    const bare = PaymentRequest.builder().requestNutroot({ receiverKey: carolPub }).build();
+    const bare = PaymentRequest.builder().nutroot({ receiverKey: carolPub }).build();
     expect(decodePaymentRequest(bare.toEncodedCreqB()).nutroot).toEqual({ receiverKey: carolPub });
   });
 });
