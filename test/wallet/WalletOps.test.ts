@@ -463,6 +463,9 @@ describe('WalletOps builders', () => {
       wallet.keysetId = `02${'ab'.repeat(32)}`;
       await ops.sendToRequest(mixed, proofs).run();
       expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
+      // An unlocked request sends unlocked from a v3 keyset too.
+      await ops.sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat' }), proofs).run();
+      expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
       wallet.keysetId = '00ad268c4d1f5826';
     });
 
