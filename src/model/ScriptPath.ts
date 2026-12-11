@@ -17,6 +17,7 @@ import {
   parseNutrootLeaf,
   readDisclosedTree,
   readTlvRecords,
+  selectLeafSignatures,
   selectRequiredLeafSignatures,
   slotKeysByBlindedPubkey,
   type NutrootConditionLeaf,
@@ -424,6 +425,37 @@ function assertSpendNamesInput(spend: ScriptPathSpendRequest, container: Uint8Ar
   }
 }
 
+function combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage {
+  const [first, ...rest] = pkgs;
+  if (!first) {
+    throw new CTSError('combinePackages needs at least one signing package');
+  }
+  const leaves = assertValidPackage(first);
+  const digests = packageScriptDigests(first);
+  // Copies of one package differ only in their signatures.
+  const shape = (pkg: ScriptPathSigningPackage) =>
+    JSON.stringify([
+      pkg.transcript.toLowerCase(),
+      pkg.spends.map((s) => [s.input, s.secret, s.leaf, s.control, s.E, s.slots]),
+    ]).toLowerCase();
+  for (const pkg of rest) {
+    assertValidPackage(pkg);
+    if (shape(pkg) !== shape(first)) {
+      throw new CTSError('combinePackages: the packages are not copies of one package');
+    }
+  }
+  // Per spend, pool every copy's signatures and keep one valid signature per leaf key, in key order.
+  const spends = first.spends.map((spend, i) => ({
+    ...spend,
+    signatures: selectLeafSignatures(
+      leaves[i],
+      digests[i],
+      pkgs.flatMap((pkg) => pkg.spends[i].signatures.map((sig) => sig.toLowerCase())),
+    ),
+  }));
+  return { ...first, spends };
+}
+
 function signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage {
   const leaves = assertValidPackage(pkg);
   const digests = packageScriptDigests(pkg);
@@ -629,6 +661,14 @@ export type ScriptPathApi = {
    */
   deserializePackage(input: string): ScriptPathSigningPackage;
   /**
+   * Combines copies of one package signed by different signers into one.
+   *
+   * @remarks
+   * Keeps one valid signature per leaf key. Lets signers sign in parallel instead of in turn.
+   * @throws If the packages are not copies of one package, eg built from different previews.
+   */
+  combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
+  /**
    * Signs every spend in the package whose leaf names a key derived from `privkey`.
    *
    * @remarks
@@ -688,6 +728,7 @@ export const ScriptPath: ScriptPathApi = {
   serializePackage,
   deserializePackage,
   signPackage,
+  combinePackages,
   mergeSwapPackage,
   mergeMeltPackage,
   mergeMintPackage,

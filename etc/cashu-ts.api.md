@@ -2461,6 +2461,7 @@ export type ScriptPathApi = {
     mergeMintPackage<T extends MintPreview | BatchMintPreview>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
     serializePackage(pkg: ScriptPathSigningPackage): string;
     deserializePackage(input: string): ScriptPathSigningPackage;
+    combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
     mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
