@@ -157,7 +157,7 @@ describe('PaymentRequestBuilder', () => {
     expect(parseNutrootLeafHex(both.nutroot!.leaves![0])).toEqual({
       type: 'after',
       n: 1,
-      time: 2085000000,
+      time: 2085000001, // the leaf opens at its time, the tag after it
       keys: [PUBKEY2],
     });
     expect(both.nut10?.data).toBe(PUBKEY);

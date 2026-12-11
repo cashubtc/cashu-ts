@@ -57,7 +57,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       lockToNutrootOptions({ mainKeys: [PUB_A], locktime: TIME, refundKeys: [PUB_R] }),
     ).toEqual({
       receiverKey: PUB_A,
-      leaves: [{ type: 'after', n: 1, time: TIME, keys: [PUB_R] }],
+      leaves: [{ type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] }],
     });
   });
 
@@ -71,7 +71,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       }),
     ).toEqual({
       receiverKey: PUB_A,
-      leaves: [{ type: 'after', n: 2, time: TIME, keys: [PUB_R, PUB_B] }],
+      leaves: [{ type: 'after', n: 2, time: TIME + 1, keys: [PUB_R, PUB_B] }],
     });
   });
 
@@ -101,7 +101,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [
         { type: 'hashlock', n: 2, hash: HASH, keys: [PUB_A, PUB_B] },
-        { type: 'after', n: 1, time: TIME, keys: [PUB_R] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] },
       ],
     });
   });
@@ -143,7 +143,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [
         { type: 'threshold', n: 1, keys: [PUB_A, PUB_B] },
-        { type: 'after', n: 1, time: TIME, keys: [PUB_B, PUB_R] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_B, PUB_R] },
       ],
       blindKeys: [PUB_A, PUB_B, PUB_R],
     });
@@ -253,7 +253,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [
         { type: 'threshold', n: 1, keys: [PUB_A] },
-        { type: 'after', n: 1, time: TIME, keys: [PUB_R] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] },
       ],
     });
   });
@@ -434,7 +434,7 @@ describe('nutrootToLockOptions (readable conditions)', () => {
     });
     expect(nutrootToLockOptions(encoded)).toEqual({
       mainKeys: [PUB_A],
-      leaves: [{ type: 'after', n: 1, time: TIME, keys: [PUB_R] }],
+      leaves: [{ type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] }],
     });
   });
 
@@ -530,7 +530,7 @@ describe('Wallet.createOutputData lock chokepoint', () => {
     expect(parseNutrootLeaf(hexToBytes(tree![0]))).toEqual({
       type: 'after',
       n: 1,
-      time: TIME,
+      time: TIME + 1,
       keys: [PUB_R],
     });
   });

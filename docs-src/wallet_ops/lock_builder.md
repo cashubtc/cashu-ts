@@ -30,6 +30,8 @@ Keys must be 33-byte compressed hex and on the secp256k1 curve (NUT-11); a 32-by
 
 Shapes only one encoding can express refuse at encode time, naming the reason: extra tags, anyone-after-locktime, and keyless hashlocks do not fit v3; explicit leaves and partial blind lists do not fit pre-v3. See the [v5 migration guide](../../migration-5.0.0.md) for the full matrix.
 
+A locktime means the same on both keyset families: the refund path opens once the clock is past it. NUT-11 already reads a `locktime` tag that way; a v3 `after` leaf opens at its own time, so `lockUntil(T)` is written as a leaf at `T + 1`.
+
 A leaf for `addLeaf` is one of four shapes, told apart by `type`, so a missing `time` or a stray `hash` is a compile error:
 
 ```ts
