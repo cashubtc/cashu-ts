@@ -356,7 +356,8 @@ export type MeltProofsConfig = {
   onCountersReserved?: OnCountersReserved;
   /**
    * Request NUT-08 blank outputs so the mint can return unspent fee reserve. Defaults to true. Set
-   * false to forfeit the change, which also permits melting on an inactive keyset.
+   * false to forfeit the change, which also permits melting on an inactive keyset or when the mint
+   * has no active keyset for the wallet's unit.
    */
   nut08Change?: boolean;
   /**
