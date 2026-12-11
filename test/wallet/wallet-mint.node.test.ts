@@ -463,7 +463,9 @@ describe('requestTokens', () => {
 
     // A pre-v3 batch has no signing package to defer to, so it still needs a key.
     await expect(
-      wallet.prepareBatchMint('bolt11', [{ amount: 3, quote: quoteA }], { signingPackage: true }),
+      wallet.prepareBatchMint('bolt11', [{ amount: 3, quote: quoteA }], {
+        deferQuoteSignatures: true,
+      }),
     ).rejects.toThrow(/recoverQuoteLockKey/);
   });
 
@@ -786,7 +788,7 @@ describe('requestTokens', () => {
         /recoverQuoteLockKey/,
       );
       const preview = await wallet.prepareMint('bolt11', 1, lockedQuote(), {
-        signingPackage: true,
+        deferQuoteSignatures: true,
       });
       expect(preview.signature).toBeUndefined();
       const otherKey = '03'.repeat(32);
@@ -801,7 +803,7 @@ describe('requestTokens', () => {
           { amount: 1, quote: lockedQuote() },
           { amount: 1, quote: other },
         ],
-        { privkey: otherKey, signingPackage: true },
+        { privkey: otherKey, deferQuoteSignatures: true },
       );
       // The quote no key matches waits for its package; the other is signed.
       expect(batch.signatures?.[0]).toBeNull();

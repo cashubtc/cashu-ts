@@ -329,13 +329,13 @@ export type MintProofsConfig = {
    */
   sign?: (request: MintQuoteSignRequest) => Promise<string>;
   /**
-   * Leave a locked v3 quote that no `privkey` or `sign` covers unsigned (`null` in a batch), for
-   * `ScriptPath.extractMintPackage` to fill. Without it, a missing key fails fast. Complete the
-   * preview only after `ScriptPath.mergeMintPackage`: the mint rejects an unsigned locked quote.
+   * By default, prepare throws if a locked quote has no signature. Set this to defer that check, so
+   * cosigners can sign through a signing package (`ScriptPath.extractMintPackage`) before you
+   * complete.
    *
    * @experimental Follows the draft signing package NUT; may change before GA.
    */
-  signingPackage?: boolean;
+  deferQuoteSignatures?: boolean;
   proofsWeHave?: Array<Pick<ProofLike, 'amount'>>;
   onCountersReserved?: OnCountersReserved;
   /**
