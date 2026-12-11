@@ -72,6 +72,10 @@ export type Proof = {
  * object is re-encoded, but are not part of its JSON form: a stored proof loses them.
  */
 export type SpendInfo = {
+  /**
+   * PRIVATE key for a bearer key path (32-byte hex). Differs from the public `K` by case alone: do
+   * not keep spend info in a store that folds key case.
+   */
   k?: string;
   E?: string;
   /**

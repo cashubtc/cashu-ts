@@ -844,7 +844,7 @@ Pre-v3 keysets refuse `leaves` and a `blindKeys` list (NUT-11 blinds all keys or
 
 ### New in the semantic surface
 
-`LockBuilder.addLeaf()` adds explicit tree leaves beyond the NUT-11 vocabulary (eg multiple `after` leaves for staged reclaim), and `blindKeys(['02…'])` blinds a chosen subset of keys; both are v3-only shapes and refuse on a pre-v3 keyset. Converters bridge the boundaries: `p2pkToLockOptions()` for stored or wire `P2PKOptions`, `lockToP2PKOptions()` where NUT-11 is the required format, and `nutrootToLockOptions()` to read a proof's disclosed tree back as lock conditions.
+`LockBuilder.addLeaf()` adds explicit tree leaves beyond the NUT-11 vocabulary (eg multiple `after` leaves for staged reclaim), and `blindKeys(['02…'])` blinds a chosen subset of keys; both are v3-only shapes and refuse on a pre-v3 keyset. Converters bridge the boundaries: `p2pkToLockOptions()` for stored or wire `P2PKOptions`, `lockToP2PKOptions()` where NUT-11 is the required format, and `nutrootToLockOptions()` to read a nutroot lock (a payment request's `nutroot` option, or one you stored) back as lock conditions. It needs the receiver key, which a proof does not carry: to read a proof, use `wallet.spendOptions()`.
 
 ---
 

@@ -113,7 +113,8 @@ export class LockBuilder {
   }
 
   /**
-   * Sets the locktime: Unix seconds, epoch milliseconds, or a Date.
+   * Sets the locktime: Unix seconds, epoch milliseconds, or a Date. A second call replaces the
+   * first.
    */
   lockUntil(when: Date | number) {
     let seconds: number;
@@ -198,7 +199,8 @@ export class LockBuilder {
   }
 
   /**
-   * Adds a SHA-256 hashlock (NUT-14 HTLC semantics): a preimage is required alongside signatures.
+   * Adds a SHA-256 hashlock (NUT-14 HTLC semantics): a preimage is required alongside signatures. A
+   * lock holds one hashlock, so a second call replaces the first.
    *
    * @throws If the hashlock is not a 64-character hex string (SHA-256).
    */
