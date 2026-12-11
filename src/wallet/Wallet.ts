@@ -2226,9 +2226,11 @@ class Wallet {
     const nutrootOption = pr.toNutrootOptions();
     if (nutrootOption || pr.nut10) {
       const privkeys = this.receiverKeysFor(nutrootOption, opts?.privkey);
-      const nut10Lock = pr.nut10 ? pr.toP2PKOptions() : undefined;
+      // NUT-18: each proof follows the option for its keyset, so nut10 is read for a pre-v3 proof.
+      const nut10Lock =
+        pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) ? pr.toP2PKOptions() : undefined;
       this.failIf(
-        !!pr.nut10 && !nut10Lock,
+        !!pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) && !nut10Lock,
         `cannot check the request's nut10 lock kind '${pr.nut10?.kind}'`,
       );
       const cache = keyTrialCache();

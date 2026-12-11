@@ -448,6 +448,27 @@ describe('WalletOps builders', () => {
       ).not.toThrow();
     });
 
+    it('follows the option for its keyset when the other is one it cannot read', async () => {
+      const mixed = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        nut10: { kind: 'FROST', data: 'xyz' },
+        nutroot: {
+          receiverKey: '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
+        },
+      });
+      // A pre-v3 keyset follows nut10, which it cannot build.
+      expect(() => ops.sendToRequest(mixed, proofs)).toThrow(/nut10 lock kind 'FROST'/);
+      // A v3 keyset follows nutroot and does not read nut10.
+      wallet.keysetId = `02${'ab'.repeat(32)}`;
+      await ops.sendToRequest(mixed, proofs).run();
+      expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
+      // An unlocked request sends unlocked from a v3 keyset too.
+      await ops.sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat' }), proofs).run();
+      expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
+      wallet.keysetId = '00ad268c4d1f5826';
+    });
+
     it('honours a nutroot option, and follows the wallet keyset when both are published', async () => {
       const carolPub = '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9';
       const leafAfter =

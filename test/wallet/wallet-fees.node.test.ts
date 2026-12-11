@@ -580,6 +580,17 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     expect(
       wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)], 100, { privkey: priv(1) }),
     ).toBe(true);
+    // A nut10 option of a kind this wallet cannot read is not consulted for v3 proofs.
+    const mixed = new PaymentRequest({
+      id: 'v3-mixed',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'FROST', data: 'xyz' },
+      nutroot: { receiverKey: pub(1) },
+    });
+    expect(
+      wallet.isPaymentRequestSatisfied(mixed, [v3Proof(100, payee)], 100, { privkey: priv(1) }),
+    ).toBe(true);
     // The tree matches the (empty) request, but the key path is the payer's.
     expect(() =>
       wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payer)], 100, { privkey: priv(1) }),
