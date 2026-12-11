@@ -4,6 +4,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { hexToBytes, bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, test, expect } from 'vitest';
 
+import { nutrootScriptDigest as rootScriptDigest, schnorrVerifyDigest } from '../../src';
 import { taggedHash } from '../../src/crypto/core';
 import { deriveP2BKBlindedPubkeyAtSlot } from '../../src/crypto/NUT28';
 import {
@@ -509,6 +510,20 @@ describe('tweak math (vectors)', () => {
     expect(bytesToHex(scriptDigest)).toBe(vRefund.illustrative_script_digest);
     expect(
       schnorr.verify(sig61, scriptDigest, hexToBytes(vRefund.alice_refund_pub).subarray(1)),
+    ).toBe(true);
+  });
+
+  test('the package root exports the script digest, for checking a spent witness', () => {
+    const digest = rootScriptDigest(
+      hexToBytes(vRefund.illustrative_input_digest),
+      hexToBytes(vRefund.scriptpath_witness.leaf),
+    );
+    expect(
+      schnorrVerifyDigest(
+        vRefund.scriptpath_witness.signatures[0],
+        bytesToHex(digest),
+        vRefund.alice_refund_pub,
+      ),
     ).toBe(true);
   });
 });

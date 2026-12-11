@@ -196,6 +196,7 @@ export {
   parseNutrootLeafHex,
   serializeNutrootLeaf,
   serializeNutrootLeafHex,
+  nutrootScriptDigest,
   NUTROOT_LEAF_TYPE,
   isConditionLeaf,
   NUTROOT_NUMS_KEY,
