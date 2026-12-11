@@ -41,7 +41,8 @@ export type LockOptions = {
    */
   hashlock?: string;
   /**
-   * Unix seconds after which the refund path activates; the main path never expires.
+   * Unix seconds after which the refund path activates; the main path never expires. On v3 the
+   * refund is an `after` leaf at `locktime + 1`, since that leaf opens at its time.
    */
   locktime?: number;
   /**
@@ -138,7 +139,8 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
         `Refund threshold ${nRefund} exceeds the ${refundKeys.length} refund keys`,
       );
     }
-    leaves.push({ type: 'after', n: nRefund, time: lock.locktime, keys: refundKeys });
+    // An `after` leaf opens at `time` and a locktime expires after it, so the leaf is a second on.
+    leaves.push({ type: 'after', n: nRefund, time: lock.locktime + 1, keys: refundKeys });
   }
   leaves.push(...explicit);
   if (leaves.length > NUTROOT_MAX_TREE_LEAVES) {
