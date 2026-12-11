@@ -366,6 +366,17 @@ describe('lockToP2PKOptions (v2 encoder)', () => {
     ).toThrow(/v3|leaf|leaves/i);
   });
 
+  test('fields that do nothing do not stop a lock encoding', () => {
+    // An empty blind-me list blinds nothing, and refund settings are inert without a locktime.
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], blindKeys: [] })).toEqual({
+      kind: 'P2PK',
+      data: PUB_A,
+    });
+    expect(
+      lockToP2PKOptions({ mainKeys: [PUB_A], refundKeys: [PUB_R], requiredRefundSignatures: 2 }),
+    ).toEqual({ kind: 'P2PK', data: PUB_A });
+  });
+
   test('refuses a partial blind-me list: NUT-11 blinds all keys or none', () => {
     expect(() => lockToP2PKOptions({ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] })).toThrow(
       /blind/i,

@@ -184,7 +184,7 @@ export function lockToP2PKOptions(lock: LockOptions): P2PKOptions {
   if (lock.leaves?.length) {
     throw new CTSError('Leaf locks need a v3 keyset: NUT-11 tags cannot express a tree');
   }
-  if (Array.isArray(lock.blindKeys)) {
+  if (Array.isArray(lock.blindKeys) && lock.blindKeys.length > 0) {
     throw new CTSError('NUT-11 blinds all keys or none: a partial blind-me list needs a v3 keyset');
   }
   const mainKeys = (lock.mainKeys ?? []).map(lc);
@@ -192,7 +192,8 @@ export function lockToP2PKOptions(lock: LockOptions): P2PKOptions {
     throw new CTSError('At least one lock pubkey is required');
   }
   const rs = lock.requiredMainSignatures;
-  const rrs = lock.requiredRefundSignatures;
+  // Without a locktime the refund path never opens, so its threshold goes with its keys.
+  const rrs = lock.locktime !== undefined ? lock.requiredRefundSignatures : undefined;
   const refundKeys = lock.locktime !== undefined ? (lock.refundKeys ?? []).map(lc) : [];
   const conditions = {
     ...(lock.locktime !== undefined && { locktime: lock.locktime }),
