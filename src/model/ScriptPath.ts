@@ -290,11 +290,10 @@ function swapTranscript(preview: SwapPreview): Uint8Array {
 
 function meltTranscript<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
   preview: MeltPreview<TQuote>,
-  feeIndex?: number,
 ): Uint8Array {
   return payloadTranscript(preview.inputs, outputsForWire(preview.outputData), {
     quoteId: preview.quote.quote,
-    ...meltQuoteOutput(preview.quote, feeIndex),
+    ...meltQuoteOutput(preview.quote, preview.feeIndex),
   });
 }
 
@@ -308,9 +307,8 @@ function extractSwapPackage(
 function extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
   preview: MeltPreview<TQuote>,
   plans: ScriptPathPlan[],
-  feeIndex?: number,
 ): ScriptPathSigningPackage {
-  return buildPackage(preview.inputs, meltTranscript(preview, feeIndex), plans);
+  return buildPackage(preview.inputs, meltTranscript(preview), plans);
 }
 
 function serializePackage(pkg: ScriptPathSigningPackage): string {
@@ -438,8 +436,8 @@ function signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPath
       keys.push(privkey.toLowerCase());
     }
     if (spend.E !== undefined) {
-      // The slot hint is trust-free: a wrong slot simply fails to match, and the fallback matches
-      // by value over the whole slot space, which no leaf order or tree shape can defeat.
+      // A wrong slot hint fails to match and falls back to a scan of every slot; a hint that matches
+      // skips that scan, so a tampered hint can at worst withhold a signature.
       const matches = (slots: number | number[]) => {
         const blinded = slotKeysByBlindedPubkey(spend.E!, privkey, slots, cache);
         return leaf.keys.flatMap((key) => blinded.get(key)?.secretKey ?? []);
@@ -468,10 +466,9 @@ function mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | '
   pkg: ScriptPathSigningPackage,
   preview: MeltPreview<TQuote>,
   plans?: ScriptPathPlan[],
-  feeIndex?: number,
 ): MeltPreview<TQuote> {
   assertValidPackage(pkg);
-  assertMatches(pkg, meltTranscript(preview, feeIndex));
+  assertMatches(pkg, meltTranscript(preview));
   return { ...preview, inputs: applyWitnesses(pkg, preview.inputs, plans) };
 }
 
@@ -598,7 +595,6 @@ export type ScriptPathApi = {
   extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
     preview: MeltPreview<TQuote>,
     plans: ScriptPathPlan[],
-    feeIndex?: number,
   ): ScriptPathSigningPackage;
   /**
    * Builds a signing package for a mint preview's locked quotes.
@@ -664,7 +660,6 @@ export type ScriptPathApi = {
     pkg: ScriptPathSigningPackage,
     preview: MeltPreview<TQuote>,
     plans?: ScriptPathPlan[],
-    feeIndex?: number,
   ): MeltPreview<TQuote>;
   /**
    * The witness a merge would give one of the package's spends, without a preview.

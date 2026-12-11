@@ -1613,9 +1613,9 @@ describe('async melt preference body', () => {
 
     server.use(
       http.post(mintUrl + '/v1/melt/bolt11', async ({ request }) => {
-        const body = (await request.json()) as { quote: string; fee_index?: number };
+        const body = (await request.json()) as { quote: string; method_hint?: number };
         expect(body.quote).toBe(meltQuote.quote);
-        expect(body.fee_index).toBe(2);
+        expect(body.method_hint).toBe(2);
         return HttpResponse.json({
           quote: meltQuote.quote,
           amount: meltQuote.amount,
@@ -1633,9 +1633,34 @@ describe('async melt preference body', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    const res = await wallet.completeMelt(meltTxn, undefined, { extraPayload: { fee_index: 2 } });
+    const res = await wallet.completeMelt(meltTxn, undefined, { extraPayload: { method_hint: 2 } });
 
     expect(res.quote.quote).toBe(meltQuote.quote);
+  });
+
+  test('completeMelt refuses fee_index in extraPayload: it comes from the preview', async () => {
+    const meltQuote = {
+      quote: 'q-extra-fee',
+      amount: Amount.from(1),
+      unit: 'sat',
+      request: invoice,
+      state: 'UNPAID',
+      fee_reserve: Amount.from(0),
+    } as unknown as MeltQuoteBolt11Response;
+    const proofs: Proof[] = [
+      {
+        id: '00bd033559de27d0',
+        amount: Amount.from(1),
+        secret: '1f98e6837a434644c9411825d7c6d6e13974b931f8f0652217cea29010674a13',
+        C: '034268c0bd30b945adf578aca2dc0d1e26ef089869aaf9a08ba3a6da40fda1d8be',
+      },
+    ];
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
+    await expect(
+      wallet.completeMelt(meltTxn, undefined, { extraPayload: { fee_index: 2 } }),
+    ).rejects.toThrow(/reserved melt fields/);
   });
 
   test('bolt11: does not send prefer_async when preferAsync is not set', async () => {

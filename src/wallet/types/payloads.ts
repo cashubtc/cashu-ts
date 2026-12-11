@@ -99,6 +99,10 @@ export interface MeltPreview<
    */
   quote: TQuote;
   /**
+   * The `fee_index` chosen at prepare, for a quote offering `fee_options` (NUT-30).
+   */
+  feeIndex?: number;
+  /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.
    */

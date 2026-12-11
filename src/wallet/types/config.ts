@@ -352,6 +352,11 @@ export type MintProofsConfig = {
 export type MeltProofsConfig = {
   keysetId?: string;
   privkey?: string | string[];
+  /**
+   * The `fee_index` of the chosen fee option, for a quote offering `fee_options` (NUT-30). The
+   * preview carries it to the melt request and to the v3 input digests.
+   */
+  feeIndex?: number;
   scriptPath?: ScriptPathPlan[];
   onCountersReserved?: OnCountersReserved;
   /**
@@ -387,7 +392,8 @@ export type CompleteMeltOptions = {
   preferAsync?: boolean;
   /**
    * Method-specific fields merged into the melt request. Keys that collide with the prepared
-   * request (`quote`, `inputs`, `outputs`, `prefer_async`) are rejected.
+   * request (`quote`, `inputs`, `outputs`, `prefer_async`, `fee_index`) are rejected: pass
+   * `feeIndex` to `prepareMelt`.
    */
   extraPayload?: Record<string, unknown>;
   /**

@@ -4709,10 +4709,12 @@ class Wallet {
       inputFee: inputFee.toString(),
     });
     // Perform melt
-    const meltTxn = await this.prepareMelt('onchain', meltQuote, normalizedProofs, config);
+    const meltTxn = await this.prepareMelt('onchain', meltQuote, normalizedProofs, {
+      ...config,
+      feeIndex,
+    });
     // no abort
     const response = await this.completeMelt<MeltQuoteOnchainResponse>(meltTxn, config?.privkey, {
-      extraPayload: { fee_index: feeIndex },
       ...(config?.scriptPath?.length && { scriptPath: config.scriptPath }),
     });
     return response;
@@ -4762,7 +4764,16 @@ class Wallet {
     }
     assertQuoteUnit(resolvedQuote, this.unit, this._logger);
     outputType = outputType ?? this.defaultOutputType(); // Fallback to policy
-    const { keysetId, onCountersReserved, nut08Change = true } = config || {};
+    const { keysetId, onCountersReserved, nut08Change = true, feeIndex } = config || {};
+    // NUT-30: a quote with fee options needs the chosen fee_index, and only such a quote takes one.
+    const feeOptions = (resolvedQuote as Partial<MeltQuoteOnchainResponse>).fee_options;
+    if (feeOptions?.length || feeIndex !== undefined) {
+      this.failIf(
+        !feeOptions?.some((o) => o.fee_index === feeIndex),
+        'feeIndex must match a fee option of the melt quote',
+        { feeIndex, feeOptions: feeOptions?.map((o) => o.fee_index) },
+      );
+    }
 
     // Rotation evidence check: repair the snapshot so the output binding is current.
     // bolt11/bolt12 melts never consult the input keyset (no keys, no fee metadata), so an
@@ -4852,6 +4863,7 @@ class Wallet {
       inputs: normalizedProofs,
       outputData,
       quote: resolvedQuote,
+      ...(feeIndex !== undefined && { feeIndex }),
       ...this.previewMint(),
     };
 
@@ -4922,7 +4934,7 @@ class Wallet {
     const extra = completeOptions.extraPayload;
     if (extra) {
       // Object.keys mirrors what the spread below copies (own enumerable keys).
-      const owned = ['quote', 'inputs', 'outputs', 'prefer_async'];
+      const owned = ['quote', 'inputs', 'outputs', 'prefer_async', 'fee_index'];
       const reserved = Object.keys(extra).filter((k) => owned.includes(k));
       this.failIf(reserved.length > 0, 'extraPayload cannot override reserved melt fields', {
         reserved,
@@ -4933,6 +4945,7 @@ class Wallet {
       inputs,
       outputs,
       ...(completeOptions.preferAsync ? { prefer_async: true } : {}),
+      ...(meltPreview.feeIndex !== undefined && { fee_index: meltPreview.feeIndex }),
       ...extra,
     };
 
@@ -4946,7 +4959,7 @@ class Wallet {
         quoteAmount,
         'melting v3 inputs needs the melt quote amount; pass the full quote object',
       );
-      const feeIndex = typeof extra?.fee_index === 'number' ? extra.fee_index : undefined;
+      const feeIndex = meltPreview.feeIndex;
       const cache = keyTrialCache();
       await attachTransactionWitnesses(
         meltPayload,

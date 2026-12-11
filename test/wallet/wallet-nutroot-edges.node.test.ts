@@ -251,12 +251,13 @@ describe('nutroot edge cases', () => {
         { fee_index: 1, fee_reserve: Amount.zero(), estimated_blocks: 6 },
       ],
     };
-    const preview = await w.prepareMelt('onchain', quote, [proof]);
+    const preview = await w.prepareMelt('onchain', quote, [proof], { feeIndex: 1 });
+    expect(preview.feeIndex).toBe(1);
     const melt = vi.spyOn(w.mint, 'melt').mockRejectedValue(new Error('stop'));
-    await expect(
-      w.completeMelt(preview, undefined, { extraPayload: { fee_index: 1 } }),
-    ).rejects.toThrow();
-    const [input] = (melt.mock.calls[0][1] as { inputs: Proof[] }).inputs;
+    await expect(w.completeMelt(preview)).rejects.toThrow();
+    const sent = melt.mock.calls[0][1] as { inputs: Proof[]; fee_index?: number };
+    expect(sent.fee_index).toBe(1);
+    const [input] = sent.inputs;
     const digestFor = (feeIndex: number) =>
       inputsForPayload({
         inputs: [proof],
@@ -267,6 +268,25 @@ describe('nutroot edge cases', () => {
       verifyTransactionInputWitness(digestFor(feeIndex), pub(4), input.witness as string);
     expect(verifies(1)).toBe(true);
     expect(verifies(0)).toBe(false);
+  });
+
+  test('prepareMelt refuses a missing or unknown fee index, and one on a quote without options', async () => {
+    const w = wallet();
+    const proof = { ...proofFor({ secret: pub(4) }), spend_info: { k: priv(4) } };
+    const base = { amount: Amount.from(1), unit: 'sat', state: MeltQuoteState.UNPAID };
+    const onchain = {
+      ...base,
+      quote: 'o',
+      fee_options: [{ fee_index: 0, fee_reserve: Amount.zero(), estimated_blocks: 1 }],
+    };
+    await expect(w.prepareMelt('onchain', onchain, [proof])).rejects.toThrow(/feeIndex/);
+    await expect(w.prepareMelt('onchain', onchain, [proof], { feeIndex: 3 })).rejects.toThrow(
+      /feeIndex/,
+    );
+    const bolt11 = { ...base, quote: 'b', fee_reserve: Amount.zero() };
+    await expect(w.prepareMelt('bolt11', bolt11, [proof], { feeIndex: 0 })).rejects.toThrow(
+      /feeIndex/,
+    );
   });
 
   describe('a restored melt preview signs the fee reserve', () => {
@@ -290,16 +310,13 @@ describe('nutroot edge cases', () => {
     test.each(cases)('$method', async ({ method, quote, feeIndex, signed = 3 }) => {
       const w = wallet();
       const proof = { ...proofFor({ secret: pub(4) }), spend_info: { k: priv(4) } };
-      const preview = await w.prepareMelt(method, quote, [proof]);
+      const preview = await w.prepareMelt(method, quote, [proof], { feeIndex });
       const restored = deserializeMeltPreview(
         JSON.parse(JSON.stringify(serializeMeltPreview(preview))),
       );
+      expect(restored.feeIndex).toBe(feeIndex);
       const melt = vi.spyOn(w.mint, 'melt').mockRejectedValue(new Error('stop'));
-      await expect(
-        w.completeMelt(restored, undefined, {
-          extraPayload: feeIndex === undefined ? undefined : { fee_index: feeIndex },
-        }),
-      ).rejects.toThrow('stop');
+      await expect(w.completeMelt(restored)).rejects.toThrow('stop');
       const sent = melt.mock.calls[0][1];
       const verifies = (amount: number) => {
         const { digest } = inputsForPayload({
@@ -321,13 +338,21 @@ describe('nutroot edge cases', () => {
         method: 'onchain',
         quote: 'o',
         amount: '1',
+        feeIndex: 1,
         inputs: [{ ...proof, amount: '1' }],
         outputData: [],
       });
       const melt = vi.spyOn(w.mint, 'melt');
-      await expect(
-        w.completeMelt(preview, undefined, { extraPayload: { fee_index: 1 } }),
-      ).rejects.toThrow(/fee options/);
+      await expect(w.completeMelt(preview)).rejects.toThrow(/fee options/);
+      expect(() =>
+        deserializeMeltPreview({
+          method: 'onchain',
+          quote: 'o',
+          feeIndex: '1' as unknown as number,
+          inputs: [],
+          outputData: [],
+        }),
+      ).toThrow(/feeIndex must be an integer/);
       expect(melt).not.toHaveBeenCalled();
     });
   });

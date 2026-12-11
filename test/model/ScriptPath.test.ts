@@ -698,7 +698,9 @@ describe('ScriptPath melt packages', () => {
         ],
       },
     };
-    expect(ScriptPath.extractMeltPackage(onchain, plans, 1).transcript).toBe(transcriptFor(51n, 1));
+    expect(ScriptPath.extractMeltPackage({ ...onchain, feeIndex: 1 }, plans).transcript).toBe(
+      transcriptFor(51n, 1),
+    );
     expect(() => ScriptPath.extractMeltPackage(onchain, plans)).toThrow(/feeIndex/);
   });
 
@@ -715,12 +717,13 @@ describe('ScriptPath melt packages', () => {
         fee_options: [{ fee_index: 1, fee_reserve: Amount.from(50) }],
       },
     };
+    const chosen = { ...onchain, feeIndex: 1 };
     const onchainSigned = ScriptPath.signPackage(
-      ScriptPath.extractMeltPackage(onchain, plans, 1),
+      ScriptPath.extractMeltPackage(chosen, plans),
       alice,
     );
     expect(
-      ScriptPath.mergeMeltPackage(onchainSigned, onchain, plans, 1).inputs[0].witness,
+      ScriptPath.mergeMeltPackage(onchainSigned, chosen, plans).inputs[0].witness,
     ).toBeDefined();
     expect(() => ScriptPath.mergeMeltPackage(onchainSigned, onchain, plans)).toThrow(/feeIndex/);
   });

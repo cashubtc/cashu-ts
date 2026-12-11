@@ -75,6 +75,7 @@ export type SerializedMeltPreview = {
   fee_reserve?: string;
   fee_options?: Array<{ fee_index: number; fee_reserve: string }>;
   request?: string;
+  feeIndex?: number;
   inputs: SerializedProof[];
   outputData: SerializedOutputData[];
   mintPubkey?: string;
@@ -285,6 +286,7 @@ export function serializeMeltPreview(
       })),
     }),
     ...(typeof request === 'string' && { request }),
+    ...(preview.feeIndex !== undefined && { feeIndex: preview.feeIndex }),
     inputs: preview.inputs.map(serializeProof),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...mintPubkeyOf(preview),
@@ -308,6 +310,9 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
     assertMaxEntries('inputs', serialized.inputs);
     assertMaxEntries('outputData', serialized.outputData);
     assertMaxEntries('fee_options', fee_options);
+    if (serialized.feeIndex !== undefined && !Number.isSafeInteger(serialized.feeIndex)) {
+      throw new CTSError('feeIndex must be an integer');
+    }
     return {
       method: serialized.method,
       quote: {
@@ -322,6 +327,7 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
         }),
         ...(typeof request === 'string' && { request }),
       },
+      ...(serialized.feeIndex !== undefined && { feeIndex: serialized.feeIndex }),
       inputs: normalizeProofAmounts(serialized.inputs),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...mintPubkeyOf(serialized),
