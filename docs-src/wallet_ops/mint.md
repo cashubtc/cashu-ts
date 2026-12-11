@@ -58,13 +58,13 @@ pubkey before sending. No legacy NUT-20 fallback signature is produced this way.
 
 There are three ways to sign for a locked quote, all set in the mint config:
 
-| Route                           | Use it when                                          | Who signs                                                        |
-| ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
-| `privkey`                       | the wallet holds the lock key                        | the wallet                                                       |
-| `sign`                          | one outside signer holds it (extension, hardware)    | the callback, once the digest exists                             |
-| `signingPackage: true` (config) | a v3 quote is locked to a script path (experimental) | cosigners, through `ScriptPath.extractMintPackage` and its merge |
+| Route                                 | Use it when                                          | Who signs                                                        |
+| ------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
+| `privkey`                             | the wallet holds the lock key                        | the wallet                                                       |
+| `sign`                                | one outside signer holds it (extension, hardware)    | the callback, once the digest exists                             |
+| `deferQuoteSignatures: true` (config) | a v3 quote is locked to a script path (experimental) | cosigners, through `ScriptPath.extractMintPackage` and its merge |
 
-If both `privkey` and `sign` are given, `privkey` is used. `signingPackage` applies only to quotes neither of them signs.
+If both `privkey` and `sign` are given, `privkey` is used. `deferQuoteSignatures` applies only to quotes neither of them signs.
 
 A seeded wallet that lost the key can re-derive it with
 `wallet.recoverQuoteLockKey(quote.pubkey)`. For a quote that will never be paid (eg a fee

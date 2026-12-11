@@ -1614,7 +1614,7 @@ export type MintProofsConfig = {
     keysetId?: string;
     privkey?: string | string[];
     sign?: (request: MintQuoteSignRequest) => Promise<string>;
-    signingPackage?: boolean;
+    deferQuoteSignatures?: boolean;
     proofsWeHave?: Array<Pick<ProofLike, 'amount'>>;
     onCountersReserved?: OnCountersReserved;
     signal?: AbortSignal;

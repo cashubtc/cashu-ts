@@ -600,8 +600,8 @@ export type ScriptPathApi = {
    * Builds a signing package for a mint preview's locked quotes.
    *
    * @remarks
-   * Prepare the mint with `config.signingPackage`: `prepareMint` then leaves `signature` unset, and
-   * `prepareBatchMint` leaves `null` for each quote it holds no key for.
+   * Prepare the mint with `config.deferQuoteSignatures`: `prepareMint` then leaves `signature`
+   * unset, and `prepareBatchMint` leaves `null` for each quote it holds no key for.
    */
   extractMintPackage(
     preview: MintPreview | BatchMintPreview,
