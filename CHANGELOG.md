@@ -1,5 +1,76 @@
 # Changelog
 
+## [5.0.0-rc.16](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.15...v5.0.0-rc.16) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **model:** rename extract*Package to create*Package ([#1645](https://github.com/cashubtc/cashu-ts/issues/1645))
+* **wallet:** rename signingPackage to deferQuoteSignatures ([#1643](https://github.com/cashubtc/cashu-ts/issues/1643))
+* **wallet:** carry the melt fee index on the preview ([#1642](https://github.com/cashubtc/cashu-ts/issues/1642))
+* **payment-request:** make the builder's lock() explicit about which options it writes ([#1636](https://github.com/cashubtc/cashu-ts/issues/1636))
+* **wallet:** name the key option privkey on the inspection calls ([#1634](https://github.com/cashubtc/cashu-ts/issues/1634))
+* **nutroot:** export the tree helpers the docs name, rename the recover helpers ([#1632](https://github.com/cashubtc/cashu-ts/issues/1632))
+* **wallet:** report an unknown nutroot leaf as a value ([#1627](https://github.com/cashubtc/cashu-ts/issues/1627))
+* **wallet:** rename the spend option types ([#1626](https://github.com/cashubtc/cashu-ts/issues/1626))
+* **nutroot:** rename the nutroot option types ([#1625](https://github.com/cashubtc/cashu-ts/issues/1625))
+* **nutroot:** rename the secret checks, add MintInfo.supportsNutrootLeaf ([#1624](https://github.com/cashubtc/cashu-ts/issues/1624))
+* **nutroot:** make the condition leaf a discriminated union ([#1621](https://github.com/cashubtc/cashu-ts/issues/1621))
+* **errors:** make StaleKeysetError a MintOperationError ([#1622](https://github.com/cashubtc/cashu-ts/issues/1622))
+* **wallet:** report soleSpenderUntil in spend options ([#1620](https://github.com/cashubtc/cashu-ts/issues/1620))
+* **wallet:** remove ScriptPathPlan.extraKeys ([#1618](https://github.com/cashubtc/cashu-ts/issues/1618))
+* **nutroot:** witnessFor arranges signatures like a merge ([#1598](https://github.com/cashubtc/cashu-ts/issues/1598))
+
+### Features
+
+* **nutroot:** export nutrootScriptDigest ([#1641](https://github.com/cashubtc/cashu-ts/issues/1641)) ([fce6944](https://github.com/cashubtc/cashu-ts/commit/fce6944010683c5a922ad5790ba6f4b5ac0ecbca))
+* **nutroot:** export the tree helpers the docs name, rename the recover helpers ([#1632](https://github.com/cashubtc/cashu-ts/issues/1632)) ([c2253df](https://github.com/cashubtc/cashu-ts/commit/c2253df9ec8fb889ccbb8e324473bbc78ac249b7))
+* **wallet:** add a scriptOnly lock option ([#1623](https://github.com/cashubtc/cashu-ts/issues/1623)) ([0b622fe](https://github.com/cashubtc/cashu-ts/commit/0b622fe6fc904bb18b8658b2ffa834c585a71919))
+* **wallet:** add scope, derivation and counter range options to recoverQuoteLockKey ([#1596](https://github.com/cashubtc/cashu-ts/issues/1596)) ([b21c288](https://github.com/cashubtc/cashu-ts/commit/b21c2884c660b46710beaabf75279dff4d974f7f))
+* **wallet:** add validateLock, a pre-flight check that knows the mint ([#1631](https://github.com/cashubtc/cashu-ts/issues/1631)) ([f86b0d1](https://github.com/cashubtc/cashu-ts/commit/f86b0d1f108d6ebe9453b2ca240a8e2e4d135a03))
+* **wallet:** open v3 hashlock leaves with the preimage option ([#1630](https://github.com/cashubtc/cashu-ts/issues/1630)) ([1323e7e](https://github.com/cashubtc/cashu-ts/commit/1323e7e79b5ae9ee71bbfe02e6580c218c3c385f))
+* **wallet:** report an unknown nutroot leaf as a value ([#1627](https://github.com/cashubtc/cashu-ts/issues/1627)) ([4d160e4](https://github.com/cashubtc/cashu-ts/commit/4d160e4e8e8cf0512d80684f22b78b54c0940ee4))
+
+
+### Bug Fixes
+
+* **crypto:** refuse a repeated output or melt quote in a transaction ([#1595](https://github.com/cashubtc/cashu-ts/issues/1595)) ([5bcede7](https://github.com/cashubtc/cashu-ts/commit/5bcede7d52396f7d7caa44d3e8f6faf4cf0ed0d4))
+* **crypto:** reject uncompressed BLS12-381 points in pointFromHexG1 and pointFromHexG2 ([#1588](https://github.com/cashubtc/cashu-ts/issues/1588)) ([eb1f77a](https://github.com/cashubtc/cashu-ts/commit/eb1f77a34b7422d605675140d091ec58cdd977b2))
+* **keyset:** refuse uppercase hex in v3 keyset keys ([#1577](https://github.com/cashubtc/cashu-ts/issues/1577)) ([6dedb66](https://github.com/cashubtc/cashu-ts/commit/6dedb667f1163a98257e9e78885126b0b082e979))
+* **p2pk:** cap the pubkey list length before normalizing ([#1578](https://github.com/cashubtc/cashu-ts/issues/1578)) ([62f7339](https://github.com/cashubtc/cashu-ts/commit/62f733911624ac0181b500f00c7dcbe1b476ba44))
+* **p2pk:** send and sign legacy SIG_ALL input C in lowercase ([#1594](https://github.com/cashubtc/cashu-ts/issues/1594)) ([6fa6bad](https://github.com/cashubtc/cashu-ts/commit/6fa6bad250c790dce21d96eba60aea37eed294f6))
+* **p2pk:** strip invalid witness signatures when signing SIG_INPUTS proofs ([#1612](https://github.com/cashubtc/cashu-ts/issues/1612)) ([0203ff3](https://github.com/cashubtc/cashu-ts/commit/0203ff3acf2c0b6a648b45fa00111d75007cecfe))
+* **utils:** cap mint URL length and share the trailing-slash strip ([#1597](https://github.com/cashubtc/cashu-ts/issues/1597)) ([68fdb22](https://github.com/cashubtc/cashu-ts/commit/68fdb2245a517acf6e99ff186ae40cc0bf2c263d))
+* **utils:** normalize mint URL in v4 token encoders ([#1587](https://github.com/cashubtc/cashu-ts/issues/1587)) ([d244815](https://github.com/cashubtc/cashu-ts/commit/d244815d9ab484317e4683b2e7f032ce72b1986f))
+* **utils:** refuse a non-canonical denomination in a one-key keyset ([#1616](https://github.com/cashubtc/cashu-ts/issues/1616)) ([8e4741a](https://github.com/cashubtc/cashu-ts/commit/8e4741a1285d689187d8345821f4b3db527890a7))
+* **wallet:** follow the payment request option for the keyset ([#1639](https://github.com/cashubtc/cashu-ts/issues/1639)) ([43aac37](https://github.com/cashubtc/cashu-ts/commit/43aac374e6f15d9771b37bbb820e48826b9766ee))
+* **wallet:** ignore inert fields when encoding a lock for a pre-v3 keyset ([#1640](https://github.com/cashubtc/cashu-ts/issues/1640)) ([9eb81d6](https://github.com/cashubtc/cashu-ts/commit/9eb81d6a165074fd5b981d1720f0f3ff7b34f833))
+* **wallet:** keep the wallet unit and options in withKeyset ([#1579](https://github.com/cashubtc/cashu-ts/issues/1579)) ([02cb045](https://github.com/cashubtc/cashu-ts/commit/02cb0455f731e80d6606bf4b5d31048901c9a623))
+* **wallet:** name the script path plan in the unsigned v3 input error ([#1633](https://github.com/cashubtc/cashu-ts/issues/1633)) ([6f88242](https://github.com/cashubtc/cashu-ts/commit/6f882423340975098305bc1e64805640205133f4))
+* **wallet:** open the v3 refund leaf one second after the locktime ([#1637](https://github.com/cashubtc/cashu-ts/issues/1637)) ([3d5e778](https://github.com/cashubtc/cashu-ts/commit/3d5e778264052e3d9263209ca38631dca3e00ece))
+* **wallet:** refuse a lock tree over eight leaves ([#1617](https://github.com/cashubtc/cashu-ts/issues/1617)) ([118541e](https://github.com/cashubtc/cashu-ts/commit/118541efb9af5e737bb4256f45e3ffa65c232de8))
+* **wallet:** refuse an output B_ that is not lowercase hex ([#1592](https://github.com/cashubtc/cashu-ts/issues/1592)) ([10543ae](https://github.com/cashubtc/cashu-ts/commit/10543aea3b8b3d319c2450ef3858cac5953e8872))
+* **wallet:** refuse repeated output secrets when completing a mint ([#1593](https://github.com/cashubtc/cashu-ts/issues/1593)) ([be680f0](https://github.com/cashubtc/cashu-ts/commit/be680f0ddb32e51204274c73566b462f12a69612))
+* **wallet:** require maxCounter when gapLimit is Infinity ([#1589](https://github.com/cashubtc/cashu-ts/issues/1589)) ([eecdaf5](https://github.com/cashubtc/cashu-ts/commit/eecdaf5b21d0ca6cb1e8aa2751aaa5f2a957df66))
+* **wallet:** validate a lock against its own family ([#1619](https://github.com/cashubtc/cashu-ts/issues/1619)) ([4e699ab](https://github.com/cashubtc/cashu-ts/commit/4e699ab229a470d087a700d31a264aa547f78855))
+
+
+### Code Refactoring
+
+* **errors:** make StaleKeysetError a MintOperationError ([#1622](https://github.com/cashubtc/cashu-ts/issues/1622)) ([9024f8e](https://github.com/cashubtc/cashu-ts/commit/9024f8ed99e948eacbfe7e22b2d494823b8329cf))
+* **model:** rename extract*Package to create*Package ([#1645](https://github.com/cashubtc/cashu-ts/issues/1645)) ([a92c992](https://github.com/cashubtc/cashu-ts/commit/a92c992aee594bbb9ecb84b4b18e2a10d5ca5ee2))
+* **nutroot:** make the condition leaf a discriminated union ([#1621](https://github.com/cashubtc/cashu-ts/issues/1621)) ([678c133](https://github.com/cashubtc/cashu-ts/commit/678c133690bc0d02637a3bc741a7462a398722dc))
+* **nutroot:** rename the nutroot option types ([#1625](https://github.com/cashubtc/cashu-ts/issues/1625)) ([0df6384](https://github.com/cashubtc/cashu-ts/commit/0df638473d88da2a312e6048e4512fdc94595453))
+* **nutroot:** rename the secret checks, add MintInfo.supportsNutrootLeaf ([#1624](https://github.com/cashubtc/cashu-ts/issues/1624)) ([26c84c3](https://github.com/cashubtc/cashu-ts/commit/26c84c340eb3ffa93e2870214ffce32cdfeb260e))
+* **nutroot:** witnessFor arranges signatures like a merge ([#1598](https://github.com/cashubtc/cashu-ts/issues/1598)) ([d4aecdf](https://github.com/cashubtc/cashu-ts/commit/d4aecdf4d1898503b93599dcbac4c436d0df84d3))
+* **payment-request:** make the builder's lock() explicit about which options it writes ([#1636](https://github.com/cashubtc/cashu-ts/issues/1636)) ([896e9cc](https://github.com/cashubtc/cashu-ts/commit/896e9cc33c4a8376139e8dbfce9116ad4480c06b))
+* **wallet:** carry the melt fee index on the preview ([#1642](https://github.com/cashubtc/cashu-ts/issues/1642)) ([03f10bf](https://github.com/cashubtc/cashu-ts/commit/03f10bfa1ff7a02c8f942032e573237ee221fb2a))
+* **wallet:** name the key option privkey on the inspection calls ([#1634](https://github.com/cashubtc/cashu-ts/issues/1634)) ([78fcf8b](https://github.com/cashubtc/cashu-ts/commit/78fcf8b625dd6d00f34ca782b312fa6e5d3fb114))
+* **wallet:** remove ScriptPathPlan.extraKeys ([#1618](https://github.com/cashubtc/cashu-ts/issues/1618)) ([f88feb5](https://github.com/cashubtc/cashu-ts/commit/f88feb57268da614dfce018ba7c174ad1d2f46aa))
+* **wallet:** rename signingPackage to deferQuoteSignatures ([#1643](https://github.com/cashubtc/cashu-ts/issues/1643)) ([14a7429](https://github.com/cashubtc/cashu-ts/commit/14a74292aa3889baa00849fff66d6a9f28983b64))
+* **wallet:** rename the spend option types ([#1626](https://github.com/cashubtc/cashu-ts/issues/1626)) ([a6f88ed](https://github.com/cashubtc/cashu-ts/commit/a6f88ed24cf24a4557cb0dbb8b92c726b4de3a8c))
+* **wallet:** report soleSpenderUntil in spend options ([#1620](https://github.com/cashubtc/cashu-ts/issues/1620)) ([ded74d9](https://github.com/cashubtc/cashu-ts/commit/ded74d935309e45828e50f60a2d5217bbe773da1))
+
 ## [5.0.0-rc.15](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.14...v5.0.0-rc.15) (2026-12-01)
 
 
