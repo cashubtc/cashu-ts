@@ -1833,6 +1833,9 @@ export type NutrootRequestOption = {
 };
 
 // @public
+export function nutrootScriptDigest(inputDigest: Uint8Array, serializedLeaf: Uint8Array): Uint8Array;
+
+// @public
 export type NutrootSpendInfoShape = 'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none';
 
 // @public
