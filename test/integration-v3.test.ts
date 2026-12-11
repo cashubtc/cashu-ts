@@ -742,7 +742,7 @@ describeV3('M6 leaf-key blinding through the wallet', () => {
       // Carol's request: pay my static key, under a refund leaf, and blind my key in it.
       const pr = PaymentRequest.builder()
         .amount(32, 'sat')
-        .requestNutroot({
+        .nutroot({
           receiverKey: carolPub,
           leaves: [
             bytesToHex(

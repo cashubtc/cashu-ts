@@ -840,7 +840,7 @@ Pre-v3 keysets refuse `leaves` and a `blindKeys` list (NUT-11 blinds all keys or
 
 ### Payment requests carry both encodings
 
-`PaymentRequestBuilder.lock()` accepts the same semantic forms (`LockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and emits `nutroot` plus, by default, the legacy `nut10` option so payers that predate v3 can pay; `lock(x, { legacy: false })` emits the current spec alone. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `requestNutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
+`PaymentRequestBuilder.lock()` accepts the same semantic forms (`LockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { legacy: false })` writes `nutroot` alone and `lock(x, { legacy: true })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs the flag. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
 
 ### New in the semantic surface
 

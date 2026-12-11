@@ -80,14 +80,29 @@ const request = PaymentRequest.builder()
   .addHttpPostTransport('https://pay.example.com')
   .addSupportedMethod('bolt11')
   .addSupportedMethod('bolt12', 5) // with a per-method fee
-  .lock(new LockBuilder().addMainPubkey(payeePk)) // nut10 from semantic lock conditions
+  .lock(new LockBuilder().addMainPubkey(payeePk)) // both lock options, from semantic lock conditions
   .build();
 
 request.toEncodedCreqA(); // 'creqA…'  (CBOR)
 request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 ```
 
-`lock()` takes semantic `LockOptions`, a `LockBuilder`, or wire `P2PKOptions`. Semantic input is encoded as `nutroot` (the current spec) and, by default, also as the legacy `nut10` option so payers that predate v3 can pay: a transition measure, disabled with `lock(x, { legacy: false })`. Each payer follows the encoding its keyset takes. Shapes only one encoding fits (extra tags, or leaves/blind lists) emit that one alone. Use `requestNutroot()` for a deliberately v3-only request, and `nut10()` with a raw option for NUT-10 kinds beyond P2PK/HTLC.
+`lock()` takes semantic `LockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
+
+| Call                         | Writes         | Paid from           |
+| ---------------------------- | -------------- | ------------------- |
+| `lock(x)`                    | both options   | any keyset          |
+| `lock(x, { legacy: false })` | `nutroot` only | v3 keysets only     |
+| `lock(x, { legacy: true })`  | `nut10` only   | pre-v3 keysets only |
+
+A request with one option is shorter, which matters for a QR code. A wallet released before v3 does not know the `nutroot` option: it treats a `nutroot` only request as unlocked and pays with proofs you will reject.
+
+`lock()` throws when an option it writes cannot express the lock, so these locks need the flag:
+
+- `nutroot` only (`legacy: false`): leaves, or any `blindKeys`.
+- `nut10` only (`legacy: true`): extra tags, a locktime with no refund keys, or a hashlock with no keys.
+
+`nut10()` and `nutroot()` set one option each by hand, for kinds or shapes `lock()` does not cover.
 
 Alternatively, the `PaymentRequest` constructor takes an options object whose keys mirror the class properties; set only what you need. `amount` and each method `fee` accept any `AmountLike` (number, bigint, string, or `Amount`).
 

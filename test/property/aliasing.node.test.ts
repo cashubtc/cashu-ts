@@ -162,7 +162,13 @@ describe('PaymentRequest', () => {
     return b;
   }
 
-  const fields: Array<keyof PaymentRequest> = ['mints', 'supportedMethods', 'transport', 'nut10'];
+  const fields: Array<keyof PaymentRequest> = [
+    'mints',
+    'supportedMethods',
+    'transport',
+    'nut10',
+    'nutroot',
+  ];
 
   for (const field of fields) {
     it(`mutating the built ${field} does not change a later build`, () => {
