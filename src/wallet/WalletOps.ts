@@ -106,36 +106,35 @@ export class WalletOps {
       }
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
-    // A nut10 kind toP2PKOptions cannot express would otherwise send unlocked; fail instead.
-    const lock = pr.toP2PKOptions();
-    if (pr.nut10 && !lock) {
-      throw new CTSError(`cannot honour the request's nut10 lock kind '${pr.nut10.kind}'`);
-    }
-    // Both options are one condition in two encodings (NUT-18): follow the one this wallet's
-    // keyset takes, preferring nutroot on a v3 keyset.
+    // An unlocked request may use any keyset; a locked one is tied to this wallet's keyset.
+    const send = (family?: LockFamily) => {
+      const builder = new SendBuilder(wallet, base.add(fee), proofs, family, true);
+      if (family) builder.keyset(wallet.keysetId);
+      return builder.includeFees(true);
+    };
     const nutroot = pr.toNutrootOptions();
-    // Net of input fees (NUT-18): the payee must net the requested amount after swapping.
-    const v3 = isBlsKeyset(wallet.keysetId);
-    // Only a locked request negotiates an encoding; an unlocked one may use any keyset.
-    const family = lock || nutroot ? (v3 ? 'nutroot' : 'p2pk') : undefined;
-    const builder = new SendBuilder(wallet, base.add(fee), proofs, family, true).includeFees(true);
-    if (family) builder.keyset(wallet.keysetId);
-    if (nutroot && v3) {
-      return builder.asLocked(nutrootToLockOptions(nutroot));
+
+    // NUT-18: each proof follows the option for its keyset.
+    if (isBlsKeyset(wallet.keysetId)) {
+      if (nutroot) return send('nutroot').asLocked(nutrootToLockOptions(nutroot));
+      if (pr.nut10) {
+        throw new CTSError(
+          "the request's nut10 lock is pre-v3 only; this wallet's v3 keyset needs a nutroot option",
+        );
+      }
+      return send();
     }
-    // Nutroot alone asks for v3 outputs only (NUT-18): a payer that cannot
-    // produce them must refuse, never lock to the key verbatim.
-    if (nutroot && !lock) {
+    if (pr.nut10) {
+      const nut10Lock = pr.toP2PKOptions();
+      if (!nut10Lock) {
+        throw new CTSError(`cannot honour the request's nut10 lock kind '${pr.nut10.kind}'`);
+      }
+      return send('p2pk').asLocked(p2pkToLockOptions(nut10Lock));
+    }
+    if (nutroot) {
       throw new CTSError("the request's nutroot lock needs a v3 keyset this wallet does not use");
     }
-    // nut10 alone is the pre-v3 encoding (NUT-18): a payee that published no nutroot option has
-    // not said it can read v3 proofs, so a v3 payer refuses rather than translating the lock.
-    if (lock && v3) {
-      throw new CTSError(
-        "the request's nut10 lock is pre-v3 only; this wallet's v3 keyset needs a nutroot option",
-      );
-    }
-    return lock ? builder.asLocked(p2pkToLockOptions(lock)) : builder;
+    return send();
   }
   receive(token: Token | string | ProofLike[]) {
     return new ReceiveBuilder(this.wallet, token);
