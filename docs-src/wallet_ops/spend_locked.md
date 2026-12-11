@@ -156,16 +156,17 @@ Plans are keyed by `secret`, not input index: proof selection decides input orde
 
 The wallet does not remember keys or plans between calls. Pass them to every call that needs them:
 
-| Call                                                | Pass                                                                        |
-| --------------------------------------------------- | --------------------------------------------------------------------------- |
-| `spendOptions`, `planScriptPaths`                   | `privkey`, plus `preimage` for a hashlock                                   |
-| send or receive in one step                         | `privkey`, plus `scriptPath` for a script path or `preimage` for a hashlock |
-| melt in one step                                    | `privkey`, plus `scriptPath` for a script path                              |
-| `completeSwap` or `completeMelt` after a prepare    | the same again                                                              |
-| `ScriptPath.mergeSwapPackage`, `mergeMeltPackage`   | the plans again, if one has a `preimage`                                    |
-| `ScriptPath.extractMeltPackage`, `mergeMeltPackage` | the same `feeIndex` to both, for an onchain melt                            |
+| Call                                              | Pass                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------- |
+| `spendOptions`, `planScriptPaths`                 | `privkey`, plus `preimage` for a hashlock                                   |
+| send or receive in one step                       | `privkey`, plus `scriptPath` for a script path or `preimage` for a hashlock |
+| melt in one step                                  | `privkey`, plus `scriptPath` for a script path                              |
+| `completeSwap` or `completeMelt` after a prepare  | the same again                                                              |
+| `ScriptPath.mergeSwapPackage`, `mergeMeltPackage` | the plans again, if one has a `preimage`                                    |
 
 If a v3 input reaches the complete step with neither, the call fails with "No key or script path plan to sign a v3 input".
+
+An onchain melt takes its `feeIndex` once, at `prepareMelt`: the preview carries it to `completeMelt` and the `ScriptPath` melt calls.
 
 ## Browser signers
 

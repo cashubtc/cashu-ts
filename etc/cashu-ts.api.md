@@ -1150,6 +1150,7 @@ export class MeltOnchainBuilder {
 
 // @public
 export interface MeltPreview<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse> {
+    feeIndex?: number;
     inputs: Proof[];
     // (undocumented)
     method: string;
@@ -1162,6 +1163,7 @@ export interface MeltPreview<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>
 export type MeltProofsConfig = {
     keysetId?: string;
     privkey?: string | string[];
+    feeIndex?: number;
     scriptPath?: ScriptPathPlan[];
     onCountersReserved?: OnCountersReserved;
     nut08Change?: boolean;
@@ -2454,14 +2456,14 @@ export const ScriptPath: ScriptPathApi;
 // @public
 export type ScriptPathApi = {
     extractSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
-    extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[], feeIndex?: number): ScriptPathSigningPackage;
+    extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
     extractMintPackage(preview: MintPreview | BatchMintPreview, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
     mergeMintPackage<T extends MintPreview | BatchMintPreview>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
     serializePackage(pkg: ScriptPathSigningPackage): string;
     deserializePackage(input: string): ScriptPathSigningPackage;
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
-    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[], feeIndex?: number): MeltPreview<TQuote>;
+    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
     witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string;
 };
 
@@ -2638,6 +2640,7 @@ export type SerializedMeltPreview = {
         fee_reserve: string;
     }>;
     request?: string;
+    feeIndex?: number;
     inputs: SerializedProof[];
     outputData: SerializedOutputData[];
     mintPubkey?: string;
