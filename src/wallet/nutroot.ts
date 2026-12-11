@@ -187,10 +187,10 @@ export async function attachTransactionWitnesses(
  */
 export function proofSpendOptions(
   proofs: Proof[],
-  opts: { privkeys?: string | string[]; now?: number; preimage?: string } | undefined,
+  opts: { privkey?: string | string[]; now?: number; preimage?: string } | undefined,
   state: NutrootWalletState,
 ): ProofSpendOptions[] {
-  const privkeys = opts?.privkeys === undefined ? [] : [opts.privkeys].flat();
+  const privkeys = opts?.privkey === undefined ? [] : [opts.privkey].flat();
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   // One cache for the call: a key is derived once however many proofs it is tried on.
   const cache = keyTrialCache();

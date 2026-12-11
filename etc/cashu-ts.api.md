@@ -3077,7 +3077,7 @@ export class Wallet {
         spent: T[];
     }>;
     isPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, expectedAmount?: AmountLike, opts?: {
-        privkeys?: string | string[];
+        privkey?: string | string[];
     }): boolean;
     get keyChain(): KeyChain;
     get keysetId(): string;
@@ -3098,7 +3098,7 @@ export class Wallet {
     readonly on: WalletEvents;
     readonly ops: WalletOps;
     planScriptPaths(proofs: Proof[], opts?: {
-        privkeys?: string | string[];
+        privkey?: string | string[];
         now?: number;
         preimage?: string;
     }): ScriptPathPlan[];
@@ -3135,7 +3135,7 @@ export class Wallet {
     signP2PKProofs(proofs: ProofLike[], privkey: string | string[], outputData?: OutputDataLike[], quoteId?: string): Proof[];
     signSwapPreview(swapPreview: SwapPreview, privkey?: string | string[], options?: CompleteSwapOptions): Promise<SwapPreview>;
     spendOptions(proofs: Proof[], opts?: {
-        privkeys?: string | string[];
+        privkey?: string | string[];
         now?: number;
         preimage?: string;
     }): ProofSpendOptions[];

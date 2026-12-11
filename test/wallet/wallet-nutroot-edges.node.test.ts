@@ -104,14 +104,14 @@ describe('nutroot edge cases', () => {
       );
       for (const privkeys of [priv(1), [priv(1), priv(2)], [priv(1), priv(1)]]) {
         expect(() =>
-          w.isPaymentRequestSatisfied(pr, [swappedOwners], undefined, { privkeys }),
+          w.isPaymentRequestSatisfied(pr, [swappedOwners], undefined, { privkey: privkeys }),
         ).toThrow(/blind-me/);
       }
       const honest = proofFor(deriveReceiverKeyedSecret(receiverKey, { leaves, blindKeys }));
       honest.spend_info!.tree!.reverse();
       // Reordering is valid, and duplicate copies of a held key do not change ownership.
       expect(
-        w.isPaymentRequestSatisfied(pr, [honest], undefined, { privkeys: [priv(1), priv(1)] }),
+        w.isPaymentRequestSatisfied(pr, [honest], undefined, { privkey: [priv(1), priv(1)] }),
       ).toBe(true);
     },
   );
@@ -127,7 +127,7 @@ describe('nutroot edge cases', () => {
         requestFor(NUTROOT_NUMS_KEY, leaves, blindKeys),
         [honest],
         undefined,
-        { privkeys: [priv(1), priv(2)] },
+        { privkey: [priv(1), priv(2)] },
       ),
     ).toBe(true);
   });
@@ -139,16 +139,16 @@ describe('nutroot edge cases', () => {
     expect(() =>
       w.isPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, [leaf]), [mismatched]),
     ).toThrow(/reconstruct/);
-    expect(() => w.spendOptions([mismatched], { privkeys: priv(1) })).toThrow(/reconstruct/);
-    expect(w.spendOptions([honest], { privkeys: priv(1) })[0].spendable).toBe(true);
+    expect(() => w.spendOptions([mismatched], { privkey: priv(1) })).toThrow(/reconstruct/);
+    expect(w.spendOptions([honest], { privkey: priv(1) })[0].spendable).toBe(true);
   });
 
   test('requires a verified internal key before evaluating an E-only disclosed tree', () => {
     const w = wallet();
     const keyed = proofFor(deriveReceiverKeyedSecret(pub(2), { leaves: [leaf] }));
     delete keyed.spend_info!.K;
-    expect(() => w.spendOptions([keyed], { privkeys: priv(1) })).toThrow(/internal key/);
-    expect(w.spendOptions([keyed], { privkeys: [priv(1), priv(2)] })[0].spendable).toBe(true);
+    expect(() => w.spendOptions([keyed], { privkey: priv(1) })).toThrow(/internal key/);
+    expect(w.spendOptions([keyed], { privkey: [priv(1), priv(2)] })[0].spendable).toBe(true);
   });
 
   test.each(['direct', 'builder'] as const)(
@@ -410,7 +410,7 @@ describe('nutroot edge cases', () => {
         { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves } } },
         cache(),
       );
-      return w.spendOptions([proof], { privkeys: priv(1) })[0];
+      return w.spendOptions([proof], { privkey: priv(1) })[0];
     };
     expect(loaded(['0001'])).toMatchObject({ spendable: true });
     const unlisted = loaded(['0002']);
@@ -428,12 +428,12 @@ describe('nutroot edge cases', () => {
         { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves } } },
         cache(),
       );
-      return w.spendOptions([scriptOnly], { privkeys: priv(3) })[0].soleSpenderUntil;
+      return w.spendOptions([scriptOnly], { privkey: priv(3) })[0].soleSpenderUntil;
     };
     expect(stranger(['0001'])).toBe(0);
     expect(stranger(['0002'])).toBe(Number.MAX_SAFE_INTEGER);
     // Offline, with no mint info loaded, the leaf is judged on its keys alone.
-    expect(new Wallet(mintUrl).spendOptions([proof], { privkeys: priv(1) })[0]).toMatchObject({
+    expect(new Wallet(mintUrl).spendOptions([proof], { privkey: priv(1) })[0]).toMatchObject({
       spendable: true,
     });
   });
@@ -451,7 +451,7 @@ describe('nutroot edge cases', () => {
       C: 'aa'.repeat(48),
       spend_info: { K: bytesToHex(K), u, tree },
     };
-    const report = (w: Wallet) => w.spendOptions([proof], { privkeys: priv(1) })[0];
+    const report = (w: Wallet) => w.spendOptions([proof], { privkey: priv(1) })[0];
     const loaded = (leaves: string[]) => {
       const w = new Wallet(mintUrl);
       w.loadMintFromCache(
@@ -472,7 +472,7 @@ describe('nutroot edge cases', () => {
     // With no mint info loaded it counts as open.
     expect(report(new Wallet(mintUrl))).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
     // The known leaf plans as usual.
-    expect(new Wallet(mintUrl).planScriptPaths([proof], { privkeys: priv(1) })).toEqual([
+    expect(new Wallet(mintUrl).planScriptPaths([proof], { privkey: priv(1) })).toEqual([
       { secret: proof.secret, leafIndex: 0 },
     ]);
   });
