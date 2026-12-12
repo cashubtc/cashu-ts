@@ -187,6 +187,7 @@ export {
   ScriptPath,
   type ScriptPathApi,
   type ScriptPathSigningPackage,
+  type ScriptPathPackageSummary,
   type ScriptPathSpendRequest,
 } from './model/ScriptPath';
 export {

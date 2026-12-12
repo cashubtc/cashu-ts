@@ -21,7 +21,11 @@ import {
   tlvRecord,
   verifyNutrootCommitment,
 } from '../../src/crypto/nutroot';
-import { inputDigest, messageForPayload, transcriptContainers } from '../../src/crypto/transcript';
+import {
+  inputDigest,
+  messageForPayload,
+  readTranscriptContainers,
+} from '../../src/crypto/transcript';
 import { Amount } from '../../src/model/Amount';
 import { OutputData } from '../../src/model/OutputData';
 import { ScriptPath } from '../../src/model/ScriptPath';
@@ -50,7 +54,7 @@ function spendDigest(pkg: ScriptPathSigningPackage, i = 0): Uint8Array {
   const { input, leaf } = pkg.spends[i];
   return taggedHash(
     'Cashu_NutrootScript',
-    inputDigest(sha256(transcript), transcriptContainers(transcript)[input]),
+    inputDigest(sha256(transcript), readTranscriptContainers(transcript)[input]),
     nutrootLeafHash(hexToBytes(leaf)),
   );
 }
@@ -512,7 +516,7 @@ describe('ScriptPath signing packages', () => {
   test.each([0x02, 0x03])('refuses a proof input missing field %i', (missing) => {
     const { alice, preview, proof } = fixture();
     const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
-    const containers = transcriptContainers(hexToBytes(pkg.transcript));
+    const containers = readTranscriptContainers(hexToBytes(pkg.transcript));
     const input = containers[0];
     const fields = readTlvRecords(input.subarray(3))
       .filter(({ type }) => type !== missing)
@@ -703,6 +707,63 @@ describe('ScriptPath melt packages', () => {
     expect(() => ScriptPath.createMeltPackage(onchain, plans)).toThrow(/feeIndex/);
   });
 
+  test('describePackage shows what a melt spends and where the value goes', () => {
+    const { meltPreview, proof } = meltFixture();
+    const onchain = {
+      ...meltPreview,
+      quote: { ...meltPreview.quote, fee_options: [{ fee_index: 2, fee_reserve: Amount.from(5) }] },
+      feeIndex: 2,
+    };
+    const pkg = ScriptPath.createMeltPackage(onchain, [{ secret: proof.secret, leafIndex: 1 }]);
+    const summary = ScriptPath.describePackage(pkg);
+    expect(summary.inputs).toEqual(
+      meltPreview.inputs.map((p) => ({ type: 'proof', amount: p.amount, keysetId: p.id })),
+    );
+    expect(summary.outputs).toEqual([
+      { type: 'proof', amount: Amount.from(1), keysetId },
+      { type: 'meltQuote', amount: Amount.from(6), quoteId: 'quote-1', feeIndex: 2 },
+    ]);
+    // Without fee options there is no fee index field.
+    const bolt11 = ScriptPath.describePackage(
+      ScriptPath.createMeltPackage(meltPreview, [{ secret: proof.secret, leafIndex: 1 }]),
+    );
+    expect(bolt11.outputs[1]).toEqual({
+      type: 'meltQuote',
+      amount: Amount.from(1),
+      quoteId: 'quote-1',
+    });
+  });
+
+  test('describePackage reads legacy keyset ids, missing fields and refuses unknown containers', () => {
+    const { meltPreview, proof } = meltFixture();
+    const pkg = ScriptPath.createMeltPackage(meltPreview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const record = (type: number, body: string) =>
+      type.toString(16).padStart(2, '0') + (body.length / 2).toString(16).padStart(4, '0') + body;
+    const legacyId = 'I2yN+iRYfkzT';
+    // Appended after the real containers, so the spends still name their own inputs.
+    const extra =
+      record(0x21, record(0x02, bytesToHex(utf8ToBytes(legacyId)))) +
+      record(0x12, record(0x02, '71'));
+    const summary = ScriptPath.describePackage({ ...pkg, transcript: pkg.transcript + extra });
+    expect(summary.outputs[summary.outputs.length - 1]).toEqual({
+      type: 'proof',
+      amount: Amount.zero(),
+      keysetId: legacyId,
+    });
+    expect(summary.inputs[summary.inputs.length - 1]).toEqual({
+      type: 'mintQuote',
+      amount: Amount.zero(),
+      quoteId: 'q',
+      issued: Amount.zero(),
+    });
+    expect(() =>
+      ScriptPath.describePackage({
+        ...pkg,
+        transcript: pkg.transcript + record(0x23, record(0x01, '01')),
+      }),
+    ).toThrow(/unknown container/);
+  });
+
   test('merge rebuilds the melt transcript with the same fee reserve', () => {
     const { alice, meltPreview, proof } = meltFixture();
     const plans = [{ secret: proof.secret, leafIndex: 1 }];
@@ -828,6 +889,17 @@ describe('ScriptPath mint packages', () => {
     );
     expect(() => ScriptPath.combinePackages(alice, other)).toThrow(/not copies/);
     expect(() => ScriptPath.combinePackages()).toThrow(/at least one/);
+  });
+
+  test('describePackage shows a mint quote input with what it has already issued', () => {
+    const preview = mintPreview();
+    const summary = ScriptPath.describePackage(ScriptPath.createMintPackage(preview, [plan]));
+    expect(summary).toEqual({
+      inputs: [
+        { type: 'mintQuote', amount: Amount.from(2), quoteId: 'q-1', issued: Amount.from(3) },
+      ],
+      outputs: [{ type: 'proof', amount: Amount.from(2), keysetId }],
+    });
   });
 
   test('a plan whose tree does not open the lock key is refused at extraction', () => {

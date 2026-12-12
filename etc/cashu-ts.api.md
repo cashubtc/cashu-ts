@@ -2462,9 +2462,34 @@ export type ScriptPathApi = {
     serializePackage(pkg: ScriptPathSigningPackage): string;
     deserializePackage(input: string): ScriptPathSigningPackage;
     combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
+    describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummary;
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
     mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
+};
+
+// @public
+export type ScriptPathPackageSummary = {
+    inputs: Array<{
+        type: 'proof';
+        amount: Amount;
+        keysetId: string;
+    } | {
+        type: 'mintQuote';
+        amount: Amount;
+        quoteId: string;
+        issued: Amount;
+    }>;
+    outputs: Array<{
+        type: 'proof';
+        amount: Amount;
+        keysetId: string;
+    } | {
+        type: 'meltQuote';
+        amount: Amount;
+        quoteId: string;
+        feeIndex?: number;
+    }>;
 };
 
 // @public
