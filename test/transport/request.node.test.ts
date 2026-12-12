@@ -2284,3 +2284,99 @@ describe('onResponseMeta callback', () => {
     );
   });
 });
+
+describe('request gate', () => {
+  const endpoint = 'https://mint.example:3338/cashu/v1/keys';
+  const ok = () => new Response(JSON.stringify({ keysets: [] }), { status: 200 });
+
+  test('runs before each attempt, retries included, and releases after each answer', async () => {
+    const events: string[] = [];
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      events.push('fetch');
+      attempts++;
+      if (attempts === 1) throw new TypeError('socket hang up');
+      return ok();
+    }) as unknown as RequestFetch;
+    const gate = vi.fn(() => {
+      events.push('gate');
+      return () => events.push('release');
+    });
+    await request({
+      endpoint,
+      fetch: fetchImpl,
+      gate,
+      ttl: 1000,
+      cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+    });
+    expect(events).toEqual(['gate', 'fetch', 'release', 'gate', 'fetch', 'release']);
+    expect(gate).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'mint.example:3338', endpoint, method: 'GET' }),
+    );
+  });
+
+  test('a refusal reaches the caller unchanged and is never retried, even as a NetworkError', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const refusal = new NetworkError('over the limit');
+    const gate = vi.fn(() => {
+      throw refusal;
+    });
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        gate,
+        ttl: 1000,
+        cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+      }),
+    ).rejects.toBe(refusal);
+    await expect(request({ endpoint, fetch: fetchImpl, gate })).rejects.toBe(refusal);
+    expect(gate).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('time waiting at the gate does not count against requestTimeout', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const gate = () => new Promise<void>((resolve) => setTimeout(resolve, 60));
+    await expect(
+      request({ endpoint, fetch: fetchImpl, gate, requestTimeout: 30 }),
+    ).resolves.toEqual({
+      keysets: [],
+    });
+  });
+
+  test('releases once on a failed attempt, and a throwing release is contained', async () => {
+    const fetchImpl = (async () =>
+      new Response('nope', { status: 404 })) as unknown as RequestFetch;
+    const release = vi.fn(() => {
+      throw new Error('release broke');
+    });
+    await expect(
+      request({ endpoint, fetch: fetchImpl, gate: () => release }),
+    ).rejects.toBeInstanceOf(HttpResponseError);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  test('a global gate applies to every request, and a per-call gate wins', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const globalGate = vi.fn();
+    const callGate = vi.fn();
+    setGlobalRequestOptions({ gate: globalGate });
+    await request({ endpoint, fetch: fetchImpl });
+    await request({ endpoint, fetch: fetchImpl, gate: callGate });
+    expect(globalGate).toHaveBeenCalledTimes(1);
+    expect(callGate).toHaveBeenCalledTimes(1);
+  });
+
+  test('an already aborted request is neither gated nor sent', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const gate = vi.fn();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(request({ endpoint, fetch: fetchImpl, gate, signal: ac.signal })).rejects.toThrow(
+      'aborted',
+    );
+    expect(gate).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

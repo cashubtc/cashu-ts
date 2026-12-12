@@ -2400,6 +2400,17 @@ export type RequestFetch = typeof fetch;
 // @public
 export type RequestFn = <T = unknown>(args: RequestOptions) => Promise<T>;
 
+// @public
+export type RequestGate = (info: RequestGateInfo) => Promise<(() => void) | void> | (() => void) | void;
+
+// @public
+export type RequestGateInfo = {
+    host: string;
+    endpoint: string;
+    method: string;
+    signal?: AbortSignal;
+};
+
 // @public (undocumented)
 export type RequestOptions = RequestArgs & Omit<RequestInit, 'body' | 'headers'> & Partial<Nut19Policy> & {
     requestTimeout?: number;
@@ -2407,6 +2418,7 @@ export type RequestOptions = RequestArgs & Omit<RequestInit, 'body' | 'headers'>
     idempotent?: boolean;
     onResponseMeta?: (meta: ResponseMeta) => void;
     fetch?: RequestFetch;
+    gate?: RequestGate;
 };
 
 // @public

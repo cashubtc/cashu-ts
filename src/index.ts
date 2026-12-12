@@ -167,6 +167,8 @@ export type {
   RequestFn,
   RequestFetch,
   RequestArgs,
+  RequestGate,
+  RequestGateInfo,
   RequestOptions,
   ResponseMeta,
   WSCloseEvent,
