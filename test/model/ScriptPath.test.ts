@@ -441,7 +441,6 @@ describe('ScriptPath signing packages', () => {
     const merged = ScriptPath.mergeSwapPackage(signed, preview, plans);
     const witness = JSON.parse(merged.inputs[0].witness as string) as { preimage?: string };
     expect(witness.preimage).toBe(preimage);
-    expect(JSON.parse(ScriptPath.witnessFor(signed, 0, preimage))).toEqual(witness);
   });
 
   test('signing with a key the tree does not name adds nothing', { timeout: SCAN_TIMEOUT }, () => {
@@ -743,25 +742,6 @@ describe('ScriptPath melt packages', () => {
     expect(witness.signatures).toHaveLength(1);
     // Same inputs and outputs as the swap, but the melt quote is part of what was signed.
     expect(() => ScriptPath.mergeSwapPackage(pkg, swapPreview)).toThrow(/does not match/);
-  });
-});
-
-describe('ScriptPath.witnessFor', () => {
-  test('builds the same witness shape merge produces', () => {
-    const { alice, preview, proof } = fixture();
-    const signed = ScriptPath.signPackage(
-      ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]),
-      alice,
-    );
-    const witness = JSON.parse(ScriptPath.witnessFor(signed, 0)) as {
-      leaf: string;
-      control: { K: string; path: string[] };
-      signatures: string[];
-    };
-    expect(witness.leaf).toBe(signed.spends[0].leaf);
-    expect(witness.control).toEqual(signed.spends[0].control);
-    expect(witness.signatures).toEqual(signed.spends[0].signatures);
-    expect(() => ScriptPath.witnessFor(signed, 1)).toThrow(/no spend at that index/);
   });
 });
 
