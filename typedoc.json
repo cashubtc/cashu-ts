@@ -34,6 +34,7 @@
     "docs-src/wallet_ops/melt.md",
     "docs-src/wallet_ops/lock_builder.md",
     "docs-src/wallet_ops/spend_locked.md",
+    "docs-src/wallet_ops/script_path.md",
     "docs-src/deterministic_counters.md",
     "docs-src/wallet_events/wallet_events.md",
     "docs-src/wallet_events/cancel_abort.md",
