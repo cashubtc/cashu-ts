@@ -70,7 +70,7 @@ function isLimiterError(e: unknown): boolean {
 /**
  * Runs the limiter, if any, and returns a release that is safe to call more than once.
  */
-async function passLimiter(
+async function acquireRequestSlot(
   limiter: RequestLimiter | undefined,
   info: RequestLimiterInfo,
   logger: Logger,
@@ -683,7 +683,7 @@ async function _request(options: RequestOptions): Promise<unknown> {
   if (callerSignal?.aborted) {
     throw new CallerAbortError('Request aborted by caller');
   }
-  const release = await passLimiter(
+  const release = await acquireRequestSlot(
     options.limiter,
     {
       host: endpointHost(options.endpoint),
