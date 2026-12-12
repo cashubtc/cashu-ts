@@ -735,6 +735,36 @@ describe('ScriptPath melt packages', () => {
     });
   });
 
+  test('describePackage reads legacy keyset ids, missing fields and refuses unknown containers', () => {
+    const { meltPreview, proof } = meltFixture();
+    const pkg = ScriptPath.createMeltPackage(meltPreview, [{ secret: proof.secret, leafIndex: 1 }]);
+    const record = (type: number, body: string) =>
+      type.toString(16).padStart(2, '0') + (body.length / 2).toString(16).padStart(4, '0') + body;
+    const legacyId = 'I2yN+iRYfkzT';
+    // Appended after the real containers, so the spends still name their own inputs.
+    const extra =
+      record(0x21, record(0x02, bytesToHex(utf8ToBytes(legacyId)))) +
+      record(0x12, record(0x02, '71'));
+    const summary = ScriptPath.describePackage({ ...pkg, transcript: pkg.transcript + extra });
+    expect(summary.outputs[summary.outputs.length - 1]).toEqual({
+      type: 'proof',
+      amount: Amount.zero(),
+      keysetId: legacyId,
+    });
+    expect(summary.inputs[summary.inputs.length - 1]).toEqual({
+      type: 'mintQuote',
+      amount: Amount.zero(),
+      quoteId: 'q',
+      issued: Amount.zero(),
+    });
+    expect(() =>
+      ScriptPath.describePackage({
+        ...pkg,
+        transcript: pkg.transcript + record(0x23, record(0x01, '01')),
+      }),
+    ).toThrow(/unknown container/);
+  });
+
   test('merge rebuilds the melt transcript with the same fee reserve', () => {
     const { alice, meltPreview, proof } = meltFixture();
     const plans = [{ secret: proof.secret, leafIndex: 1 }];

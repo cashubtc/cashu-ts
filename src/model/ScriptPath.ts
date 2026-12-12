@@ -483,9 +483,10 @@ function describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummar
   const summary: ScriptPathPackageSummary = { inputs: [], outputs: [] };
   for (const container of readTranscriptContainers(hexToBytes(pkg.transcript))) {
     const fields = readContainerFields(container);
-    const amount = Amount.from(readMinimalBE(fields.get(0x01) ?? new Uint8Array()));
+    const field = (type: number) => fields.get(type) ?? new Uint8Array();
+    const amount = Amount.from(readMinimalBE(field(0x01)));
     // Field 02 is a keyset id on proof containers and a quote id on quote containers.
-    const field02 = fields.get(0x02) ?? new Uint8Array();
+    const field02 = field(0x02);
     const quoteId = bytesToUtf8(field02);
     // NUT-00 writes a hex keyset id as bytes (version byte 0x00-0x02 first) and a legacy base64 one
     // as utf8 text (0x2B and up), so the first byte tells them apart. Display only.
@@ -499,7 +500,7 @@ function describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummar
           type: 'mintQuote',
           amount,
           quoteId,
-          issued: Amount.from(readMinimalBE(fields.get(0x04) ?? new Uint8Array())),
+          issued: Amount.from(readMinimalBE(field(0x04))),
         });
         break;
       case CONTAINER_BLINDED_OUTPUT:
