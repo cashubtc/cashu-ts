@@ -827,6 +827,29 @@ describe('ScriptPath mint packages', () => {
     expect(() => ScriptPath.mergeMintPackage(both, moved)).toThrow(/does not match/);
   });
 
+  test('copies signed in parallel combine into one package', () => {
+    const preview = mintPreview();
+    const pkg = ScriptPath.createMintPackage(preview, [plan]);
+    const wire = ScriptPath.serializePackage(pkg);
+    const alice = ScriptPath.signPackage(ScriptPath.deserializePackage(wire), bytesToHex(sk(2)));
+    const bob = ScriptPath.signPackage(ScriptPath.deserializePackage(wire), bytesToHex(sk(3)));
+    const junk = { ...pkg, spends: [{ ...pkg.spends[0], signatures: ['ab'.repeat(64)] }] };
+    const combined = ScriptPath.combinePackages(bob, alice, junk, alice);
+    // One valid signature per leaf key, in key order; the junk one is dropped.
+    expect(combined.spends[0].signatures).toEqual([
+      alice.spends[0].signatures[0],
+      bob.spends[0].signatures[0],
+    ]);
+    expect(ScriptPath.mergeMintPackage(combined, preview).signature).toBeDefined();
+    // A package for other outputs is not a copy.
+    const other = ScriptPath.createMintPackage(
+      { ...preview, outputData: [OutputData.createSingleRandomData(2, keysetId)] },
+      [plan],
+    );
+    expect(() => ScriptPath.combinePackages(alice, other)).toThrow(/not copies/);
+    expect(() => ScriptPath.combinePackages()).toThrow(/at least one/);
+  });
+
   test('a plan whose tree does not open the lock key is refused at extraction', () => {
     expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, K: pub(8) }])).toThrow();
     expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, quote: 'q-2' }])).toThrow(
