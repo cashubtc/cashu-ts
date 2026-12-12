@@ -512,26 +512,27 @@ export function setRequestLogger(logger: Logger): void {
   requestLogger = logger;
 }
 
-const MAX_CACHED_RETRIES = 9; // 10 requests total
-const MAX_DELAY = 1000; // 1 sec
+// A few spaced retries recover a blip without multiplying load on a mint that is shedding it.
+const MAX_CACHED_RETRIES = 3; // 4 requests total
+const MAX_DELAY = 2000; // 2 sec
 const DEFAULT_REQUEST_TIMEOUT_MS = 300_000; // per attempt, matches undici's own; Infinity disables
-const BASE_DELAY = 100; // 100 ms
+const BASE_DELAY = 500; // 500 ms
+const RETRYABLE_STATUSES = [502, 503, 504]; // gateway and overload errors, usually transient
 const AUTH_HEADERS = ['blind-auth', 'clear-auth']; // NUT-21/22 tokens, lowercased for comparison
 
 /**
- * Returns true if the error warrants a retry on NUT-19 cached endpoints:
+ * Returns true if the error warrants a retry on NUT-19 cached endpoints: a network-level failure
+ * (DNS, connection refused, timeout) or a 502, 503 or 504.
  *
- * - NetworkError: network-level failures (DNS, connection refused, AbortError/timeout)
- * - HttpResponseError with 5xx status: server-side transient errors (503, 502, etc.)
- *
- * 4xx errors (including 429 Too Many Requests) are NOT retried — they are bounced back to the
- * caller immediately. Caller aborts and uncancellable body-read timeouts are never retried.
+ * @remarks
+ * Other statuses, 429 and 500 included, go straight back to the caller, as do caller aborts and
+ * uncancellable body-read timeouts.
  */
 function isRetryableError(e: unknown): boolean {
   if (isLimiterError(e)) return false;
   if (e instanceof CallerAbortError || e instanceof UncancellableReadError) return false;
   if (e instanceof NetworkError) return true;
-  return e instanceof HttpResponseError && e.status >= 500;
+  return e instanceof HttpResponseError && RETRYABLE_STATUSES.includes(e.status);
 }
 
 function waitWithAbort(delayMs: number, signal?: AbortSignal | null): Promise<void> {

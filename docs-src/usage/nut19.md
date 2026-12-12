@@ -10,8 +10,9 @@ Cashu-TS reads NUT-19 support from the mint's `/v1/info` response and automatica
 - Only retryable failures:
   - network errors
   - timed out requests
-  - HTTP `5xx` responses
-- `4xx` responses are returned immediately
+  - HTTP `502`, `503` and `504` responses
+- Other responses, `429` and `500` included, are returned immediately
+- At most 3 retries, about 0.5, 1 and 2 seconds apart, and never past the mint's `ttl`
 
 The mint advertises `ttl` in seconds. Cashu-TS converts it to milliseconds in the public API.
 
