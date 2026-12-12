@@ -2333,6 +2333,17 @@ describe('request gate', () => {
     await expect(request({ endpoint, fetch: fetchImpl, gate })).rejects.toBe(refusal);
     expect(gate).toHaveBeenCalledTimes(2);
     expect(fetchImpl).not.toHaveBeenCalled();
+    // A thrown non-object passes through too
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        gate: () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a gate may throw anything
+          throw 'busy';
+        },
+      }),
+    ).rejects.toBe('busy');
   });
 
   test('time waiting at the gate does not count against requestTimeout', async () => {
