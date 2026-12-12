@@ -602,15 +602,6 @@ function applyWitnesses(
   return witnessed;
 }
 
-function witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string {
-  assertValidPackage(pkg);
-  const spend = pkg.spends[spendIndex];
-  if (!spend) {
-    throw new CTSError('Signing package has no spend at that index');
-  }
-  return openingWitness(spend, packageScriptDigests(pkg)[spendIndex], preimage);
-}
-
 /**
  * The {@link ScriptPath} surface.
  *
@@ -701,14 +692,6 @@ export type ScriptPathApi = {
     preview: MeltPreview<TQuote>,
     plans?: ScriptPathPlan[],
   ): MeltPreview<TQuote>;
-  /**
-   * The witness a merge would give one of the package's spends, without a preview.
-   *
-   * @param spendIndex Index into `pkg.spends`.
-   * @throws If the spend is short of its leaf's signature threshold, or a hashlock spend has no
-   *   `preimage`.
-   */
-  witnessFor(pkg: ScriptPathSigningPackage, spendIndex: number, preimage?: string): string;
 };
 
 /**
@@ -732,7 +715,6 @@ export const ScriptPath: ScriptPathApi = {
   mergeSwapPackage,
   mergeMeltPackage,
   mergeMintPackage,
-  witnessFor,
 };
 
 export type { NutrootLeaf };
