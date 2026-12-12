@@ -19,6 +19,7 @@ You can access `WalletOps` from inside a wallet instance using: `wallet.ops` or 
 | [Melt](./melt.md)                                    |
 | [LockBuilder](./lock_builder.md)                     |
 | [Spending Locked Proofs](./spend_locked.md)          |
+| [Signing Packages](./script_path.md)                 |
 | [Error Handling Pattern](../usage/error_handling.md) |
 
 ## Notes
