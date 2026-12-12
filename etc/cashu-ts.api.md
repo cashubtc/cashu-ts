@@ -2401,10 +2401,10 @@ export type RequestFetch = typeof fetch;
 export type RequestFn = <T = unknown>(args: RequestOptions) => Promise<T>;
 
 // @public
-export type RequestGate = (info: RequestGateInfo) => Promise<(() => void) | void> | (() => void) | void;
+export type RequestLimiter = (info: RequestLimiterInfo) => Promise<(() => void) | void> | (() => void) | void;
 
 // @public
-export type RequestGateInfo = {
+export type RequestLimiterInfo = {
     host: string;
     endpoint: string;
     method: string;
@@ -2418,7 +2418,7 @@ export type RequestOptions = RequestArgs & Omit<RequestInit, 'body' | 'headers'>
     idempotent?: boolean;
     onResponseMeta?: (meta: ResponseMeta) => void;
     fetch?: RequestFetch;
-    gate?: RequestGate;
+    limiter?: RequestLimiter;
 };
 
 // @public

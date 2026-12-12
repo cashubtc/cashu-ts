@@ -84,15 +84,15 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 
 ### Keeping under a mint's request limit
 
-Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `gate` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the gate does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not gated: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, gate included.
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
 
 ```typescript
-import { setGlobalRequestOptions, type RequestGate } from '@cashu/cashu-ts';
+import { setGlobalRequestOptions, type RequestLimiter } from '@cashu/cashu-ts';
 
 // At most 24 requests per host in any minute, each counted until a minute after its answer.
 // One entry per host, at most 24 records each: the wait caps it.
 const recent = new Map<string, Array<{ at: number }>>();
-const gate: RequestGate = async ({ host, signal }) => {
+const limiter: RequestLimiter = async ({ host, signal }) => {
   for (;;) {
     signal?.throwIfAborted(); // a cancelled request stops waiting
     const now = Date.now();
@@ -109,10 +109,10 @@ const gate: RequestGate = async ({ host, signal }) => {
   }
 };
 
-setGlobalRequestOptions({ gate }); // replaces earlier global options: pass them all in one call
+setGlobalRequestOptions({ limiter }); // replaces earlier global options: pass them all in one call
 ```
 
-A mint's limit is per address, so one global gate is the natural fit; branch on `host` for per-mint policy. The gate is yours: it can refuse rather than wait, or keep counts across restarts. A refusal on a retry can follow an attempt that was already sent, which is why the sample waits. Nothing times out a gate, so one that never resolves holds the request: honour `signal`, as the sample does.
+A mint's limit is per address, so one global limiter is the natural fit; branch on `host` for per-mint policy. The limiter is yours: it can refuse rather than wait, or keep counts across restarts. A refusal on a retry can follow an attempt that was already sent, which is why the sample waits. Nothing times out a limiter, so one that never resolves holds the request: honour `signal`, as the sample does.
 
 ### Transport policy
 

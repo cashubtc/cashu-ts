@@ -4,8 +4,8 @@ export type {
   RequestFn,
   RequestFetch,
   RequestArgs,
-  RequestGate,
-  RequestGateInfo,
+  RequestLimiter,
+  RequestLimiterInfo,
   RequestOptions,
   ResponseMeta,
 } from './request';
