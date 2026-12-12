@@ -17,7 +17,7 @@ import {
   requestDigest,
   signTransactionInput,
   transactionDigest,
-  transcriptContainers,
+  readTranscriptContainers,
   transactionInputs,
   verifyTransactionInputWitness,
   type TransactionShape,
@@ -237,13 +237,13 @@ describe('transaction transcript (vectors)', () => {
     ).toThrow('repeats a mint quote input');
     // Both signatures are real: each signs its own input digest over the spliced transcript.
     const containerOf = (amount: number) =>
-      transcriptContainers(
+      readTranscriptContainers(
         buildTransactionTranscript(
           fromVectorTx({ ...tv.batch_mint.tx, mint_quote_inputs: [{ ...first, amount }] }),
         ),
       )[0];
     const [quote5, quote3] = request.quote_amounts.map(containerOf);
-    const output = transcriptContainers(
+    const output = readTranscriptContainers(
       buildTransactionTranscript(fromVectorTx({ ...tv.batch_mint.tx, mint_quote_inputs: [first] })),
     )[1];
     const digest = sha256(new Uint8Array([...quote5, ...quote3, ...output]));
@@ -573,11 +573,11 @@ describe('keyset ids in the transcript', () => {
   });
 });
 
-describe('transcriptContainers', () => {
+describe('readTranscriptContainers', () => {
   const swap = hexToBytes(tv.swap.transcript);
 
   test('splits a transcript into its container records byte for byte', () => {
-    const records = transcriptContainers(swap);
+    const records = readTranscriptContainers(swap);
     expect(records.map(bytesToHex).join('')).toBe(tv.swap.transcript);
     expect(bytesToHex(sha256(records[0]))).toBe(tv.swap.input_id);
   });
@@ -589,7 +589,7 @@ describe('transcriptContainers', () => {
     ['a zero-length record', '010000'],
     ['a truncated record', tv.swap.transcript.slice(0, -2)],
   ])('rejects %s', (_, hex) => {
-    expect(() => transcriptContainers(hexToBytes(hex))).toThrow('Malformed');
+    expect(() => readTranscriptContainers(hexToBytes(hex))).toThrow('Malformed');
   });
 });
 

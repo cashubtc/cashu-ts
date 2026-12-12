@@ -20,7 +20,7 @@ import {
   serializeNutrootLeafHex,
   type NutrootLeaf,
 } from '../crypto/nutroot';
-import { inputDigest, transcriptContainers } from '../crypto/transcript';
+import { inputDigest, readTranscriptContainers } from '../crypto/transcript';
 import { bytesToHex, hexToBytes } from '../utils';
 import { MAX_P2PK_SIGNATURES } from '../utils/limits';
 import type { MintProofsConfig, ScriptPathPlan, LeafSpendOption } from '../wallet/types';
@@ -319,7 +319,7 @@ export const CashuNip07: CashuNip07Api = {
     const message = hexToBytes(messageHex);
     let records: Uint8Array[];
     try {
-      records = transcriptContainers(message);
+      records = readTranscriptContainers(message);
     } catch {
       throw new CTSError('Refusing to sign: not a Cashu transaction message');
     }

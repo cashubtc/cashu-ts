@@ -16,7 +16,7 @@ import {
   nutrootMerklePath,
   parseNutrootLeaf,
   readDisclosedTree,
-  readTlvRecords,
+  readMinimalBE,
   selectLeafSignatures,
   selectRequiredLeafSignatures,
   slotKeysByBlindedPubkey,
@@ -28,7 +28,8 @@ import {
   inputDigest,
   meltQuoteOutput,
   messageForPayload,
-  transcriptContainers,
+  readContainerFields,
+  readTranscriptContainers,
 } from '../crypto/transcript';
 import {
   bytesToHex,
@@ -65,8 +66,29 @@ import type {
  */
 const SCRIPT_PATH_PREFIX = 'nutspA';
 
-// NUT-00 mint quote input container type; the other input type is a proof.
+// NUT-00 transcript container types.
+const CONTAINER_PROOF_INPUT = 0x11;
 const CONTAINER_MINT_QUOTE_INPUT = 0x12;
+const CONTAINER_BLINDED_OUTPUT = 0x21;
+const CONTAINER_MELT_QUOTE_OUTPUT = 0x22;
+
+/**
+ * What a signing package's transaction does, for a signer to review before signing.
+ *
+ * @remarks
+ * Outputs are blinded, so a `proof` output shows its amount and keyset but not who it pays.
+ * @experimental Follows the draft signing package NUT; may change before GA.
+ */
+export type ScriptPathPackageSummary = {
+  inputs: Array<
+    | { type: 'proof'; amount: Amount; keysetId: string }
+    | { type: 'mintQuote'; amount: Amount; quoteId: string; issued: Amount }
+  >;
+  outputs: Array<
+    | { type: 'proof'; amount: Amount; keysetId: string }
+    | { type: 'meltQuote'; amount: Amount; quoteId: string; feeIndex?: number }
+  >;
+};
 
 /**
  * One input's script path spend, awaiting signatures.
@@ -136,7 +158,7 @@ function payloadTranscript(
  */
 function packageScriptDigests(pkg: ScriptPathSigningPackage): Uint8Array[] {
   const transcript = hexToBytes(pkg.transcript);
-  const containers = transcriptContainers(transcript);
+  const containers = readTranscriptContainers(transcript);
   const digest = sha256(transcript);
   return pkg.spends.map((spend) =>
     nutrootScriptDigest(inputDigest(digest, containers[spend.input]), hexToBytes(spend.leaf)),
@@ -345,7 +367,7 @@ function assertValidPackage(pkg: ScriptPathSigningPackage): NutrootConditionLeaf
   }
   let containers: Uint8Array[];
   try {
-    containers = transcriptContainers(hexToBytes(pkg.transcript));
+    containers = readTranscriptContainers(hexToBytes(pkg.transcript));
   } catch (e) {
     throw new CTSError('Signing package transcript is malformed', { cause: e });
   }
@@ -411,7 +433,7 @@ function assertSpendNamesInput(spend: ScriptPathSpendRequest, container: Uint8Ar
     throw new CTSError('Signing package spend secret is malformed');
   }
   const secret = spend.secret.toLowerCase();
-  const fields = new Map(readTlvRecords(container.subarray(3)).map((r) => [r.type, r.value]));
+  const fields = readContainerFields(container);
   const field03 = bytesToHex(fields.get(0x03) ?? new Uint8Array());
   if (container[0] === CONTAINER_MINT_QUOTE_INPUT) {
     if (field03 !== secret) {
@@ -454,6 +476,50 @@ function combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigning
     ),
   }));
   return { ...first, spends };
+}
+
+function describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummary {
+  assertValidPackage(pkg);
+  const summary: ScriptPathPackageSummary = { inputs: [], outputs: [] };
+  for (const container of readTranscriptContainers(hexToBytes(pkg.transcript))) {
+    const fields = readContainerFields(container);
+    const amount = Amount.from(readMinimalBE(fields.get(0x01) ?? new Uint8Array()));
+    // Field 02 is a keyset id on proof containers and a quote id on quote containers.
+    const field02 = fields.get(0x02) ?? new Uint8Array();
+    const quoteId = bytesToUtf8(field02);
+    // NUT-00 writes a hex keyset id as bytes (version byte 0x00-0x02 first) and a legacy base64 one
+    // as utf8 text (0x2B and up), so the first byte tells them apart. Display only.
+    const keysetId = field02[0] < 0x10 ? bytesToHex(field02) : bytesToUtf8(field02);
+    switch (container[0]) {
+      case CONTAINER_PROOF_INPUT:
+        summary.inputs.push({ type: 'proof', amount, keysetId });
+        break;
+      case CONTAINER_MINT_QUOTE_INPUT:
+        summary.inputs.push({
+          type: 'mintQuote',
+          amount,
+          quoteId,
+          issued: Amount.from(readMinimalBE(fields.get(0x04) ?? new Uint8Array())),
+        });
+        break;
+      case CONTAINER_BLINDED_OUTPUT:
+        summary.outputs.push({ type: 'proof', amount, keysetId });
+        break;
+      case CONTAINER_MELT_QUOTE_OUTPUT: {
+        const feeIndex = fields.get(0x03);
+        summary.outputs.push({
+          type: 'meltQuote',
+          amount,
+          quoteId,
+          ...(feeIndex && { feeIndex: Number(readMinimalBE(feeIndex)) }),
+        });
+        break;
+      }
+      default:
+        throw new CTSError('Signing package transcript holds an unknown container');
+    }
+  }
+  return summary;
 }
 
 function signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage {
@@ -669,6 +735,13 @@ export type ScriptPathApi = {
    */
   combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
   /**
+   * What the package's transaction does: its inputs and outputs, for a signer to review.
+   *
+   * @remarks
+   * Read from the transcript the signatures cover, so it shows exactly what a signer authorizes.
+   */
+  describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummary;
+  /**
    * Signs every spend in the package whose leaf names a key derived from `privkey`.
    *
    * @remarks
@@ -727,6 +800,7 @@ export const ScriptPath: ScriptPathApi = {
   createMintPackage,
   serializePackage,
   deserializePackage,
+  describePackage,
   signPackage,
   combinePackages,
   mergeSwapPackage,
