@@ -84,7 +84,7 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 
 ### Keeping under a mint's request limit
 
-Some mints ban an address that sends too many requests, with no 429 first. Set a `gate` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the gate does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not gated: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, gate included.
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `gate` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the gate does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not gated: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, gate included.
 
 ```typescript
 import { setGlobalRequestOptions, type RequestGate } from '@cashu/cashu-ts';
