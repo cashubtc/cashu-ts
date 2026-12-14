@@ -476,6 +476,9 @@ export function createRandomRawBlindedMessage(): RawBlindedMessage;
 export function createRandomSecretKey(): Uint8Array<ArrayBufferLike>;
 
 // @public
+export function createRequestLimiter(input: RequestLimiterOptions): RequestLimiter;
+
+// @public
 export function createSecret(kind: SecretKind, data: string, tags?: string[][]): string;
 
 // @public
@@ -2409,6 +2412,12 @@ export type RequestLimiterInfo = {
     endpoint: string;
     method: string;
     signal?: AbortSignal;
+};
+
+// @public
+export type RequestLimiterOptions = {
+    max: number;
+    perMs: number;
 };
 
 // @public (undocumented)

@@ -87,32 +87,14 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
 
 ```typescript
-import { setGlobalRequestOptions, type RequestLimiter } from '@cashu/cashu-ts';
+import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
 
-// At most 24 requests per host in any minute, each counted until a minute after its answer.
-// One entry per host, at most 24 records each: the wait caps it.
-const recent = new Map<string, Array<{ at: number }>>();
-const limiter: RequestLimiter = async ({ host, signal }) => {
-  for (;;) {
-    signal?.throwIfAborted(); // a cancelled request stops waiting
-    const now = Date.now();
-    const live = (recent.get(host) ?? []).filter((r) => now - r.at < 60_000);
-    recent.set(host, live);
-    if (live.length < 24) {
-      const entry = { at: Infinity }; // in flight until answered
-      live.push(entry);
-      return () => {
-        entry.at = Date.now();
-      };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-};
-
-setGlobalRequestOptions({ limiter }); // replaces earlier global options: pass them all in one call
+// At most 24 requests per host in any minute; a request with no room waits for one.
+// This replaces earlier global options, so pass them all in one call.
+setGlobalRequestOptions({ limiter: createRequestLimiter({ max: 24, perMs: 60_000 }) });
 ```
 
-A mint's limit is per address, so one global limiter is the natural fit; branch on `host` for per-mint policy. The limiter is yours: it can refuse rather than wait, or keep counts across restarts. A refusal on a retry can follow an attempt that was already sent, which is why the sample waits. Nothing times out a limiter, so one that never resolves holds the request: honour `signal`, as the sample does.
+`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or a different policy per mint, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
 
 ### Transport policy
 

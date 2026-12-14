@@ -162,7 +162,13 @@ export { OutputData } from './model/OutputData';
 export type { OutputDataLike, OutputDataFactory, SerializedOutputData } from './model/OutputData';
 export type { OutputDataCreator } from './model/OutputDataCreator';
 export { MintInfo } from './model/MintInfo';
-export { WSConnection, injectWebSocketImpl, setGlobalRequestOptions } from './transport';
+export {
+  WSConnection,
+  createRequestLimiter,
+  injectWebSocketImpl,
+  setGlobalRequestOptions,
+  type RequestLimiterOptions,
+} from './transport';
 export type {
   RequestFn,
   RequestFetch,
