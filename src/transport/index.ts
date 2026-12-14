@@ -1,5 +1,6 @@
 export { default } from './request';
 export { setGlobalRequestOptions, setRequestLogger } from './request';
+export { createRequestLimiter, type RequestLimiterOptions } from './limiter';
 export type {
   RequestFn,
   RequestFetch,
