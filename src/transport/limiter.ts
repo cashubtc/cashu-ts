@@ -18,9 +18,10 @@ export type RequestLimiterOptions = {
 };
 
 type HostState = {
-  // When each counted request was answered; Infinity while it is still in flight.
-  answeredAt: number[];
-  // Waiters to wake when a slot may have freed.
+  // One entry per request counted against `max`: Infinity while in flight, else its answer time.
+  // An entry stops counting `perMs` after its answer, so in-flight entries never expire.
+  slots: number[];
+  // Waiters to wake on a release, so they can recheck and time the new expiry.
   waiters: Set<() => void>;
 };
 
@@ -51,7 +52,7 @@ export function createRequestLimiter({ max, perMs }: RequestLimiterOptions): Req
   };
 
   return async ({ host, signal }) => {
-    const state = hosts.get(host) ?? { answeredAt: [], waiters: new Set() };
+    const state = hosts.get(host) ?? { slots: [], waiters: new Set() };
     hosts.set(host, state);
     // Never spins: each pass takes a slot, throws on abort, or sleeps until something changes.
     for (;;) {
@@ -59,34 +60,42 @@ export function createRequestLimiter({ max, perMs }: RequestLimiterOptions): Req
         throw new CallerAbortError('Request aborted by caller');
       }
       const now = performance.now(); // monotonic: a clock change cannot open or stall the window
-      state.answeredAt = state.answeredAt.filter((at) => now - at < perMs);
-      if (state.answeredAt.length < max) {
-        state.answeredAt.push(Infinity);
+      // Drop requests answered over `perMs` ago; in-flight entries (Infinity) always stay.
+      state.slots = state.slots.filter((at) => now - at < perMs);
+      if (state.slots.length < max) {
+        // Take the slot, counted as in flight until the caller releases it.
+        state.slots.push(Infinity);
         let released = false;
         return () => {
           if (released) return;
           released = true;
-          // In-flight markers are interchangeable, and this pass's is still there: stamp one.
-          state.answeredAt[state.answeredAt.indexOf(Infinity)] = performance.now();
+          // Answered: the slot now expires `perMs` from here. In-flight markers are
+          // interchangeable, and this pass's is still there, so stamp any one.
+          state.slots[state.slots.indexOf(Infinity)] = performance.now();
           wake(state);
         };
       }
-      await waitForRoom(state, perMs, now, signal);
+      // Full: sleep, then recheck from the top.
+      await waitForSlot(state, perMs, now, signal);
     }
   };
 }
 
 /**
- * Waits until the oldest answered request leaves the window, a release frees a slot, or `signal`
+ * Waits until the earliest-answered slot expires, a release starts a new expiry, or `signal`
  * aborts.
+ *
+ * @remarks
+ * Resolves in every case, abort included: the caller rechecks and throws on abort.
  */
-function waitForRoom(
+function waitForSlot(
   state: HostState,
   perMs: number,
   now: number,
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  const oldest = state.answeredAt.reduce((a, b) => Math.min(a, b), Infinity);
+  // The next answer to expire; Infinity when all are in flight.
+  const oldest = state.slots.reduce((a, b) => Math.min(a, b), Infinity);
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
@@ -94,7 +103,7 @@ function waitForRoom(
       signal?.removeEventListener('abort', done);
       resolve();
     };
-    // All in flight: only a release frees a slot, so wait for one.
+    // All in flight: nothing can expire until a release starts a countdown, so no timer.
     const timer = Number.isFinite(oldest) ? setTimeout(done, oldest + perMs - now) : undefined;
     state.waiters.add(done);
     signal?.addEventListener('abort', done, { once: true });
