@@ -707,6 +707,31 @@ describe('wallet.planScriptPaths', () => {
     expect(plans).toEqual([{ secret: claimable.secret, leafIndex: 1 }]);
   });
 
+  test('skips an after leaf that opened within the last minute while another leaf is open', async () => {
+    const now = 1_700_000_000;
+    const threshold = (keys: string[]): NutrootLeaf => ({ type: 'threshold', n: 1, keys });
+    const after = (time: number): NutrootLeaf => ({
+      type: 'after',
+      n: 1,
+      keys: [pub(ALICE)],
+      time,
+    });
+    const locked = (leaves: NutrootLeaf[]) => {
+      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      return v3Proof(secret, { K: pub(BOB), tree });
+    };
+    const fresh = locked([after(now - 30), threshold([pub(ALICE)])]);
+    const settled = locked([after(now - 90), threshold([pub(ALICE)])]);
+    const onlyFresh = locked([after(now - 30)]);
+    expect(
+      wallet().planScriptPaths([fresh, settled, onlyFresh], { privkey: priv(ALICE), now }),
+    ).toEqual([
+      { secret: fresh.secret, leafIndex: 1 },
+      { secret: settled.secret, leafIndex: 0 },
+      { secret: onlyFresh.secret, leafIndex: 0 },
+    ]);
+  });
+
   test('a preimage plans the hashlock leaf it opens, after any satisfiable leaf', async () => {
     const { hash, preimage } = createHTLCHash();
     const threshold = (keys: string[]): NutrootLeaf => ({ type: 'threshold', n: 1, keys });

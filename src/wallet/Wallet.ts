@@ -165,6 +165,7 @@ import {
   type MeltProofsResponse,
   type SendResponse,
   type ScriptPathPlan,
+  type LeafSpendOption,
   type ProofSpendOptions,
   type MintQuoteSignRequest,
   type RestoreConfig,
@@ -182,6 +183,9 @@ import { WalletOps } from './WalletOps';
 // model helpers
 
 const PENDING_KEYSET_ID = '__PENDING__';
+
+// A mint's clock can trail ours: an `after` leaf this recently opened may not be open there yet.
+const AFTER_LEAF_CLOCK_MARGIN_S = 60;
 
 // NUT-20 "Signature for mint request invalid"
 const MINT_QUOTE_SIGNATURE_INVALID_CODE = 20008;
@@ -2636,7 +2640,8 @@ class Wallet {
    * Skips non-v3 proofs (they sign in receive, not by plan), proofs the key path spends, and proofs
    * with no plannable leaf; ask {@link Wallet.spendOptions | spendOptions} why a missing proof is
    * stuck. A hashlock leaf is never satisfiable on its own: with `opts.preimage` it is planned when
-   * its keys are covered and the preimage opens its hash. Leaf choice is policy: name plans
+   * its keys are covered and the preimage opens its hash. An `after` leaf that opened within the
+   * last minute is used only when no other leaf is satisfiable. Leaf choice is policy: name plans
    * yourself when a later leaf is preferable (eg a cheaper key roster).
    * @throws If `opts.preimage` is not 64 hex characters.
    */
@@ -2650,15 +2655,18 @@ class Wallet {
       'planScriptPaths: preimage must be 64 hex characters',
     );
     const plans: ScriptPathPlan[] = [];
+    const now = opts?.now ?? Math.floor(Date.now() / 1000);
+    const justOpened = (leaf: LeafSpendOption['leaf']) =>
+      leaf.type === 'after' && leaf.time > now - AFTER_LEAF_CLOCK_MARGIN_S;
+    // Lower is better: a hashlock reveals its preimage; a just-opened leaf may still be shut at the mint
+    const cost = (o: LeafSpendOption) =>
+      o.leaf.type === 'hashlock' ? 2 : justOpened(o.leaf) ? 1 : 0;
     const v3 = proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
     const spends = proofSpendOptions(v3, opts, this._nutrootState());
     for (const [i, proof] of v3.entries()) {
       const spend = spends[i];
       if (spend.keyPath) continue;
-      // Prefer a non-hashlock leaf, falling back to a hashlock: spending one reveals the preimage.
-      const open =
-        spend.script.find((o) => o.satisfiable && o.leaf.type !== 'hashlock') ??
-        spend.script.find((o) => o.satisfiable);
+      const open = spend.script.filter((o) => o.satisfiable).sort((a, b) => cost(a) - cost(b))[0];
       if (!open) continue;
       const hashlock = open.leaf.type === 'hashlock';
       plans.push({

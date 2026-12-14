@@ -144,7 +144,7 @@ const fresh = await wallet.ops
   .run();
 ```
 
-For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkey })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held and no other leaf is satisfiable. Name plans yourself when a later leaf is preferable.
+For the common policy (first satisfiable leaf per proof the key path cannot spend), `wallet.planScriptPaths(proofs, { privkey })` builds the plans in one call, quietly skipping non-v3 proofs, key path spends, and stuck proofs. Add `preimage` to also plan the hashlock leaf it opens, where the leaf's keys are held and no other leaf is satisfiable. An `after` leaf that opened within the last minute is used only when nothing else is satisfiable, since the mint's clock may trail yours. Name plans yourself when a later leaf is preferable.
 
 A hashlock leaf needs no plan when the operation carries the preimage: `.preimage(x)` plans the leaf it opens on each v3 input that has no plan and no key path key.
 
