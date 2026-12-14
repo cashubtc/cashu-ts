@@ -294,6 +294,21 @@ export class CallerAbortError extends NetworkError {
 export type CancellerLike = SubscriptionCanceller | Promise<SubscriptionCanceller>;
 
 // @public
+export type CashuLockOptions = {
+    mainKeys?: string[];
+    requiredMainSignatures?: number;
+    hashlock?: string;
+    locktime?: number;
+    refundKeys?: string[];
+    requiredRefundSignatures?: number;
+    leaves?: NutrootLeaf[];
+    blindKeys?: boolean | string[];
+    additionalTags?: P2PKTag[];
+    sigAll?: boolean;
+    scriptOnly?: boolean;
+};
+
+// @public
 export const CashuNip07: CashuNip07Api;
 
 // @public (undocumented)
@@ -1039,13 +1054,13 @@ export class LockBuilder {
     addTag(key: string, values?: string[] | string): this;
     addTags(tags: P2PKTag[]): this;
     blindKeys(keys?: string | string[]): this;
-    static fromOptions(lock: LockOptions_2): LockBuilder;
+    static fromOptions(lock: CashuLockOptions): LockBuilder;
     lockUntil(when: Date | number): this;
     requireMainSignatures(n: number): this;
     requireRefundSignatures(n: number): this;
     scriptOnly(): this;
     sigAll(): this;
-    toOptions(): LockOptions_2;
+    toOptions(): CashuLockOptions;
     validate(target: LockFamily): CTSError[];
 }
 
@@ -1064,30 +1079,14 @@ export type LockConditions = {
 // @public
 export type LockFamily = 'nutroot' | 'p2pk';
 
-// @public
-type LockOptions_2 = {
-    mainKeys?: string[];
-    requiredMainSignatures?: number;
-    hashlock?: string;
-    locktime?: number;
-    refundKeys?: string[];
-    requiredRefundSignatures?: number;
-    leaves?: NutrootLeaf[];
-    blindKeys?: boolean | string[];
-    additionalTags?: P2PKTag[];
-    sigAll?: boolean;
-    scriptOnly?: boolean;
-};
-export { LockOptions_2 as LockOptions }
-
 // @public (undocumented)
 export type LockState = 'PERMANENT' | 'ACTIVE' | 'EXPIRED';
 
 // @public
-export function lockToNutrootOptions(lock: LockOptions_2): NutrootOptions;
+export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions;
 
 // @public
-export function lockToP2PKOptions(lock: LockOptions_2): P2PKOptions;
+export function lockToP2PKOptions(lock: CashuLockOptions): P2PKOptions;
 
 // @public (undocumented)
 export interface Logger {
@@ -1120,7 +1119,7 @@ export class MeltBuilder<TQuote extends Pick<MeltQuoteBaseResponse, 'amount' | '
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -1364,7 +1363,7 @@ export class MintBuilder<M extends MintMethod, HasPrivKey extends boolean = M ex
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -1848,7 +1847,7 @@ export function nutrootToLockOptions(options: {
     receiverKey: string;
     leaves?: Array<NutrootLeaf | string>;
     blindKeys?: string[];
-}): LockOptions_2;
+}): CashuLockOptions;
 
 // @public
 export type NutrootUnknownLeaf = {
@@ -2015,7 +2014,7 @@ export type OutputType = ({
     counter: number;
 } & SharedOutputTypeProps) | ({
     type: 'lock';
-    options: LockOptions_2;
+    options: CashuLockOptions;
 } & SharedOutputTypeProps) | ({
     type: 'factory';
     factory: OutputDataFactory;
@@ -2046,7 +2045,7 @@ export type P2PKSpendingPath = 'MAIN' | 'REFUND' | 'UNLOCKED' | 'FAILED';
 export type P2PKTag = [key: string, ...values: string[]];
 
 // @public
-export function p2pkToLockOptions(p2pk: P2PKOptions): LockOptions_2;
+export function p2pkToLockOptions(p2pk: P2PKOptions): CashuLockOptions;
 
 // @public (undocumented)
 export interface P2PKVerificationResult {
@@ -2143,12 +2142,12 @@ export class PaymentRequestBuilder {
     build(): PaymentRequest_2;
     description(description: string): this;
     id(id: string): this;
-    lock(lock: LockOptions_2 | LockBuilder | P2PKOptions, opts?: {
+    lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: {
         legacy?: boolean;
     }): this;
     mintsPreferred(preferred?: boolean): this;
     nut10(option: NUT10Option): this;
-    nutroot(lock: NutrootRequestOption | LockOptions_2 | LockBuilder): this;
+    nutroot(lock: NutrootRequestOption | CashuLockOptions | LockBuilder): this;
     // (undocumented)
     singleUse(single?: boolean): this;
     unit(unit: string): this;
@@ -2357,7 +2356,7 @@ export class ReceiveBuilder {
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -2585,13 +2584,13 @@ export class SendBuilder {
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     includeFees(on?: boolean): this;
     keepAsCustom(data: OutputDataLike[]): this;
     keepAsDeterministic(counter?: number, denoms?: AmountLike[]): this;
     keepAsFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    keepAsLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     keepAsRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     offlineCloseMatch(requireDleq?: boolean): this;
@@ -3188,7 +3187,7 @@ export class Wallet {
         preimage?: string;
     }): ProofSpendOptions[];
     get unit(): string;
-    validateLock(lock: LockOptions_2 | LockBuilder, keysetId?: string): CTSError[];
+    validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): CTSError[];
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {
         counterSource?: CounterSource;

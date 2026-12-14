@@ -786,16 +786,16 @@ Absent and empty are equivalent, and neither is encoded.
 type P2PKOptions = SpendingConditionsBase & LockConditions & { kind: 'P2PK' | 'HTLC' };
 ```
 
-`data` is the lock pubkey (`'P2PK'`) or the hashlock (`'HTLC'`); extra signers move from the old `pubkey` array to the `pubkeys` tag. In v5 `P2PKOptions` is a wire-level type: it appears where NUT-11 is the actual format (`PaymentRequestBuilder.lock()`, `PaymentRequest.toP2PKOptions()`, `OutputData.createP2PKData()`, proof verification). Locks themselves are authored as `LockOptions` (next section); convert stored or wire `P2PKOptions` with `p2pkToLockOptions()`.
+`data` is the lock pubkey (`'P2PK'`) or the hashlock (`'HTLC'`); extra signers move from the old `pubkey` array to the `pubkeys` tag. In v5 `P2PKOptions` is a wire-level type: it appears where NUT-11 is the actual format (`PaymentRequestBuilder.lock()`, `PaymentRequest.toP2PKOptions()`, `OutputData.createP2PKData()`, proof verification). Locks themselves are authored as `CashuLockOptions` (next section); convert stored or wire `P2PKOptions` with `p2pkToLockOptions()`.
 
 ---
 
-## Locks are semantic: `LockBuilder`, `LockOptions`, `asLocked()`
+## Locks are semantic: `LockBuilder`, `CashuLockOptions`, `asLocked()`
 
-v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 (BLS) keysets. In v5 you no longer author an encoding. You state the spending conditions as `LockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
+v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 (BLS) keysets. In v5 you no longer author an encoding. You state the spending conditions as `CashuLockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
 
 ```ts
-type LockOptions = {
+type CashuLockOptions = {
   mainKeys?: string[]; // main-path keys; requiredMainSignatures of them must sign (default 1)
   requiredMainSignatures?: number;
   hashlock?: string; // SHA-256; a preimage is then required alongside signatures
@@ -816,11 +816,11 @@ type LockOptions = {
 | `P2PKBuilder`                             | `LockBuilder`                             |
 | `.addLockPubkey()`                        | `.addMainPubkey()`                        |
 | `.requireLockSignatures()`                | `.requireMainSignatures()`                |
-| `.toOptions(): P2PKOptions`               | `.toOptions(): LockOptions`               |
+| `.toOptions(): P2PKOptions`               | `.toOptions(): CashuLockOptions`          |
 | `.asP2PK(p2pk)` / `.keepAsP2PK(p2pk)`     | `.asLocked(lock)` / `.keepAsLocked(lock)` |
 | `{ type: 'p2pk', options }` output config | `{ type: 'lock', options }`               |
 
-`asLocked()` accepts `LockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`); main/refund is now the one vocabulary across the builder, the type, and verification results.
+`asLocked()` accepts `CashuLockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`); main/refund is now the one vocabulary across the builder, the type, and verification results.
 
 ### Migration
 
@@ -840,7 +840,7 @@ Pre-v3 keysets refuse `leaves` and a `blindKeys` list (NUT-11 blinds all keys or
 
 ### Payment requests carry both encodings
 
-`PaymentRequestBuilder.lock()` accepts the same semantic forms (`LockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { legacy: false })` writes `nutroot` alone and `lock(x, { legacy: true })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs the flag. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
+`PaymentRequestBuilder.lock()` accepts the same semantic forms (`CashuLockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { legacy: false })` writes `nutroot` alone and `lock(x, { legacy: true })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs the flag. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
 
 ### New in the semantic surface
 

@@ -30,7 +30,7 @@ import { hexToBytes } from '../utils';
  * The top-level fields use long names; `leaves` holds {@link NutrootLeaf} values, which keep the
  * spec's field names (`n`, `time`, `hash`).
  */
-export type LockOptions = {
+export type CashuLockOptions = {
   /**
    * Main-path keys; `requiredMainSignatures` of them must sign (default 1).
    */
@@ -78,7 +78,7 @@ const lc = (k: string) => k.toLowerCase();
 /**
  * Refuses a `blindKeys` that is neither a flag nor a list, which would otherwise blind nothing.
  */
-function assertBlindKeysShape(lock: LockOptions): void {
+function assertBlindKeysShape(lock: CashuLockOptions): void {
   const value: unknown = lock.blindKeys;
   if (value !== undefined && typeof value !== 'boolean' && !Array.isArray(value)) {
     throw new CTSError('blindKeys must be true or an array of pubkeys');
@@ -94,7 +94,7 @@ function assertBlindKeysShape(lock: LockOptions): void {
  *   unattainable threshold, an empty lock, a tree over the leaf limit, a key path key that is not a
  *   compressed pubkey, a NUMS key path with no spendable leaf, or a blind-me key no leaf holds.
  */
-export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
+export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions {
   assertBlindKeysShape(lock);
   if (lock.additionalTags?.length) {
     throw new CTSError('Extra tags do not fit a nutroot lock: nutroot secrets carry no tags');
@@ -179,7 +179,7 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
  *
  * @throws On a shape NUT-11 cannot express: explicit leaves, or a partial blind-me list.
  */
-export function lockToP2PKOptions(lock: LockOptions): P2PKOptions {
+export function lockToP2PKOptions(lock: CashuLockOptions): P2PKOptions {
   assertBlindKeysShape(lock);
   if (lock.leaves?.length) {
     throw new CTSError('Leaf locks need a v3 keyset: NUT-11 tags cannot express a tree');
@@ -231,7 +231,7 @@ export function lockToP2PKOptions(lock: LockOptions): P2PKOptions {
  *
  * @throws On malformed input (bad keys or hashlock, impossible thresholds).
  */
-export function p2pkToLockOptions(p2pk: P2PKOptions): LockOptions {
+export function p2pkToLockOptions(p2pk: P2PKOptions): CashuLockOptions {
   p2pk = normalizeP2PKOptions(p2pk);
   const mainKeys =
     p2pk.kind === 'HTLC' ? (p2pk.pubkeys ?? []) : [p2pk.data, ...(p2pk.pubkeys ?? [])];
@@ -264,7 +264,7 @@ export function nutrootToLockOptions(options: {
   receiverKey: string;
   leaves?: Array<NutrootLeaf | string>;
   blindKeys?: string[];
-}): LockOptions {
+}): CashuLockOptions {
   const leaves = (options.leaves ?? []).map((leaf) => {
     if (typeof leaf === 'string') return parseNutrootLeaf(hexToBytes(leaf));
     serializeNutrootLeaf(leaf); // validate the parsed form the same way addLeaf does

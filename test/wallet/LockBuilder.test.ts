@@ -6,7 +6,7 @@ import {
   LockBuilder,
   lockToP2PKOptions,
   p2pkToLockOptions,
-  type LockOptions,
+  type CashuLockOptions,
   type P2PKOptions,
 } from '../../src/';
 import { NUTROOT_MAX_TREE_LEAVES, type NutrootLeaf } from '../../src/crypto/nutroot';
@@ -171,7 +171,7 @@ describe('P2PKBuilder.toOptions()', () => {
   it.each(['mainKeys', 'refundKeys', 'blindKeys'] as const)(
     'fromOptions rejects an oversized %s list',
     (field) => {
-      const lock: LockOptions = {
+      const lock: CashuLockOptions = {
         mainKeys: [comp('a')],
         refundKeys: [comp('b')],
         locktime: 4_102_444_800,

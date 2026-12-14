@@ -87,7 +87,7 @@ request.toEncodedCreqA(); // 'creqA…'  (CBOR)
 request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 ```
 
-`lock()` takes semantic `LockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
+`lock()` takes semantic `CashuLockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
 
 | Call                         | Writes         | Paid from           |
 | ---------------------------- | -------------- | ------------------- |

@@ -34,7 +34,7 @@ To lock to an internal key of your own choosing (eg an aggregated key), `buildNu
 | `disclosed`                | `other`                                               |
 | `none`                     | `other` (no spend info, so nothing to sign with)      |
 
-To write a lock, use `LockOptions`. To read a proof, use `spendOptions`. `nutrootToLockOptions()` turns a lock from a payment request, or one you stored, back into `LockOptions`; it does not read proofs.
+To write a lock, use `CashuLockOptions`. To read a proof, use `spendOptions`. `nutrootToLockOptions()` turns a lock from a payment request, or one you stored, back into `CashuLockOptions`; it does not read proofs.
 
 ## Inspecting: `wallet.spendOptions()`
 

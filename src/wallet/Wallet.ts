@@ -134,7 +134,7 @@ import {
 } from './CounterSource';
 import { KeyChain } from './KeyChain';
 import { type Keyset } from './Keyset';
-import { lockToNutrootOptions, lockToP2PKOptions, type LockOptions } from './lock';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import { LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
@@ -2291,7 +2291,7 @@ class Wallet {
    * spends as a bearer proof (NUT-10). A v3 mint treats an unlisted leaf type as unsatisfiable.
    * @throws If the lock does not encode for a v3 keyset.
    */
-  private lockMintRefusals(lock: LockOptions, keysetId: string): string[] {
+  private lockMintRefusals(lock: CashuLockOptions, keysetId: string): string[] {
     const info = this.getMintInfo();
     if (!isBlsKeyset(keysetId)) {
       const refusals: string[] = [];
@@ -2323,7 +2323,7 @@ class Wallet {
    * @param keysetId Defaults to the wallet's keyset.
    * @throws If the wallet has no mint info.
    */
-  validateLock(lock: LockOptions | LockBuilder, keysetId?: string): CTSError[] {
+  validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): CTSError[] {
     this.getMintInfo();
     try {
       const options = lock instanceof LockBuilder ? lock.toOptions() : lock;

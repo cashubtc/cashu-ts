@@ -13,7 +13,7 @@ import {
   createSecretAndBlindingFactorDeriver,
   getPubKeyFromPrivKey,
   isP2PKKnownTagKey,
-  type LockOptions,
+  type CashuLockOptions,
   type P2PKTag,
   type PaymentRequestTransport,
 } from '../../src';
@@ -70,12 +70,12 @@ function nutrootBuilder(r: LockRecipe): LockBuilder {
     .blindKeys(r.leafKeys.slice(0, 1));
 }
 
-function snapshot(lock: LockOptions): LockOptions {
+function snapshot(lock: CashuLockOptions): CashuLockOptions {
   return structuredClone(lock);
 }
 
 describe('LockBuilder', () => {
-  const fields: Array<[keyof LockOptions, (r: LockRecipe) => LockBuilder]> = [
+  const fields: Array<[keyof CashuLockOptions, (r: LockRecipe) => LockBuilder]> = [
     ['mainKeys', p2pkBuilder],
     ['refundKeys', p2pkBuilder],
     ['additionalTags', p2pkBuilder],
