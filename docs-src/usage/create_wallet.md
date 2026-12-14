@@ -82,6 +82,38 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 });
 ```
 
+### Keeping under a mint's request limit
+
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
+
+```typescript
+import { setGlobalRequestOptions, type RequestLimiter } from '@cashu/cashu-ts';
+
+// At most 24 requests per host in any minute, each counted until a minute after its answer.
+// One entry per host, at most 24 records each: the wait caps it.
+const recent = new Map<string, Array<{ at: number }>>();
+const limiter: RequestLimiter = async ({ host, signal }) => {
+  for (;;) {
+    signal?.throwIfAborted(); // a cancelled request stops waiting
+    const now = Date.now();
+    const live = (recent.get(host) ?? []).filter((r) => now - r.at < 60_000);
+    recent.set(host, live);
+    if (live.length < 24) {
+      const entry = { at: Infinity }; // in flight until answered
+      live.push(entry);
+      return () => {
+        entry.at = Date.now();
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+};
+
+setGlobalRequestOptions({ limiter }); // replaces earlier global options: pass them all in one call
+```
+
+A mint's limit is per address, so one global limiter is the natural fit; branch on `host` for per-mint policy. The limiter is yours: it can refuse rather than wait, or keep counts across restarts. A refusal on a retry can follow an attempt that was already sent, which is why the sample waits. Nothing times out a limiter, so one that never resolves holds the request: honour `signal`, as the sample does.
+
 ### Transport policy
 
 cashu-ts does not enforce a transport policy. It accepts `http:` mint and identity-provider URLs, follows redirects on bodiless GETs, and does not know which networks are private, because Tor, LAN and local-development mints are legitimate. A server-side consumer that needs such a policy applies it in the fetch it passes in, once, and hands the same fetch to every entry point.

@@ -33,6 +33,76 @@ export type RequestFn = <T = unknown>(args: RequestOptions) => Promise<T>;
 export type RequestFetch = typeof fetch;
 
 /**
+ * What a {@link RequestLimiter} is asked about: one HTTP attempt.
+ */
+export type RequestLimiterInfo = {
+  /**
+   * The mint's host (any custom port included), as counted by a proxy.
+   */
+  host: string;
+  endpoint: string;
+  method: string;
+  /**
+   * The caller's abort signal, so a limiter that waits can stop waiting.
+   */
+  signal?: AbortSignal;
+};
+
+/**
+ * Lets an app keep under a mint's request limit.
+ *
+ * @remarks
+ * Called before every mint HTTP request attempt, retries included. Resolve when the request may go,
+ * optionally with a `release` function cashu-ts calls once the attempt has its answer or failed.
+ * Throw to refuse. NUT-17 socket opens are not limited.
+ */
+export type RequestLimiter = (
+  info: RequestLimiterInfo,
+) => Promise<(() => void) | void> | (() => void) | void;
+
+// Errors a limiter threw: passed through as they are and never retried.
+const limiterErrors = new WeakSet<object>();
+
+function isLimiterError(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && limiterErrors.has(e);
+}
+
+/**
+ * Runs the limiter, if any, and returns a release that is safe to call more than once.
+ */
+async function acquireRequestSlot(
+  limiter: RequestLimiter | undefined,
+  info: RequestLimiterInfo,
+  logger: Logger,
+): Promise<() => void> {
+  if (!limiter) return () => undefined;
+  let release: (() => void) | void;
+  try {
+    release = await limiter(info);
+  } catch (e) {
+    if (typeof e === 'object' && e !== null) limiterErrors.add(e);
+    throw e;
+  }
+  let released = false;
+  return () => {
+    if (released || typeof release !== 'function') return;
+    released = true;
+    safeCallback(release, undefined, logger, { op: 'request.limiter.release', host: info.host });
+  };
+}
+
+/**
+ * The host (with port) of a mint endpoint, for {@link RequestLimiterInfo}.
+ */
+function endpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
+
+/**
  * Subset of globalThis used by {@link detectBrowserLike}; loosened for unit tests.
  *
  * @internal
@@ -334,6 +404,11 @@ export type RequestOptions = RequestArgs &
      * while preserving cashu-ts JSON parsing, timeout handling, errors, and NUT-19 retry logic.
      */
     fetch?: RequestFetch;
+    /**
+     * Optional limiter awaited before each attempt, retries included; see {@link RequestLimiter}.
+     * Its wait does not count against `requestTimeout`.
+     */
+    limiter?: RequestLimiter;
   };
 
 /**
@@ -404,6 +479,7 @@ const PER_CALL_OPTIONS = {
   idempotent: true,
   onResponseMeta: true,
   fetch: true,
+  limiter: true,
 } satisfies Record<PerCallOption, true>;
 
 let globalRequestOptions: Partial<RequestOptions> = {};
@@ -452,6 +528,7 @@ const AUTH_HEADERS = ['blind-auth', 'clear-auth']; // NUT-21/22 tokens, lowercas
  * caller immediately. Caller aborts and uncancellable body-read timeouts are never retried.
  */
 function isRetryableError(e: unknown): boolean {
+  if (isLimiterError(e)) return false;
   if (e instanceof CallerAbortError || e instanceof UncancellableReadError) return false;
   if (e instanceof NetworkError) return true;
   return e instanceof HttpResponseError && e.status >= 500;
@@ -539,6 +616,7 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
       // One immediate retry on a connection-level failure (a dropped keep-alive socket is the
       // common case); HTTP errors mean the server answered and are never retried here.
       if (
+        isLimiterError(e) ||
         e instanceof CallerAbortError ||
         e instanceof UncancellableReadError ||
         !(e instanceof NetworkError)
@@ -593,6 +671,36 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
 }
 
 /**
+ * One request attempt, behind the limiter when one is set.
+ *
+ * @remarks
+ * The limiter's wait comes before the attempt's timeout starts, and its release waits until the
+ * attempt has its answer or has failed.
+ */
+async function _request(options: RequestOptions): Promise<unknown> {
+  const callerSignal = options.signal ?? undefined;
+  // A cancelled request is not sent, so it must not be counted either.
+  if (callerSignal?.aborted) {
+    throw new CallerAbortError('Request aborted by caller');
+  }
+  const release = await acquireRequestSlot(
+    options.limiter,
+    {
+      host: endpointHost(options.endpoint),
+      endpoint: options.endpoint,
+      method: options.method?.toUpperCase() ?? 'GET',
+      signal: callerSignal,
+    },
+    options.logger ?? requestLogger,
+  );
+  try {
+    return await sendAttempt(options);
+  } finally {
+    release();
+  }
+}
+
+/**
  * Anti-fingerprinting: sets fetch RequestInit and privacy-hardened request headers to prevent a
  * mint from tracking clients via browser-managed state (ETags, cookies, referrer).
  *
@@ -601,7 +709,7 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
  * consumers MUST disable HTTP caching at the native layer or provide a `customRequest`
  * implementation (via the Mint constructor) that uses a cache-disabled HTTP client.
  */
-async function _request(options: RequestOptions): Promise<unknown> {
+async function sendAttempt(options: RequestOptions): Promise<unknown> {
   const {
     endpoint,
     requestBody,
@@ -610,6 +718,7 @@ async function _request(options: RequestOptions): Promise<unknown> {
     onResponseMeta,
     maxResponseBytes,
     fetch: fetchImpl,
+    limiter,
     // consumed by requestWithRetry, excluded from raw fetch options
     cached_endpoints,
     ttl,
@@ -622,6 +731,7 @@ async function _request(options: RequestOptions): Promise<unknown> {
   void cached_endpoints;
   void ttl;
   void idempotent;
+  void limiter; // consumed by _request
   // Per-call logger wins; the process-wide default only covers callers that never set one.
   const activeLogger = logger ?? requestLogger;
 

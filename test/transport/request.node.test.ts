@@ -2284,3 +2284,110 @@ describe('onResponseMeta callback', () => {
     );
   });
 });
+
+describe('request limiter', () => {
+  const endpoint = 'https://mint.example:3338/cashu/v1/keys';
+  const ok = () => new Response(JSON.stringify({ keysets: [] }), { status: 200 });
+
+  test('runs before each attempt, retries included, and releases after each answer', async () => {
+    const events: string[] = [];
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      events.push('fetch');
+      attempts++;
+      if (attempts === 1) throw new TypeError('socket hang up');
+      return ok();
+    }) as unknown as RequestFetch;
+    const limiter = vi.fn(() => {
+      events.push('limiter');
+      return () => events.push('release');
+    });
+    await request({
+      endpoint,
+      fetch: fetchImpl,
+      limiter,
+      ttl: 1000,
+      cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+    });
+    expect(events).toEqual(['limiter', 'fetch', 'release', 'limiter', 'fetch', 'release']);
+    expect(limiter).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'mint.example:3338', endpoint, method: 'GET' }),
+    );
+  });
+
+  test('a refusal reaches the caller unchanged and is never retried, even as a NetworkError', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const refusal = new NetworkError('over the limit');
+    const limiter = vi.fn(() => {
+      throw refusal;
+    });
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        limiter,
+        ttl: 1000,
+        cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+      }),
+    ).rejects.toBe(refusal);
+    await expect(request({ endpoint, fetch: fetchImpl, limiter })).rejects.toBe(refusal);
+    expect(limiter).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // A thrown non-object passes through too
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        limiter: () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a limiter may throw anything
+          throw 'busy';
+        },
+      }),
+    ).rejects.toBe('busy');
+  });
+
+  test('time waiting at the limiter does not count against requestTimeout', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const limiter = () => new Promise<void>((resolve) => setTimeout(resolve, 60));
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter, requestTimeout: 30 }),
+    ).resolves.toEqual({
+      keysets: [],
+    });
+  });
+
+  test('releases once on a failed attempt, and a throwing release is contained', async () => {
+    const fetchImpl = (async () =>
+      new Response('nope', { status: 404 })) as unknown as RequestFetch;
+    const release = vi.fn(() => {
+      throw new Error('release broke');
+    });
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter: () => release }),
+    ).rejects.toBeInstanceOf(HttpResponseError);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  test('a global limiter applies to every request, and a per-call limiter wins', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const globalLimiter = vi.fn();
+    const callLimiter = vi.fn();
+    setGlobalRequestOptions({ limiter: globalLimiter });
+    await request({ endpoint, fetch: fetchImpl });
+    await request({ endpoint, fetch: fetchImpl, limiter: callLimiter });
+    expect(globalLimiter).toHaveBeenCalledTimes(1);
+    expect(callLimiter).toHaveBeenCalledTimes(1);
+  });
+
+  test('an already aborted request is neither limited nor sent', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const limiter = vi.fn();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter, signal: ac.signal }),
+    ).rejects.toThrow('aborted');
+    expect(limiter).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
