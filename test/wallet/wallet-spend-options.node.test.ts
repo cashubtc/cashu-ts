@@ -63,11 +63,11 @@ const legacy = (secret: string, extra?: Partial<Proof>): Proof => ({
 describe('wallet.spendOptions: the key path', () => {
   test('rejects anything that is not a v3 point secret', async () => {
     // On a v3 keyset the secret must be a point: anything else is not a proof this mint issued.
-    expect(() => spendOptions(v3Proof('deadbeef'))).toThrow(/point secrets/);
+    expect(() => spendOptions(v3Proof('deadbeef'))).toThrow(/nutroot secrets/);
     expect(() =>
       spendOptions(v3Proof(JSON.stringify(['P2PK', { nonce: '', data: pub(1) }]))),
-    ).toThrow(/point secrets/);
-    expect(() => spendOptions(v3Proof(`02${'ff'.repeat(32)}`))).toThrow(/point secrets/);
+    ).toThrow(/nutroot secrets/);
+    expect(() => spendOptions(v3Proof(`02${'ff'.repeat(32)}`))).toThrow(/nutroot secrets/);
   });
 
   test('finds a bearer key, and reports none when the spend info is empty', async () => {

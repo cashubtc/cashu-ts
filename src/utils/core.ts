@@ -291,9 +291,9 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * True when a token entry's witness is a v3 transaction witness, so it must not travel.
  *
  * @remarks
- * A v3 witness signs one transaction's digest, so it means nothing outside that transaction and a
- * token carries no transaction. Tokens drop it in both directions: emitting one hands the next
- * owner a witness that can never verify, and keeping one on receive leaves it in place of the
+ * A nutroot witness signs one transaction's digest, so it means nothing outside that transaction
+ * and a token carries no transaction. Tokens drop it in both directions: emitting one hands the
+ * next owner a witness that can never verify, and keeping one on receive leaves it in place of the
  * signature the new owner must produce, so their sweep is refused for a witness a stranger chose.
  *
  * Dispatch is on the keyset, not on the secret's shape. A pre-v3 secret is an arbitrary string and

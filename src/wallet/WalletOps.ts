@@ -386,7 +386,7 @@ export class SendBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -661,7 +661,7 @@ export class ReceiveBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -1088,7 +1088,7 @@ export class MeltBuilder<
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -1209,7 +1209,7 @@ export class MeltOnchainBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;

@@ -48,7 +48,7 @@ On a v3 keyset a single main key with no threshold and no hashlock uses the key 
 
 To surface these refusals before building a transaction (eg to gate a form), call `wallet.validateLock(lock)` with a builder or its options. It picks the lock family from the wallet's keyset (or a `keysetId` you pass) and runs the checks a build runs, in the same order: the keyset can take new outputs, the mint lists every leaf type (or NUT-11, and NUT-14 for a hashlock, on a pre-v3 keyset), and the lock encodes. It returns a `CTSError` array, empty when the wallet would build the lock; the first entry is the error a build would throw.
 
-Without a wallet, `validate(target)` on the builder runs one family's encoder checks alone and reports the first refusal. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a v3 leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
+Without a wallet, `validate(target)` on the builder runs one family's encoder checks alone and reports the first refusal. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a nutroot leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
 
 Example usage:
 

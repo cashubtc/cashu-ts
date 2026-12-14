@@ -96,7 +96,7 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
       /v3 keyset/,
     );
     expect(() => OutputData.createSingleNutrootData(`02${'ff'.repeat(32)}`, 1, keyset.id)).toThrow(
-      /point secrets/,
+      /nutroot secrets/,
     );
   });
 
@@ -127,7 +127,7 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
         ...serialized,
         secret: bytesToHex(new TextEncoder().encode('not-a-point')),
       }),
-    ).toThrow(/point secret/i);
+    ).toThrow(/nutroot secret/i);
   });
 
   // ~21 BLS pairings (7 amounts × 3 verifications each). Locally ~700ms, but under the

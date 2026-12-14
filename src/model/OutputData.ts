@@ -128,7 +128,7 @@ export class OutputData implements OutputDataLike {
   secret: Uint8Array;
   ephemeralE?: string;
   /**
-   * Key behind a v3 point secret.
+   * Key behind a nutroot secret.
    *
    * @remarks
    * Set on v3 keysets by random and deterministic creation alike: the secret is a pubkey and its
@@ -400,7 +400,7 @@ export class OutputData implements OutputDataLike {
 
   static createSingleRandomData(amount: AmountLike, keysetId: string): OutputData {
     if (isBlsKeyset(keysetId)) {
-      // v3 secrets are points, so a random secret is a random keypair: the key
+      // nutroot secrets are points, so a random secret is a random keypair: the key
       // rides on the OutputData because it signs the spend witness later.
       const amountValue = Amount.from(amount);
       const privKey = createRandomSecretKey();
@@ -627,7 +627,7 @@ function createSingleDeterministicDataFromBytes(
   // for BIP32-style retry logic (caller increments counter and retries).
   const deterministicR = bytesToNumberBE(derived.blindingFactor);
   const { r, B_ } = blindMessageForKeyset(utf8SecretBytes, keysetId, deterministicR);
-  // A v3 secret is a pubkey; its key travels with the proof so a spend can sign (NUT-10).
+  // A nutroot secret is a pubkey; its key travels with the proof so a spend can sign (NUT-10).
   const secretKey = derived.secretKey;
   return new OutputData(
     new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),

@@ -2241,7 +2241,7 @@ class Wallet {
       for (const p of proofs) {
         // The keyset alone picks the family: a v3 keyset spends only point secrets.
         if (isBlsKeyset(p.id)) {
-          this.failIf(!isNutrootSecret(p.secret), 'v3 proof: the secret is not a v3 point secret');
+          this.failIf(!isNutrootSecret(p.secret), 'v3 proof: the secret is not a nutroot secret');
           this.failIfNullish(nutrootOption, 'v3 proof: the request carries no nutroot option');
           verifyNutrootRequestTree(nutrootOption, p.spend_info, privkeys, cache);
           verifyNutrootSpendInfo(p.secret, p.spend_info!);

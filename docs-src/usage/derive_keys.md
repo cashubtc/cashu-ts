@@ -50,7 +50,7 @@ const { privkey: recovered } = deriveKeyPair(seed, 'P2PK', counter);
 const receiveProofs = await wallet.receive(token, { privkey: recovered });
 ```
 
-To find out whether a token is locked to one of your keys, pass the candidates to `wallet.spendOptions`. It reads v3 and pre-v3 locks alike, offline; see [Spending locked proofs](../wallet_ops/spend_locked.md).
+To find out whether a token is locked to one of your keys, pass the candidates to `wallet.spendOptions`. It reads nutroot and NUT-11 locks alike, offline; see [Spending locked proofs](../wallet_ops/spend_locked.md).
 
 ```ts
 const options = wallet.spendOptions(proofs, { privkey: [privkey] });

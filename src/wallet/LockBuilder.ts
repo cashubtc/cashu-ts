@@ -150,7 +150,7 @@ export class LockBuilder {
   }
 
   /**
-   * Adds an extra NUT-11 secret tag. Pre-v3 keysets only: v3 secrets carry no tags.
+   * Adds an extra NUT-11 secret tag. Pre-v3 keysets only: nutroot secrets carry no tags.
    */
   addTag(key: string, values?: string[] | string) {
     assertValidTagKey(key); //  Validate key

@@ -76,8 +76,8 @@ export type ScriptPathSpend = {
  * Drops the transaction witness from v3 point-secret proofs.
  *
  * @remarks
- * A v3 witness signs one transaction (NUT-10), so it cannot follow a proof into a new one. Left in
- * place it would stop `attachTransactionWitnesses` signing, and the mint would refuse it.
+ * A nutroot witness signs one transaction (NUT-10), so it cannot follow a proof into a new one.
+ * Left in place it would stop `attachTransactionWitnesses` signing, and the mint would refuse it.
  */
 export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
   return proofs.map((proof) => {
@@ -109,7 +109,7 @@ export async function attachTransactionWitnesses(
   const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
   if (v3Inputs.length === 0) return;
   // Each input has its own input digest over the shared transcript (NUT-00), which names
-  // inputs by Y, so hash each v3 secret once here.
+  // inputs by Y, so hash each nutroot secret once here.
   // Hashing and signing are curve work per input, so both yield; nothing is posted yet, so an
   // abort here is safe.
   const Ys = new Map(
@@ -416,7 +416,7 @@ export function prepareScriptPathSpends(
   const listed = opts?.listed;
   const out = new Map<string, ScriptPathSpend>();
   for (const plan of plans) {
-    // Same-text legacy and v3 secrets are different proofs (NUT-10): only a v3 input can carry
+    // Same-text legacy and nutroot secrets are different proofs (NUT-10): only a v3 input can carry
     // the plan's tree.
     const proof = inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id));
     if (!proof) {

@@ -498,7 +498,7 @@ export function recoverNutrootLeafKeys(
 }
 
 /**
- * Recover the internal private keys behind self-owned v3 point secrets by counter scan.
+ * Recover the internal private keys behind self-owned nutroot secrets by counter scan.
  *
  * @remarks
  * A self-owned plain v3 proof needs no stored spend info: `k` re-derives from the seed (type

@@ -634,7 +634,7 @@ describe('assertNutrootSecret', () => {
   });
 
   test('rejects a well-shaped value that is not on the curve', () => {
-    expect(() => assertNutrootSecret('02' + 'cd'.repeat(32))).toThrow(/point secrets only/);
+    expect(() => assertNutrootSecret('02' + 'cd'.repeat(32))).toThrow(/nutroot secrets only/);
   });
 });
 
