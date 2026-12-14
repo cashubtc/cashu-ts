@@ -4,6 +4,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes } from '@noble/hashes/utils.js';
 
 import { CTSError } from '../model/Errors';
+import type { SpendInfo } from '../model/types/proof';
 import { bytesToHex, compareBytes, hexToBytes, minimalBytesBE } from '../utils';
 import { NUTROOT_MAX_SLOTS } from '../utils/limits';
 
@@ -820,20 +821,14 @@ export function selectRequiredLeafSignatures(
 }
 
 /**
- * Receive-time reconstruction check (NUT-10) for one proof's spend info. Spendability (check 2) is
- * the caller's: trial-match, seed recovery, or cosigning.
+ * Receive-time reconstruction check (NUT-10): throws unless the spend info commits to the secret.
  *
  * @remarks
- * Returns 'bare' (`k` spends the secret directly), 'empty-tweaked' (the aggregated form, no tree),
- * 'tweaked' (the disclosed tree plus internal key reconstructs the secret, so the disclosure is
- * provably complete) or 'receiver-keyed' (reconstruction deferred to trial-match with the static
- * key). Throws on any mismatch, on tree-only spend info without a key source, and on leaves the
- * wallet cannot parse (unknown version/type or unknown constraint fields fail closed).
+ * Throws on any mismatch, on a tree with no key source, and on a malformed leaf of a known type.
+ * Receiver-keyed spend info (`E` without `k`) and no `K` is checked in full only at trial-match.
+ * Spendability (check 2) is the caller's; `classifyNutrootSpendInfo` says which kind it is.
  */
-export function verifyNutrootSpendInfo(
-  secretHex: string,
-  spendInfo: { k?: string; E?: string; K?: string; tree?: string[]; u?: string },
-): 'bare' | 'empty-tweaked' | 'tweaked' | 'receiver-keyed' {
+export function verifyNutrootSpendInfo(secretHex: string, spendInfo: SpendInfo): void {
   const secret = hexToBytes(secretHex);
   try {
     pointFromBytes(secret);
@@ -897,7 +892,7 @@ export function verifyNutrootSpendInfo(
         throw new CTSError('Disclosed tree does not reconstruct the proof secret');
       }
     }
-    return 'receiver-keyed';
+    return;
   }
   let internalKey: Uint8Array | undefined;
   if (spendInfo.k !== undefined) {
@@ -919,11 +914,11 @@ export function verifyNutrootSpendInfo(
       }
     }
     if (!spendInfo.tree || spendInfo.tree.length === 0) {
-      if (equalBytes(derived, secret)) return 'bare';
+      if (equalBytes(derived, secret)) return;
       // The empty-tweak step (NUT-10): an aggregated key commits to having no script path by
       // tweaking with nothing but itself. Checked here rather than only for a disclosed `K`,
       // because a single-party key may use the same form.
-      if (equalBytes(nutrootTweakPubkey(derived), secret)) return 'empty-tweaked';
+      if (equalBytes(nutrootTweakPubkey(derived), secret)) return;
       throw new CTSError('Spend info key does not match the proof secret');
     }
     internalKey = derived;
@@ -936,7 +931,7 @@ export function verifyNutrootSpendInfo(
   if (internalKey !== undefined && (!spendInfo.tree || spendInfo.tree.length === 0)) {
     // `K` alone is complete when the secret is its empty tweak: nothing else can be committed.
     // This is how an aggregated key arrives, since no single party holds its scalar to send.
-    if (equalBytes(nutrootTweakPubkey(internalKey), secret)) return 'empty-tweaked';
+    if (equalBytes(nutrootTweakPubkey(internalKey), secret)) return;
     throw new CTSError('Spend info discloses a key that does not commit to the proof secret');
   }
   if (!spendInfo.tree || spendInfo.tree.length === 0 || internalKey === undefined) {
@@ -949,7 +944,6 @@ export function verifyNutrootSpendInfo(
   if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
     throw new CTSError('Disclosed tree does not reconstruct the proof secret');
   }
-  return 'tweaked';
 }
 
 /**

@@ -177,7 +177,7 @@ describe('commit leaf (vectors)', () => {
     });
     expect(built.secret).toBe(v.secret);
     expect(built.K).toBe(v.K);
-    expect(verifyNutrootSpendInfo(v.secret, { K: v.K, u: v.u, tree })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(v.secret, { K: v.K, u: v.u, tree })).not.toThrow();
     const hashes = tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf)));
     expect(bytesToHex(nutrootMerkleRoot(hashes))).toBe(v.merkle_root);
     expect(nutrootMerklePath(hashes, 0).map(bytesToHex)).toEqual([v.leaf_hash_commit]);
@@ -680,7 +680,7 @@ describe('locked secret construction and spend info cascade', () => {
 
   test('cascade: bare key, tweaked with k, tweaked with K', () => {
     const n13 = vectors.nut13_v3.outputs[0];
-    expect(verifyNutrootSpendInfo(n13.secret, { k: n13.secret_key })).toBe('bare');
+    expect(() => verifyNutrootSpendInfo(n13.secret, { k: n13.secret_key })).not.toThrow();
     // 6.1: k = (carol + r) mod n, tree discloses the after leaf.
     const carolFull = (
       (BigInt('0x' + vRefund.carol_priv) + BigInt('0x' + vRefund.p2bk_r)) %
@@ -688,16 +688,16 @@ describe('locked secret construction and spend info cascade', () => {
     )
       .toString(16)
       .padStart(64, '0');
-    expect(
+    expect(() =>
       verifyNutrootSpendInfo(vRefund.secret, { k: carolFull, tree: [vRefund.leaf_after] }),
-    ).toBe('tweaked');
+    ).not.toThrow();
     // Script-only: explicit K.
-    expect(
+    expect(() =>
       verifyNutrootSpendInfo(vRefund.secret, {
         K: vRefund.internal_key,
         tree: [vRefund.leaf_after],
       }),
-    ).toBe('tweaked');
+    ).not.toThrow();
   });
 
   test('cascade rejects spend info carrying both k and E', () => {
@@ -726,12 +726,14 @@ describe('locked secret construction and spend info cascade', () => {
     // 2.5.1 inserts this step between the bare and tweaked branches, so both the disclosed-key
     // and bearer-scalar forms must reach it: an aggregate has no single holder of the scalar,
     // but a single-party key may use the same form.
-    expect(verifyNutrootSpendInfo(v.secret, { K: v.internal_key })).toBe('empty-tweaked');
-    expect(verifyNutrootSpendInfo(v.secret, { k: vRefund.carol_priv })).toBe('empty-tweaked');
+    expect(() => verifyNutrootSpendInfo(v.secret, { K: v.internal_key })).not.toThrow();
+    expect(() => verifyNutrootSpendInfo(v.secret, { k: vRefund.carol_priv })).not.toThrow();
     // The key that signs it is (k + t) mod n, which is the tweak with no root.
     expect(bytesToHex(nutrootTweakSeckey(hexToBytes(vRefund.carol_priv)))).toBe(v.keypath_priv);
     // A bare key is still bare: the empty tweak is only reached when the plain check fails.
-    expect(verifyNutrootSpendInfo(vRefund.carol_pub, { k: vRefund.carol_priv })).toBe('bare');
+    expect(() =>
+      verifyNutrootSpendInfo(vRefund.carol_pub, { k: vRefund.carol_priv }),
+    ).not.toThrow();
     // And a key that commits to neither is still refused.
     expect(() => verifyNutrootSpendInfo(v.secret, { K: vRefund.alice_refund_pub })).toThrow(
       /does not commit/,
@@ -794,7 +796,7 @@ describe('locked secret construction and spend info cascade', () => {
     const tree = [vCommit.leaf_threshold, vectors.leaf_forms.leaf_unknown_type, '0101beef'];
     const root = nutrootMerkleRoot(tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf))));
     const secret = bytesToHex(nutrootTweakPubkey(hexToBytes(vRefund.internal_key), root));
-    expect(verifyNutrootSpendInfo(secret, { K: vRefund.internal_key, tree })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(secret, { K: vRefund.internal_key, tree })).not.toThrow();
   });
 
   test('an unknown leaf keeps its place in the slot map', () => {
@@ -858,7 +860,7 @@ describe('locked secret construction and spend info cascade', () => {
     expect(K).not.toBe(NUTROOT_NUMS_KEY);
     // K - u*G == H: the offset is what proves there is no key path.
     expect(bytesToHex(numsOffsetKey(hexToBytes(u!)))).toBe(K);
-    expect(verifyNutrootSpendInfo(secret, { K, u, tree })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(secret, { K, u, tree })).not.toThrow();
     // Fresh r per proof, so the same tree yields a different secret every time.
     expect(buildNutrootSecret(NUTROOT_NUMS_KEY, leaves).secret).not.toBe(secret);
   });
@@ -924,9 +926,9 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
     expect(out.K).not.toBe(NUTROOT_NUMS_KEY);
     expect(bytesToHex(numsOffsetKey(hexToBytes(out.u!)))).toBe(out.K);
     expect(out.tree).toEqual([vRefund.leaf_after]);
-    expect(verifyNutrootSpendInfo(out.secret, { K: out.K, u: out.u, tree: out.tree })).toBe(
-      'tweaked',
-    );
+    expect(() =>
+      verifyNutrootSpendInfo(out.secret, { K: out.K, u: out.u, tree: out.tree }),
+    ).not.toThrow();
     // Same tree, different proof: u is what makes the secret fresh.
     const again = deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, { leaves: [...leaves] });
     expect(again.secret).not.toBe(out.secret);
@@ -994,13 +996,13 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
     ).toBeUndefined();
   });
 
-  test('cascade classifies E-carrying spend info as receiver-keyed', () => {
-    expect(
+  test('cascade defers E-carrying spend info with no K to trial-match', () => {
+    expect(() =>
       verifyNutrootSpendInfo(vRefund.secret, {
         E: vRefund.ephemeral_pub,
         tree: [vRefund.leaf_after],
       }),
-    ).toBe('receiver-keyed');
+    ).not.toThrow();
     expect(() => verifyNutrootSpendInfo(vRefund.secret, { E: 'zz' })).toThrow(/ephemeral/);
   });
 });
@@ -1089,7 +1091,7 @@ describe('the leaf forms the worked examples never show', () => {
       ).toBe(true);
     }
     // Receive-time reconstruction accepts the duplicated disclosure.
-    expect(verifyNutrootSpendInfo(secret, { K: K6, tree: [leaf, leaf] })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(secret, { K: K6, tree: [leaf, leaf] })).not.toThrow();
     // Promotion, not self-pairing: appending a duplicate always moves the root.
     const h2 = nutrootLeafHash(hexToBytes(lf.three_leaf_tree[1]));
     const h3 = nutrootLeafHash(hexToBytes(lf.three_leaf_tree[2]));
@@ -1403,12 +1405,10 @@ describe('leaf key recovery does not depend on the transmitted tree order', () =
     const reordered = [...tree].reverse();
 
     // Both orders reconstruct the secret: the fold sorts, so order carries no meaning.
-    expect(verifyNutrootSpendInfo(sent.secret, { E: sent.E, K: sent.K, tree })).toBe(
-      'receiver-keyed',
-    );
-    expect(verifyNutrootSpendInfo(sent.secret, { E: sent.E, K: sent.K, tree: reordered })).toBe(
-      'receiver-keyed',
-    );
+    expect(() => verifyNutrootSpendInfo(sent.secret, { E: sent.E, K: sent.K, tree })).not.toThrow();
+    expect(() =>
+      verifyNutrootSpendInfo(sent.secret, { E: sent.E, K: sent.K, tree: reordered }),
+    ).not.toThrow();
 
     for (const order of [tree, reordered]) {
       for (const i of [3, 4, 5]) {
@@ -1480,7 +1480,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
       tree: blinded.tree,
     };
     expect(() => verifyNutrootRequestTree(numsOption, siBlinded)).not.toThrow();
-    expect(verifyNutrootSpendInfo(blinded.secret, siBlinded)).toBe('receiver-keyed');
+    expect(() => verifyNutrootSpendInfo(blinded.secret, siBlinded)).not.toThrow();
 
     // Without the blind-me entry: verbatim leaf, no ephemeral travels.
     const plain = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(requestedLeaf)], {
@@ -1492,7 +1492,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
     expect(() =>
       verifyNutrootRequestTree({ ...numsOption, blindKeys: undefined }, siPlain),
     ).not.toThrow();
-    expect(verifyNutrootSpendInfo(plain.secret, siPlain)).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(plain.secret, siPlain)).not.toThrow();
   });
 
   test('a faithful payment passes, in any leaf order', () => {
@@ -1823,9 +1823,9 @@ describe('validation fails closed (constructor and verifier guards)', () => {
       leaves: [{ type: 'threshold', n: 1, keys: [P2] }],
     });
     // Faithful disclosure passes as receiver-keyed.
-    expect(verifyNutrootSpendInfo(keyed.secret, { E: keyed.E, K: keyed.K, tree: keyed.tree })).toBe(
-      'receiver-keyed',
-    );
+    expect(() =>
+      verifyNutrootSpendInfo(keyed.secret, { E: keyed.E, K: keyed.K, tree: keyed.tree }),
+    ).not.toThrow();
     // A substituted internal key no longer reconstructs the secret.
     expect(() =>
       verifyNutrootSpendInfo(keyed.secret, { E: keyed.E, K: P2, tree: keyed.tree }),
@@ -1912,7 +1912,7 @@ describe('rejection vectors (NUT-00, NUT-10, NUT-18)', () => {
       blindKeys: request.b,
     };
     // The proof reconstructs and the tree matches one-to-one, so a checker without the key passes it.
-    expect(verifyNutrootSpendInfo(secret, spend_info)).toBe('receiver-keyed');
+    expect(() => verifyNutrootSpendInfo(secret, spend_info)).not.toThrow();
     expect(() => verifyNutrootRequestTree(option, spend_info)).not.toThrow();
     expect(() => verifyNutrootRequestTree(option, spend_info, [owner_privkey])).toThrow(
       /owned blind-me leaf keys/,

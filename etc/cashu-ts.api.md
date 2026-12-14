@@ -3003,13 +3003,7 @@ export function verifyMintQuoteSignature(pubkey: string, quote: string, blindedM
 export function verifyMintSignatures<T extends ProofLike>(proofs: T[], getKeyset: (id: string) => HasKeysetKeys, opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
 
 // @public
-export function verifyNutrootSpendInfo(secretHex: string, spendInfo: {
-    k?: string;
-    E?: string;
-    K?: string;
-    tree?: string[];
-    u?: string;
-}): 'bare' | 'empty-tweaked' | 'tweaked' | 'receiver-keyed';
+export function verifyNutrootSpendInfo(secretHex: string, spendInfo: SpendInfo): void;
 
 // @public
 export function verifyP2PKSpendingConditions(proof: Proof, logger?: Logger, digest?: DigestInput): P2PKVerificationResult;

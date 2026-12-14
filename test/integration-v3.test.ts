@@ -488,7 +488,7 @@ describeV3('M3 nutroot conditions', () => {
       { type: 'threshold', n: 1, keys: [pk(34)] },
     ]);
     expect(u).toBeDefined();
-    expect(verifyNutrootSpendInfo(secret, { K, u, tree })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(secret, { K, u, tree })).not.toThrow();
     const { locked, keysetId } = await createLockedProof(secret);
     await expect(
       manualSwapLockedProof(keysetId, { amount: 32n, secret, C: locked.C }, (digest) =>
@@ -1088,7 +1088,7 @@ describeV3('M8 tokens end to end with spend_info', () => {
           expect(p.spend_info?.k).toBeUndefined();
           expect(p.spend_info?.tree?.length ?? 0).toBe(leaves ? 1 : 0);
           // The cascade classifies it without needing any key.
-          expect(verifyNutrootSpendInfo(p.secret, p.spend_info!)).toBe('receiver-keyed');
+          expect(() => verifyNutrootSpendInfo(p.secret, p.spend_info!)).not.toThrow();
         }
 
         // Carol sweeps from the token string with her static key.
@@ -1132,7 +1132,7 @@ describeV3('M8 tokens end to end with spend_info', () => {
       expect(proof.spend_info?.u).toBe(u);
       expect(proof.spend_info?.tree).toEqual(tree);
       // Tree plus internal key reconstruct the secret, so the disclosure is provably complete.
-      expect(verifyNutrootSpendInfo(proof.secret, proof.spend_info!)).toBe('tweaked');
+      expect(() => verifyNutrootSpendInfo(proof.secret, proof.spend_info!)).not.toThrow();
 
       // Spending it goes through the wallet: a script-only proof has no key path at all, so
       // the plan is the only way it moves.
