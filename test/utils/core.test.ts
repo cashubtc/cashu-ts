@@ -2551,6 +2551,13 @@ describe('normalizeMintUrl', () => {
   test('accepts http', async () => {
     expect(normalizeMintUrl('http://localhost:3338')).toBe('http://localhost:3338');
   });
+  test('strips a trailing dot from the host', async () => {
+    expect(normalizeMintUrl('https://mint.example.com./Bitcoin')).toBe(
+      'https://mint.example.com/Bitcoin',
+    );
+    expect(normalizeMintUrl('http://localhost.:3338/')).toBe('http://localhost:3338');
+    expect(() => normalizeMintUrl('https://./')).toThrow('Invalid mint URL');
+  });
   test('accepts .onion', async () => {
     expect(normalizeMintUrl('http://abc123.onion/path')).toBe('http://abc123.onion/path');
   });

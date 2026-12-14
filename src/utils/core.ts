@@ -925,7 +925,7 @@ function stripTrailingSlashes(s: string): string {
 /**
  * Parses and normalizes a mint URL: validates the scheme (http/https only), rejects credentials,
  * query parameters, fragments, and percent-encoded characters in the path, and strips any trailing
- * slashes.
+ * slashes and any trailing dot from the host.
  *
  * @example
  *
@@ -962,6 +962,12 @@ export function normalizeMintUrl(url: string): string {
   if (/%[0-9a-f]{2}/i.test(parsed.pathname)) {
     throw new CTSError('Mint URL path must not contain percent-encoded characters');
   }
+  // A trailing dot names the same host in DNS, but would make a second key for one mint.
+  const host = parsed.hostname.replace(/\.+$/, '');
+  if (host.length === 0) {
+    throw new CTSError(`Invalid mint URL: ${url}`);
+  }
+  parsed.hostname = host;
   return stripTrailingSlashes(parsed.href);
 }
 
