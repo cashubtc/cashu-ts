@@ -2,7 +2,7 @@ import { test, describe, expect } from 'vitest';
 
 import {
   LockBuilder,
-  type LockOptions,
+  type CashuLockOptions,
   lockToP2PKOptions,
   parseNutrootLeafHex,
   PaymentRequest,
@@ -134,7 +134,7 @@ describe('PaymentRequestBuilder', () => {
     expect(pr.getTransport(PaymentRequestTransportType.NOSTR)?.tags).toEqual([['n', '17', '04']]);
   });
 
-  test('lock() accepts a LockBuilder and semantic LockOptions directly', () => {
+  test('lock() accepts a LockBuilder and semantic CashuLockOptions directly', () => {
     const viaBuilder = new PaymentRequestBuilder()
       .lock(new LockBuilder().addMainPubkey(PUBKEY))
       .build();
@@ -174,8 +174,8 @@ describe('PaymentRequestBuilder', () => {
   });
 
   test('lock() throws when an option it writes cannot express the lock, and changes nothing', () => {
-    const tagged: LockOptions = { mainKeys: [PUBKEY], additionalTags: [['e', 'abc']] };
-    const treed: LockOptions = {
+    const tagged: CashuLockOptions = { mainKeys: [PUBKEY], additionalTags: [['e', 'abc']] };
+    const treed: CashuLockOptions = {
       mainKeys: [PUBKEY],
       leaves: [{ type: 'after', n: 1, time: 2085000000, keys: [PUBKEY2] }],
     };
@@ -253,7 +253,7 @@ describe('PaymentRequestBuilder', () => {
     expect(withNutroot.nutroot?.receiverKey).toBe(PUBKEY2);
   });
 
-  test('nutroot() accepts semantic LockOptions and serializes the tree', () => {
+  test('nutroot() accepts semantic CashuLockOptions and serializes the tree', () => {
     const pr = new PaymentRequestBuilder()
       .nutroot({
         mainKeys: [PUBKEY],

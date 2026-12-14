@@ -18,7 +18,7 @@ export {
   lockToP2PKOptions,
   nutrootToLockOptions,
   p2pkToLockOptions,
-  type LockOptions,
+  type CashuLockOptions,
 } from './wallet/lock';
 export { type SelectProofs, selectProofsRGLI, selectProofsRotating } from './wallet/SelectProofs';
 export {

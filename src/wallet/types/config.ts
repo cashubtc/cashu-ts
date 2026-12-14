@@ -4,7 +4,7 @@ import { type OutputDataFactory, type OutputDataLike } from '../../model/OutputD
 import type { SerializedBlindedMessage } from '../../model/types/blinded';
 import type { ProofLike } from '../../model/types/proof';
 import { type OperationCounters } from '../CounterSource';
-import { type LockOptions } from '../lock';
+import { type CashuLockOptions } from '../lock';
 
 export type SecretsPolicy = 'auto' | 'deterministic' | 'random';
 
@@ -115,10 +115,10 @@ export type OutputType =
        * Locked outputs: semantic spending conditions the wallet encodes for the active keyset
        * (NUT-11/14 tags on pre-v3, a nutroot tree on v3).
        *
-       * @see LockOptions
+       * @see CashuLockOptions
        */
       type: 'lock';
-      options: LockOptions;
+      options: CashuLockOptions;
     } & SharedOutputTypeProps)
   | ({
       /**

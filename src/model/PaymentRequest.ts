@@ -29,7 +29,7 @@ import { JSONInt } from '../utils/JSONInt';
 import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_P2PK_PUBKEYS } from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
-import { lockToNutrootOptions, lockToP2PKOptions, type LockOptions } from '../wallet/lock';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from '../wallet/lock';
 import type { LockBuilder } from '../wallet/LockBuilder';
 import { PaymentRequestTransportType } from '../wallet/types';
 import type {
@@ -859,7 +859,7 @@ export class PaymentRequestBuilder {
    * `nutroot` only, `legacy: true` writes `nut10` only. Wire `P2PKOptions` write `nut10` only.
    * @throws If an option cannot express the lock.
    */
-  lock(lock: LockOptions | LockBuilder | P2PKOptions, opts?: { legacy?: boolean }): this {
+  lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: { legacy?: boolean }): this {
     if (opts !== undefined && (opts === null || typeof opts !== 'object')) {
       throw new CTSError('lock: options must be an object');
     }
@@ -920,7 +920,7 @@ export class PaymentRequestBuilder {
    * @throws If the receiver key is not a valid point, a leaf is unparsable, or a blind-me key is
    *   not one of the leaves' keys.
    */
-  nutroot(lock: NutrootRequestOption | LockOptions | LockBuilder): this {
+  nutroot(lock: NutrootRequestOption | CashuLockOptions | LockBuilder): this {
     const semantic = asLockOptions(lock);
     const option: NutrootRequestOption = semantic
       ? encodeNutrootRequest(semantic)
@@ -974,13 +974,13 @@ export class PaymentRequestBuilder {
  * `NutrootRequestOption` carries `receiverKey`).
  */
 function asLockOptions(
-  lock: LockOptions | LockBuilder | P2PKOptions | NutrootRequestOption,
-): LockOptions | undefined {
+  lock: CashuLockOptions | LockBuilder | P2PKOptions | NutrootRequestOption,
+): CashuLockOptions | undefined {
   if (typeof (lock as LockBuilder).toOptions === 'function') {
     return (lock as LockBuilder).toOptions();
   }
   if ('kind' in lock || 'receiverKey' in lock) return undefined;
-  return lock as LockOptions;
+  return lock as CashuLockOptions;
 }
 
 /**
@@ -1028,7 +1028,7 @@ function lockMisfit(option: 'nutroot' | 'nut10', cause: unknown): CTSError {
 /**
  * Encodes semantic lock options as a wire nutroot request.
  */
-function encodeNutrootRequest(lock: LockOptions): NutrootRequestOption {
+function encodeNutrootRequest(lock: CashuLockOptions): NutrootRequestOption {
   const { receiverKey, leaves, blindKeys } = lockToNutrootOptions(lock);
   return {
     receiverKey,

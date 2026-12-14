@@ -16,7 +16,7 @@ import type { ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 
 import { assertQuoteUnit } from './_internal';
-import { nutrootToLockOptions, p2pkToLockOptions, type LockOptions } from './lock';
+import { nutrootToLockOptions, p2pkToLockOptions, type CashuLockOptions } from './lock';
 import { LockBuilder, type LockFamily } from './LockBuilder';
 import {
   type OutputType,
@@ -255,10 +255,10 @@ export class SendBuilder {
   /**
    * Lock the sent proofs to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     this.assertSendOutputMutable();
     const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
     this.sendOT = { type: 'lock', options, denominations: denoms };
@@ -313,10 +313,10 @@ export class SendBuilder {
   /**
    * Lock the change to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  keepAsLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
     this.keepOT = { type: 'lock', options, denominations: denoms };
     return this;
@@ -598,10 +598,10 @@ export class ReceiveBuilder {
    *
    * @remarks
    * If `denoms` is specified, `proofsWeHave()` has no effect.
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
@@ -801,10 +801,10 @@ export class MintBuilder<
    *
    * @remarks
    * If `denoms` is specified, `proofsWeHave()` has no effect.
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
@@ -1037,10 +1037,10 @@ export class MeltBuilder<
   /**
    * Lock the change to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;

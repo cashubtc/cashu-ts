@@ -40,4 +40,4 @@ You can access `WalletOps` from inside a wallet instance using: `wallet.ops` or 
   `.keyset(id)` pins all fee lookups to that keyset. If you don’t specify it, the wallet uses its policy default keyset (either supplied at init or cheapest).
 
 - **P2PK**
-  You can pass `LockOptions` or build them fluently using the `LockBuilder` API.
+  You can pass `CashuLockOptions` or build them fluently using the `LockBuilder` API.

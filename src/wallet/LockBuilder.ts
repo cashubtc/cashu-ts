@@ -10,13 +10,13 @@ import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from 
 import { CTSError } from '../model/Errors';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
 
-import { lockToNutrootOptions, lockToP2PKOptions, type LockOptions } from './lock';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 
 /**
  * Runs the real encoder's normalization, tag encoding, and secret-length checks, without its key
  * generation, blinding, or discarded allocations.
  */
-function assertP2PKLockEncodes(lock: LockOptions): void {
+function assertP2PKLockEncodes(lock: CashuLockOptions): void {
   const p2pk = normalizeP2PKOptions(lockToP2PKOptions(lock));
   const tags = buildP2PKTags({
     locktime: p2pk.locktime,
@@ -39,14 +39,14 @@ function assertP2PKLockEncodes(lock: LockOptions): void {
 /**
  * Runs the v3 encoder and serializes its leaves, so the leaf size limit is checked too.
  */
-function assertNutrootLockEncodes(lock: LockOptions): void {
+function assertNutrootLockEncodes(lock: CashuLockOptions): void {
   for (const leaf of lockToNutrootOptions(lock).leaves ?? []) serializeNutrootLeaf(leaf);
 }
 
 /**
  * The refusal of `family`'s encoder for a lock, or undefined when it encodes.
  */
-export function lockEncodeIssue(lock: LockOptions, family: LockFamily): CTSError | undefined {
+export function lockEncodeIssue(lock: CashuLockOptions, family: LockFamily): CTSError | undefined {
   try {
     if (family === 'nutroot') {
       assertNutrootLockEncodes(lock);
@@ -76,8 +76,8 @@ export type LockFamily = 'nutroot' | 'p2pk';
  * Builder for lock spending conditions, independent of keyset version.
  *
  * @remarks
- * Emits {@link LockOptions}; the wallet encodes them for whichever keyset is active, so consumers
- * state the conditions and never the keyset version. `addLeaf` shapes are nutroot-only.
+ * Emits {@link CashuLockOptions}; the wallet encodes them for whichever keyset is active, so
+ * consumers state the conditions and never the keyset version. `addLeaf` shapes are nutroot-only.
  */
 export class LockBuilder {
   // Keys are deduplicated by x-only identity and first-seen order preserved.
@@ -239,13 +239,13 @@ export class LockBuilder {
   }
 
   /**
-   * Builds the {@link LockOptions}, failing here when neither lock family can encode them.
+   * Builds the {@link CashuLockOptions}, failing here when neither lock family can encode them.
    *
    * @remarks
    * A lock only one family encodes passes: {@link LockBuilder.validate | validate} checks a specific
    * family.
    */
-  toOptions(): LockOptions {
+  toOptions(): CashuLockOptions {
     const lock = this.build();
     if (lock.leaves || Array.isArray(lock.blindKeys)) {
       assertNutrootLockEncodes(lock);
@@ -266,7 +266,7 @@ export class LockBuilder {
   /**
    * The options as set, with the checks that hold for every lock family.
    */
-  private build(): LockOptions {
+  private build(): CashuLockOptions {
     if (this.mainKeys.length === 0 && this.hashlock === undefined && this.leaves.length === 0) {
       throw new CTSError('At least one main pubkey, hashlock, or leaf is required');
     }
@@ -278,7 +278,7 @@ export class LockBuilder {
     if (this.nSigsRefund !== undefined && this.refundKeys.length === 0) {
       throw new CTSError('requiredRefundSignatures requires refund keys');
     }
-    const lock: LockOptions = {
+    const lock: CashuLockOptions = {
       ...(this.mainKeys.length > 0 && { mainKeys: this.mainKeys.slice() }),
       // Drop a redundant threshold of 1, but keep an explicit one when its key set is empty so
       // encoding rejects the impossible lock rather than silently relaxing it.
@@ -315,7 +315,7 @@ export class LockBuilder {
    * the keyset and adds what the mint rules out.
    */
   validate(target: LockFamily): CTSError[] {
-    let lock: LockOptions;
+    let lock: CashuLockOptions;
     try {
       lock = this.build();
     } catch (e) {
@@ -326,9 +326,9 @@ export class LockBuilder {
   }
 
   /**
-   * Seeds a builder from existing {@link LockOptions}, eg to amend a stored lock.
+   * Seeds a builder from existing {@link CashuLockOptions}, eg to amend a stored lock.
    */
-  static fromOptions(lock: LockOptions): LockBuilder {
+  static fromOptions(lock: CashuLockOptions): LockBuilder {
     const b = new LockBuilder();
     // The setters take a key or a list; stored options are lists, so a bare string here is
     // malformed input rather than a shorthand. `blindKeys` doubles as a flag, so it also takes a

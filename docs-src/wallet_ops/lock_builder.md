@@ -2,7 +2,7 @@
 
 # LockBuilder API
 
-Small helper that shapes a semantic `LockOptions` lock, it does not create secrets. The wallet encodes the result for whichever keyset is active: NUT-11/14 tags on pre-v3 keysets, a nutroot tree on v3.
+Small helper that shapes a semantic `CashuLockOptions` lock, it does not create secrets. The wallet encodes the result for whichever keyset is active: NUT-11/14 tags on pre-v3 keysets, a nutroot tree on v3.
 
 ```text
 new LockBuilder()
@@ -19,9 +19,9 @@ new LockBuilder()
   .sigAll() // NUT-11 SIG_ALL; on v3 this is the default and only behavior
   .scriptOnly() // keep the main keys in a leaf and not the key path; no effect on pre-v3
   .validate(target: 'nutroot' | 'p2pk'): CTSError[] // encoder checks for one lock family; see wallet.validateLock
-  .toOptions(): LockOptions;
+  .toOptions(): CashuLockOptions;
 
-LockBuilder.fromOptions(lock: LockOptions): LockBuilder
+LockBuilder.fromOptions(lock: CashuLockOptions): LockBuilder
 ```
 
 **Behaviour**

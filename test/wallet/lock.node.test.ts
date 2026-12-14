@@ -14,7 +14,7 @@ import {
   lockToP2PKOptions,
   nutrootToLockOptions,
   p2pkToLockOptions,
-  type LockOptions,
+  type CashuLockOptions,
 } from '../../src/wallet/lock';
 import type { OutputType } from '../../src/wallet/types';
 
@@ -258,7 +258,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
     });
   });
 
-  test.each<LockOptions>([
+  test.each<CashuLockOptions>([
     { mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 2 },
     { hashlock: HASH, mainKeys: [PUB_A] },
     { leaves: [{ type: 'threshold', n: 1, keys: [PUB_B] }] },
@@ -417,7 +417,7 @@ describe('p2pkToLockOptions (wire decoder)', () => {
   });
 
   test('round-trips through the v2 encoder', () => {
-    const lock: LockOptions = {
+    const lock: CashuLockOptions = {
       mainKeys: [PUB_A, PUB_B],
       requiredMainSignatures: 2,
       locktime: TIME,
@@ -647,13 +647,13 @@ describe('wallet.validateLock', () => {
     '11': { supported: true },
     '14': { supported: true },
   };
-  const messages = (w: Wallet, lock: LockOptions | LockBuilder, id?: string) =>
+  const messages = (w: Wallet, lock: CashuLockOptions | LockBuilder, id?: string) =>
     w.validateLock(lock, id).map((e) => e.message);
   /**
    * The error a real build of the lock on that keyset throws, if any: the builder's `toOptions`,
    * the output keyset policy, then the output build.
    */
-  const buildError = (w: Wallet, lock: LockOptions | LockBuilder, id: string) => {
+  const buildError = (w: Wallet, lock: CashuLockOptions | LockBuilder, id: string) => {
     const build = w as unknown as {
       getOutputKeyset(id: string): unknown;
       createOutputData(a: Amount, k: unknown, ot: OutputType): OutputData[];
@@ -691,9 +691,12 @@ describe('wallet.validateLock', () => {
     const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
     const uncompressed = bytesToHex(secp256k1.Point.fromHex(PUB_A).toBytes(false));
     const flipped = (PUB_B.startsWith('02') ? '03' : '02') + PUB_B.slice(2);
-    const bareString = { mainKeys: [PUB_A, PUB_B], blindKeys: PUB_B } as unknown as LockOptions;
+    const bareString = {
+      mainKeys: [PUB_A, PUB_B],
+      blindKeys: PUB_B,
+    } as unknown as CashuLockOptions;
     // Each lock with the refusal expected on a v3 keyset whose mint lists every leaf type.
-    const cases: Array<[LockOptions | LockBuilder, RegExp | undefined]> = [
+    const cases: Array<[CashuLockOptions | LockBuilder, RegExp | undefined]> = [
       [{ mainKeys: [PUB_A] }, undefined],
       [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] }, undefined],
       [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }, undefined],
@@ -756,7 +759,7 @@ describe('wallet.validateLock', () => {
 });
 
 describe('LockBuilder', () => {
-  test('emits semantic LockOptions', () => {
+  test('emits semantic CashuLockOptions', () => {
     const options = new LockBuilder()
       .addMainPubkey([PUB_A, PUB_B])
       .requireMainSignatures(2)
@@ -799,7 +802,7 @@ describe('LockBuilder', () => {
 
   test('fromOptions takes key lists as arrays only', () => {
     const scalar = (field: 'mainKeys' | 'refundKeys' | 'blindKeys') =>
-      ({ mainKeys: [PUB_A], [field]: PUB_A, locktime: 4102444800 }) as unknown as LockOptions;
+      ({ mainKeys: [PUB_A], [field]: PUB_A, locktime: 4102444800 }) as unknown as CashuLockOptions;
     for (const field of ['mainKeys', 'refundKeys', 'blindKeys'] as const) {
       expect(() => LockBuilder.fromOptions(scalar(field))).toThrow(
         new RegExp(`${field} must be an array`),
