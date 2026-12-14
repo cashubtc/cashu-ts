@@ -67,7 +67,7 @@ export function hashToCurveBls(secret: Uint8Array): G1Point {
 }
 
 /**
- * Maps a v3 secret to its hash-to-curve input.
+ * Maps a nutroot secret to its hash-to-curve input.
  *
  * @remarks
  * Point secrets are 33-byte compressed points carried as 66-char hex in JSON and hash as the raw 33
@@ -114,13 +114,13 @@ export function assertNutrootSecret(secret: Uint8Array | string): void {
   // to a different `Y` here than at the mint, so the proof would look valid and behave as if it
   // were a different one. One spelling per secret, checked before the point itself.
   if (hex !== hex.toLowerCase()) {
-    throw new CTSError('v3 point secrets must be lowercase hex');
+    throw new CTSError('nutroot secrets must be lowercase hex');
   }
   try {
     // Validates the curve point, not just the shape, and caches the result.
     normalizeSecpPubkey(hex);
   } catch (e) {
-    throw new CTSError('v3 keysets take point secrets only', { cause: e });
+    throw new CTSError('v3 keysets take nutroot secrets only', { cause: e });
   }
 }
 

@@ -603,7 +603,7 @@ export function signP2PKProofs(
     return pubkey;
   };
   return proofs.map((proof, index) => {
-    // A v3 point secret carries no NUT-11 conditions and signs the transaction
+    // A nutroot secret carries no NUT-11 conditions and signs the transaction
     // instead (NUT-10), so parsing it here would only log a failure per proof
     if (isNutrootSecret(proof.secret)) return proof;
     const privateKeys: string[] = maybeDeriveP2BKPrivateKeys(privateKeyHex, proof);

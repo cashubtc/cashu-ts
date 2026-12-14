@@ -127,7 +127,7 @@ export function isConditionLeaf(
 }
 
 /**
- * A v3 lock as encoded: internal key, parsed leaves and blind-me keys.
+ * A nutroot lock as encoded: internal key, parsed leaves and blind-me keys.
  *
  * @remarks
  * `receiverKey` is the NUMS key for a lock with no key path. A request carries the same option with
@@ -572,7 +572,7 @@ export function nutrootTweak(internalKey: Uint8Array, merkleRoot?: Uint8Array): 
 }
 
 /**
- * The v3 secret `P = K + t*G` as compressed SEC1 bytes.
+ * The nutroot secret `P = K + t*G` as compressed SEC1 bytes.
  */
 export function nutrootTweakPubkey(internalKey: Uint8Array, merkleRoot?: Uint8Array): Uint8Array {
   const t = nutrootTweak(internalKey, merkleRoot);
@@ -655,7 +655,7 @@ export function numsOffsetKey(u: Uint8Array): Uint8Array {
 }
 
 /**
- * Build a locked v3 secret: `P = K + tagged_hash(K || root)*G` over the leaves' tree.
+ * Build a locked nutroot secret: `P = K + tagged_hash(K || root)*G` over the leaves' tree.
  *
  * @remarks
  * Passing {@link NUTROOT_NUMS_KEY} builds a script-only secret, offsetting it by a fresh `u`
@@ -978,7 +978,7 @@ export function enumerateLeafKeySlots(
 }
 
 /**
- * Build a receiver-keyed v3 secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked.
+ * Build a receiver-keyed nutroot secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked.
  *
  * @remarks
  * NUT-28 one layer down: fresh ephemeral per output, slot 0 is the internal key `K` and always

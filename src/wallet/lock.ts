@@ -59,7 +59,7 @@ export type LockOptions = {
    */
   blindKeys?: boolean | string[];
   /**
-   * Extra NUT-11 secret tags. Pre-v3 only: v3 secrets carry no tags.
+   * Extra NUT-11 secret tags. Pre-v3 only: nutroot secrets carry no tags.
    */
   additionalTags?: P2PKTag[];
   /**
@@ -97,7 +97,7 @@ function assertBlindKeysShape(lock: LockOptions): void {
 export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   assertBlindKeysShape(lock);
   if (lock.additionalTags?.length) {
-    throw new CTSError('Extra tags do not fit a v3 lock: v3 secrets carry no tags');
+    throw new CTSError('Extra tags do not fit a nutroot lock: nutroot secrets carry no tags');
   }
   const mainKeys = (lock.mainKeys ?? []).map(lc);
   const explicit = (lock.leaves ?? []).map((leaf) =>
@@ -108,7 +108,7 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
   }
   if (lock.hashlock !== undefined && mainKeys.length === 0) {
     throw new CTSError(
-      'A keyless hashlock does not fit a v3 lock: leaves require at least one key',
+      'A keyless hashlock does not fit a nutroot lock: leaves require at least one key',
     );
   }
   const n = lock.requiredMainSignatures ?? 1;
@@ -130,7 +130,7 @@ export function lockToNutrootOptions(lock: LockOptions): NutrootOptions {
     const refundKeys = (lock.refundKeys ?? []).map(lc);
     if (refundKeys.length === 0) {
       throw new CTSError(
-        'Anyone-after-locktime does not fit a v3 lock: leaves require at least one key. Lock the timeout to your own refund key instead',
+        'Anyone-after-locktime does not fit a nutroot lock: leaves require at least one key. Lock the timeout to your own refund key instead',
       );
     }
     const nRefund = lock.requiredRefundSignatures ?? 1;

@@ -636,7 +636,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     const legacyOnV3 = v3Proof(100, { secret: createP2PKsecret(pub(1)) });
     expect(() =>
       wallet.isPaymentRequestSatisfied(both, [legacyOnV3], 100, { privkey: priv(1) }),
-    ).toThrow(/not a v3 point secret/);
+    ).toThrow(/not a nutroot secret/);
     expect(
       wallet.isPaymentRequestSatisfied(both, lockedProofs([100], createP2PKsecret(pub(1))), 100, {
         privkey: priv(1),
