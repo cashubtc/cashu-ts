@@ -29,7 +29,6 @@ import { JSONInt } from '../utils/JSONInt';
 import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_P2PK_PUBKEYS } from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
-import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from '../wallet/lock';
 import type { LockBuilder } from '../wallet/LockBuilder';
 import { PaymentRequestTransportType } from '../wallet/types';
 import type {
@@ -43,6 +42,7 @@ import type {
 
 import { Amount, type AmountLike } from './Amount';
 import { CTSError } from './Errors';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import type { Proof } from './types/proof';
 
 /**

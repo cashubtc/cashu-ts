@@ -1,10 +1,10 @@
 import { type NutrootLeaf } from '../../crypto/nutroot';
 import { type AmountLike } from '../../model/Amount';
+import { type CashuLockOptions } from '../../model/lock';
 import { type OutputDataFactory, type OutputDataLike } from '../../model/OutputData';
 import type { SerializedBlindedMessage } from '../../model/types/blinded';
 import type { ProofLike } from '../../model/types/proof';
 import { type OperationCounters } from '../CounterSource';
-import { type CashuLockOptions } from '../lock';
 
 export type SecretsPolicy = 'auto' | 'deterministic' | 'random';
 

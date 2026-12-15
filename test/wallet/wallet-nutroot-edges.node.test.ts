@@ -29,6 +29,11 @@ import {
   proofInputContextKey,
   verifyTransactionInputWitness,
 } from '../../src/crypto/transcript';
+import { lockToP2PKOptions } from '../../src/model/lock';
+import {
+  DefaultOutputDataCreator,
+  type OutputDataCreator,
+} from '../../src/model/OutputDataCreator';
 import { bytesToHex, hexToBytes, deriveKeysetId, verifyReceivedProofs } from '../../src/utils';
 
 const priv = (n: number) => n.toString(16).padStart(64, '0');
@@ -415,6 +420,418 @@ describe('nutroot edge cases', () => {
     );
     // A lock with no leaves needs nothing listed.
     expect(() => build({ mainKeys: [pub(1)] })).not.toThrow();
+  });
+
+  test('lock outputs go through the custom creator on both keyset families', () => {
+    const seen: string[] = [];
+    class SpyCreator extends DefaultOutputDataCreator {
+      override createLockedData(...args: Parameters<DefaultOutputDataCreator['createLockedData']>) {
+        seen.push(args[2].id);
+        return super.createLockedData(...args);
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new SpyCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (keysetId: string, options: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(keysetId),
+        { type: 'lock', options },
+      );
+    const [v3] = build(id, { mainKeys: [pub(1)] });
+    const [legacy] = build(legacyId, { mainKeys: [pub(1)] });
+    expect(seen).toEqual([id, legacyId]);
+    expect(v3.spendInfo).toBeDefined();
+    expect(new TextDecoder().decode(legacy.secret)).toMatch(/^\["P2PK"/);
+    // The wallet's mint checks run before the creator sees the lock.
+    w.loadMintFromCache(
+      { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves: ['0001'] } } },
+      cache(),
+    );
+    expect(() =>
+      build(id, { mainKeys: [pub(1)], locktime: 4_000_000_000, refundKeys: [pub(3)] }),
+    ).toThrow(/does not list the after leaf type/);
+    expect(seen).toHaveLength(2);
+  });
+
+  test('a custom creator that splits a blinded SIG_ALL lock across ephemeral keys is refused', () => {
+    class ForgetfulCreator extends DefaultOutputDataCreator {
+      override createLockedData(...args: Parameters<DefaultOutputDataCreator['createLockedData']>) {
+        const [lock, , keyset] = args;
+        return [1, 1].map((a) =>
+          OutputData.createSingleP2PKData(lockToP2PKOptions(lock), a, keyset.id),
+        );
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new ForgetfulCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (options: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(2),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'lock', options },
+      );
+    expect(() => build({ mainKeys: [pub(1)], blindKeys: true, sigAll: true })).toThrow(
+      /share one ephemeral key/,
+    );
+    // A truthy non-boolean sigAll encodes as SIG_ALL too, so it is checked the same.
+    expect(() => build({ mainKeys: [pub(1)], blindKeys: true, sigAll: 1 })).toThrow(
+      /share one ephemeral key/,
+    );
+    // SIG_INPUTS blinds each output under its own key.
+    expect(() => build({ mainKeys: [pub(1)], blindKeys: true })).not.toThrow();
+  });
+
+  test('a custom creator whose blinded pre-v3 lock outputs carry no ephemeral key is refused', () => {
+    class LossyCreator extends DefaultOutputDataCreator {
+      override createLockedData(...args: Parameters<DefaultOutputDataCreator['createLockedData']>) {
+        const outputs = super.createLockedData(...args) as OutputData[];
+        for (const o of outputs) o.ephemeralE = undefined;
+        return outputs;
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new LossyCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (options: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(2),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'lock', options },
+      );
+    expect(() => build({ mainKeys: [pub(1)], blindKeys: true, sigAll: true })).toThrow(
+      /lacks its ephemeral key/,
+    );
+    expect(() => build({ mainKeys: [pub(1)], blindKeys: true })).toThrow(/lacks its ephemeral key/);
+    expect(() => build({ mainKeys: [pub(1)] })).not.toThrow();
+  });
+
+  test('a custom creator whose pre-v3 outputs are not the lock asked for is refused', () => {
+    let swap: (lock: object) => object = (lock) => lock;
+    let bearer = false;
+    class WrongLockCreator extends DefaultOutputDataCreator {
+      override createLockedData(
+        ...[lock, amount, keyset]: Parameters<DefaultOutputDataCreator['createLockedData']>
+      ) {
+        return bearer
+          ? super.createRandomData(amount, keyset)
+          : super.createLockedData(swap(lock), amount, keyset);
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new WrongLockCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = () =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'lock', options: { mainKeys: [pub(1)] } },
+      );
+    expect(() => build()).not.toThrow();
+    swap = () => ({ mainKeys: [pub(2)] });
+    expect(() => build()).toThrow(/output 0: proof lock is not the requested spending condition/);
+    // A refund path the caller never asked for.
+    swap = (lock) => ({ ...lock, refundKeys: [pub(3)], locktime: 4_000_000_000 });
+    expect(() => build()).toThrow(/not the requested spending condition/);
+    bearer = true;
+    expect(() => build()).toThrow(/does not carry a valid NUT-10 lock/);
+  });
+
+  test('a custom creator that returns another split or keyset is refused', () => {
+    let tamper: (outputs: OutputData[]) => OutputData[] = (outputs) => outputs;
+    class OffCreator extends DefaultOutputDataCreator {
+      override createRandomData(...args: Parameters<DefaultOutputDataCreator['createRandomData']>) {
+        return tamper(super.createRandomData(...args));
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new OffCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = () =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(3),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'random', denominations: [1, 1, 1] },
+      );
+    // Order is the creator's to choose.
+    tamper = (outputs) => outputs.reverse();
+    expect(() => build()).not.toThrow();
+    tamper = (outputs) => outputs.slice(1);
+    expect(() => build()).toThrow(/returned 2 outputs for a split of 3/);
+    tamper = (outputs) => {
+      outputs[0].blindedMessage.amount = Amount.from(2);
+      return outputs;
+    };
+    expect(() => build()).toThrow(/amounts other than the split asked for/);
+    tamper = () => OutputData.createRandomData(3, w.keyChain.getKeyset(id), [1, 1, 1]);
+    expect(() => build()).toThrow(/is for keyset/);
+  });
+
+  test('the built-in creator passes the lock checks for every pre-v3 blinded shape', () => {
+    const w = new Wallet(mintUrl);
+    w.loadMintFromCache(
+      { ...mintInfo, nuts: { ...mintInfo.nuts, '14': { supported: true } } },
+      cache(),
+    );
+    const build = (options: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(3),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'lock', options },
+      );
+    const hashlock = 'ab'.repeat(32);
+    const shapes: object[] = [
+      { mainKeys: [pub(1)] },
+      { mainKeys: [pub(1), pub(2)], requiredMainSignatures: 2 },
+      { mainKeys: [pub(1)], refundKeys: [pub(3)], locktime: 4_000_000_000 },
+      { mainKeys: [pub(1)], hashlock },
+      // Keyless HTLC: no key to blind, so no ephemeral travels.
+      { hashlock },
+      { hashlock, refundKeys: [pub(3)] },
+      { hashlock, refundKeys: [pub(3)], locktime: 4_000_000_000 },
+      { mainKeys: [pub(1)], additionalTags: [['memo', 'x']] },
+    ];
+    for (const shape of shapes) {
+      for (const blindKeys of [undefined, true]) {
+        for (const sigAll of [undefined, true]) {
+          const options = { ...shape, blindKeys, sigAll };
+          expect(() => build(options), JSON.stringify(options)).not.toThrow();
+        }
+      }
+    }
+  });
+
+  test('a custom creator whose v3 lock outputs lack valid spend info is refused', () => {
+    let strip: (o: OutputData) => void = () => {};
+    class LossyCreator extends DefaultOutputDataCreator {
+      override createLockedData(...args: Parameters<DefaultOutputDataCreator['createLockedData']>) {
+        const outputs = super.createLockedData(...args) as OutputData[];
+        outputs.forEach(strip);
+        return outputs;
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new LossyCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = () =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(id),
+        {
+          type: 'lock',
+          options: { mainKeys: [pub(1)], refundKeys: [pub(2)], locktime: 4_000_000_000 },
+        },
+      );
+    expect(() => build()).not.toThrow();
+    strip = (o) => {
+      o.spendInfo = undefined;
+    };
+    expect(() => build()).toThrow(/carries no spend info/);
+    // Spend info whose internal key does not commit to the secret.
+    strip = (o) => {
+      o.spendInfo = { ...o.spendInfo, K: pub(9) };
+    };
+    expect(() => build()).toThrow(/reconstruct/);
+  });
+
+  test('a custom creator whose v3 outputs are not the lock asked for is refused', () => {
+    let swap: (lock: object) => object = (lock) => lock;
+    let bearer = false;
+    class WrongLockCreator extends DefaultOutputDataCreator {
+      override createLockedData(
+        ...[lock, amount, keyset]: Parameters<DefaultOutputDataCreator['createLockedData']>
+      ) {
+        return bearer
+          ? super.createRandomData(amount, keyset)
+          : super.createLockedData(swap(lock), amount, keyset);
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new WrongLockCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = () =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(id),
+        {
+          type: 'lock',
+          options: { mainKeys: [pub(1)], refundKeys: [pub(2)], locktime: 4_000_000_000 },
+        },
+      );
+    expect(() => build()).not.toThrow();
+    // The refund leaf dropped: self-consistent spend info, but not the lock requested.
+    swap = () => ({ mainKeys: [pub(1)] });
+    expect(() => build()).toThrow(/createLockedData output 0/);
+    // An extra spend path the caller never asked for.
+    swap = (lock) => ({ ...lock, refundKeys: [pub(2), pub(3)] });
+    expect(() => build()).toThrow(/createLockedData output 0/);
+    swap = (lock) => lock;
+    bearer = true;
+    expect(() => build()).toThrow(/bearer key/);
+  });
+
+  test('a custom creator that discloses a v3 tree without its internal key is refused', () => {
+    class KeylessTreeCreator extends DefaultOutputDataCreator {
+      override createLockedData(...args: Parameters<DefaultOutputDataCreator['createLockedData']>) {
+        const outputs = super.createLockedData(...args) as OutputData[];
+        for (const o of outputs) o.spendInfo = { E: o.spendInfo?.E, tree: o.spendInfo?.tree };
+        return outputs;
+      }
+    }
+    const w = new Wallet(mintUrl, { outputDataCreator: new KeylessTreeCreator() });
+    w.loadMintFromCache(mintInfo, cache());
+    expect(() =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(id),
+        {
+          type: 'lock',
+          options: { mainKeys: [pub(1)], refundKeys: [pub(2)], locktime: 4_000_000_000 },
+        },
+      ),
+    ).toThrow(/tree without its internal key/);
+  });
+
+  test('the built-in creator passes the lock checks for every v3 shape', () => {
+    const w = new Wallet(mintUrl);
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (options: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(3),
+        w.keyChain.getKeyset(id),
+        { type: 'lock', options },
+      );
+    const hashlock = 'ab'.repeat(32);
+    const leaves = [{ type: 'threshold', n: 1, keys: [pub(4)] }];
+    const shapes: object[] = [
+      { mainKeys: [pub(1)] },
+      { mainKeys: [pub(1), pub(2)], requiredMainSignatures: 2 },
+      { mainKeys: [pub(1)], refundKeys: [pub(3)], locktime: 4_000_000_000 },
+      { mainKeys: [pub(1)], hashlock },
+      { mainKeys: [pub(1)], leaves },
+      { leaves },
+      { mainKeys: [pub(1)], sigAll: true },
+    ];
+    for (const shape of shapes) {
+      expect(() => build(shape), JSON.stringify(shape)).not.toThrow();
+      const blinded = { ...shape, blindKeys: true };
+      expect(() => build(blinded), JSON.stringify(blinded)).not.toThrow();
+    }
+    expect(() => build({ mainKeys: [pub(1)], leaves, blindKeys: [pub(4)] })).not.toThrow();
+    expect(() => build({ leaves, blindKeys: [pub(4)] })).not.toThrow();
+  });
+
+  test('a custom creator whose v3 bearer outputs lack their key is refused', () => {
+    let strip: (o: OutputData) => void = () => {};
+    const lossy = <T extends OutputData[]>(outputs: T) => {
+      outputs.forEach((o) => strip(o));
+      return outputs;
+    };
+    class LossyCreator extends DefaultOutputDataCreator {
+      override createRandomData(...args: Parameters<DefaultOutputDataCreator['createRandomData']>) {
+        return lossy(super.createRandomData(...args) as OutputData[]);
+      }
+      override createDeterministicData(
+        ...args: Parameters<DefaultOutputDataCreator['createDeterministicData']>
+      ) {
+        return lossy(super.createDeterministicData(...args) as OutputData[]);
+      }
+    }
+    const w = new Wallet(mintUrl, {
+      outputDataCreator: new LossyCreator(),
+      bip39seed: new Uint8Array(64).fill(7),
+    });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (keysetId: string, outputType: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(keysetId),
+        outputType,
+      );
+    const types = [{ type: 'random' }, { type: 'deterministic', counter: 0 }];
+    for (const t of types) expect(() => build(id, t)).not.toThrow();
+    strip = (o) => {
+      o.spendInfo = undefined;
+    };
+    for (const t of types) expect(() => build(id, t)).toThrow(/carries no spend info/);
+    // Spend info of the wrong kind: a bearer output must carry its key.
+    strip = (o) => {
+      o.spendInfo = { E: pub(9) };
+    };
+    for (const t of types) expect(() => build(id, t)).toThrow(/carries no key/);
+    // A key that is not the secret's.
+    strip = (o) => {
+      o.spendInfo = { k: priv(9) };
+    };
+    for (const t of types) expect(() => build(id, t)).toThrow();
+    // Pre-v3 secrets carry no key.
+    strip = (o) => {
+      o.spendInfo = undefined;
+    };
+    for (const t of types) expect(() => build(legacyId, t)).not.toThrow();
+  });
+
+  test('a counter range that would alias is refused before the custom creator runs', () => {
+    let calls = 0;
+    // A creator with no range check of its own.
+    class TrustingCreator extends DefaultOutputDataCreator {
+      override createDeterministicData(
+        ...[, seed, , keyset]: Parameters<DefaultOutputDataCreator['createDeterministicData']>
+      ) {
+        calls++;
+        return [0, 1, 2].map((c) =>
+          OutputData.createSingleDeterministicData(1, seed, c, keyset.id),
+        );
+      }
+    }
+    const w = new Wallet(mintUrl, {
+      outputDataCreator: new TrustingCreator(),
+      bip39seed: new Uint8Array(64).fill(7),
+    });
+    w.loadMintFromCache(mintInfo, cache());
+    const build = (counter: number) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(3),
+        w.keyChain.getKeyset(legacyId),
+        { type: 'deterministic', counter, denominations: [1, 1, 1] },
+      );
+    expect(() => build(Number.MAX_SAFE_INTEGER - 2)).not.toThrow();
+    expect(calls).toBe(1);
+    for (const counter of [Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER + 1, -1, 1.5]) {
+      expect(() => build(counter)).toThrow(/Counter must be an integer/);
+    }
+    expect(calls).toBe(1);
+  });
+
+  test('restore refuses a counter range that would alias', async () => {
+    const w = new Wallet(mintUrl, { bip39seed: new Uint8Array(64).fill(7) });
+    w.loadMintFromCache(mintInfo, cache());
+    for (const [start, count] of [
+      [Number.MAX_SAFE_INTEGER, 2],
+      [-1, 1],
+      [0, 1.5],
+    ]) {
+      await expect(w.restore(start, count, { keysetId: legacyId })).rejects.toThrow(
+        /Counter must be an integer/,
+      );
+    }
+  });
+
+  test('a creator without createLockedData is refused at construction', () => {
+    const { createLockedData: _dropped, ...v4Shaped } = {
+      createLockedData: undefined,
+      createRandomData: OutputData.createRandomData.bind(OutputData),
+      createDeterministicData: OutputData.createDeterministicData.bind(OutputData),
+      createSingleDeterministicData: OutputData.createSingleDeterministicData.bind(OutputData),
+    };
+    expect(
+      () => new Wallet(mintUrl, { outputDataCreator: v4Shaped as unknown as OutputDataCreator }),
+    ).toThrow(/must implement createLockedData/);
+    expect(
+      () =>
+        new Wallet(mintUrl, {
+          outputDataCreator: {
+            ...v4Shaped,
+            createLockedData: OutputData.createLockedData.bind(OutputData),
+            createRandomData: undefined,
+          } as unknown as OutputDataCreator,
+        }),
+    ).toThrow(/must implement createRandomData/);
   });
 
   test('a disclosed leaf counts as a spend path only when the mint lists its type', () => {

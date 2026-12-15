@@ -416,6 +416,43 @@ describe('an output B_ that is not lowercase hex is refused before the mint is c
     expect(calls.some((endpoint) => endpoint.includes('restore'))).toBe(false);
   });
 
+  test('batch restore refuses a creator output derived from another counter', async () => {
+    class OffByOneCreator extends DefaultOutputDataCreator {
+      override createSingleDeterministicData(
+        ...[amount, seedBytes, counter, keysetId]: Parameters<
+          DefaultOutputDataCreator['createSingleDeterministicData']
+        >
+      ) {
+        return super.createSingleDeterministicData(amount, seedBytes, counter + 1, keysetId);
+      }
+    }
+    const calls: string[] = [];
+    const mint = new Mint(mintUrl, {
+      customRequest: async <T>(args: RequestArgs): Promise<T> => {
+        calls.push(args.endpoint);
+        const { Ys } = JSON.parse(args.requestBody as string) as { Ys: string[] };
+        return { states: Ys.map((Y) => ({ Y, state: 'UNSPENT' })) } as T;
+      },
+    });
+    const wallet = new Wallet(mint, {
+      unit,
+      bip39seed: seed,
+      outputDataCreator: new OffByOneCreator(),
+    });
+    wallet.loadMintFromCache(
+      mintInfoResp,
+      KeyChain.mintToCacheDTO(
+        mintUrl,
+        [{ id: dear.keysetId, unit, active: true, input_fee_ppk: 1000 }],
+        [keysFor(dear)],
+      ),
+    );
+    await expect(
+      wallet.batchRestore({ gapLimit: 3, batchSize: 3, keysetId: dear.keysetId }),
+    ).rejects.toThrow(/does not carry that counter's secret/);
+    expect(calls.some((endpoint) => endpoint.includes('restore'))).toBe(false);
+  });
+
   test('a stored output is read back in lowercase', () => {
     const [output] = outputs(1);
     const stored = OutputData.serialize(output);

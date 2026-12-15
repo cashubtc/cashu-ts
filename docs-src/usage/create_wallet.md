@@ -132,7 +132,9 @@ When ending an application session, cancel any device flow with its `cancel()` h
 
 Pass `outputDataCreator` when you need to replace the default output generation logic, for example to use a platform specific implementation for deterministic secrets.
 
-`OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and P2PK behavior.
+`OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and locked behavior.
+
+A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. The helpers that turn the v3 options into a secret are not public yet, so on a v3 keyset delegate to `OutputData.createLockedData`.
 
 > [!CAUTION]
 > The only officially supported and maintained `OutputDataCreator` is the default Noble Curves based implementation exposed by `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, but their compatibility and maintenance are the integrator's responsibility.
@@ -141,25 +143,15 @@ Pass `outputDataCreator` when you need to replace the default output generation 
 import { OutputData, type OutputDataCreator, Wallet } from '@cashu/cashu-ts';
 
 class CustomOutputDataCreator implements OutputDataCreator {
-  createP2PKData(...args: Parameters<OutputDataCreator['createP2PKData']>) {
-    const [p2pk, amount, keyset, customSplit] = args;
-    return OutputData.createP2PKData(p2pk, amount, keyset, customSplit);
-  }
-
-  createSingleP2PKData(...args: Parameters<OutputDataCreator['createSingleP2PKData']>) {
-    const [p2pk, amount, keysetId, eBytes] = args;
-    // Forward eBytes as-is: a SIG_ALL batch relies on every output sharing this key.
-    return OutputData.createSingleP2PKData(p2pk, amount, keysetId, eBytes);
+  createLockedData(...args: Parameters<OutputDataCreator['createLockedData']>) {
+    const [lock, amount, keyset, customSplit] = args;
+    // The keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it.
+    return OutputData.createLockedData(lock, amount, keyset, customSplit);
   }
 
   createRandomData(...args: Parameters<OutputDataCreator['createRandomData']>) {
     const [amount, keyset, customSplit] = args;
     return OutputData.createRandomData(amount, keyset, customSplit);
-  }
-
-  createSingleRandomData(...args: Parameters<OutputDataCreator['createSingleRandomData']>) {
-    const [amount, keysetId] = args;
-    return OutputData.createSingleRandomData(amount, keysetId);
   }
 
   createDeterministicData(...args: Parameters<OutputDataCreator['createDeterministicData']>) {

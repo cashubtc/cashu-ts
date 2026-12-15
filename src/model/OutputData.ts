@@ -42,6 +42,7 @@ import { MAX_SECRET_LENGTH } from '../utils/limits';
 import { Amount, type AmountLike } from './Amount';
 import { BlindedMessage } from './BlindedMessage';
 import { CTSError } from './Errors';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import {
   type HasKeysetKeys,
   type Proof,
@@ -128,20 +129,12 @@ export class OutputData implements OutputDataLike {
   secret: Uint8Array;
   ephemeralE?: string;
   /**
-   * Key behind a nutroot secret.
-   *
-   * @remarks
-   * Set on v3 keysets by random and deterministic creation alike: the secret is a pubkey and its
-   * key signs the spend witness. The key travels to the proof as `spendInfo.k` (mirrored by the
-   * wallet when a custom factory sets only this field).
-   */
-  secretKey?: Uint8Array;
-  /**
    * Spend info to travel with the resulting proof (NUT-10).
    *
    * @remarks
-   * Set for receiver-keyed nutroot outputs, where the ephemeral `E` and the disclosed tree are the
-   * only way the receiver can derive its key. Lost spend info means a proof nobody can spend.
+   * Set by the built-in creators on every v3 output: the key `k` behind a bearer secret, or the
+   * ephemeral `E` and disclosed tree a receiver derives its key from. Lost spend info means a proof
+   * nobody can spend.
    */
   spendInfo?: SpendInfo;
 
@@ -150,7 +143,6 @@ export class OutputData implements OutputDataLike {
     blindingFactor: bigint,
     secret: Uint8Array,
     ephemeralE?: string,
-    secretKey?: Uint8Array,
     spendInfo?: SpendInfo,
   ) {
     // Cheap JS runtime guards, as this runs per output on the send and receive path
@@ -168,7 +160,6 @@ export class OutputData implements OutputDataLike {
     this.blindingFactor = blindingFactor;
     this.blindedMessage = blindedMessage;
     this.ephemeralE = ephemeralE;
-    this.secretKey = secretKey;
     this.spendInfo = spendInfo;
   }
 
@@ -294,6 +285,25 @@ export class OutputData implements OutputDataLike {
     return proof;
   }
 
+  /**
+   * Output data for a lock, encoded for the keyset: a nutroot secret on v3, NUT-11/14 tags before
+   * it.
+   *
+   * @remarks
+   * Throws when the keyset's encoding cannot express the lock. Mint-dependent checks (listed leaf
+   * types, NUT-11/14 support) are the wallet's: run `wallet.validateLock` first.
+   */
+  static createLockedData(
+    lock: CashuLockOptions,
+    amount: AmountLike,
+    keyset: HasKeysetKeys,
+    customSplit?: AmountLike[],
+  ): OutputData[] {
+    return isBlsKeyset(keyset.id)
+      ? OutputData.createNutrootData(lockToNutrootOptions(lock), amount, keyset, customSplit)
+      : OutputData.createP2PKData(lockToP2PKOptions(lock), amount, keyset, customSplit);
+  }
+
   static createP2PKData(
     p2pk: P2PKOptions,
     amount: AmountLike,
@@ -401,20 +411,18 @@ export class OutputData implements OutputDataLike {
   static createSingleRandomData(amount: AmountLike, keysetId: string): OutputData {
     if (isBlsKeyset(keysetId)) {
       // nutroot secrets are points, so a random secret is a random keypair: the key
-      // rides on the OutputData because it signs the spend witness later.
+      // rides as spend info because it signs the spend witness later.
       const amountValue = Amount.from(amount);
       const privKey = createRandomSecretKey();
       const secretBytes = new TextEncoder().encode(bytesToHex(getPubKeyFromPrivKey(privKey)));
       const { r, B_ } = blindMessageForKeyset(secretBytes, keysetId);
-      const data = new OutputData(
+      return new OutputData(
         new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),
         r,
         secretBytes,
         undefined,
-        privKey,
+        { k: bytesToHex(privKey) },
       );
-      data.spendInfo = { k: bytesToHex(privKey) };
-      return data;
     }
     const amountValue = Amount.from(amount);
     const randomHex = bytesToHex(randomBytes(32));
@@ -602,7 +610,6 @@ export class OutputData implements OutputDataLike {
         blindingFactor,
         secret,
         serialized.ephemeralE ? normalizeSecpPubkey(serialized.ephemeralE) : undefined,
-        undefined,
         serialized.spendInfo,
       );
     } catch (e) {
@@ -634,7 +641,6 @@ function createSingleDeterministicDataFromBytes(
     r,
     utf8SecretBytes,
     undefined,
-    secretKey,
     secretKey && { k: bytesToHex(secretKey) },
   );
 }
