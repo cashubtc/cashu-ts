@@ -1170,7 +1170,8 @@ export class MeltOnchainBuilder {
 
   /**
    * Aborts the requests made while preparing. `run()` still sends the commit request to completion;
-   * to cancel that too, `prepare()` then pass the signal to the wallet's complete step.
+   * to cancel that too, use `wallet.prepareMelt('onchain', ...)` and pass the signal to
+   * `completeMelt`.
    */
   signal(signal: AbortSignal) {
     this.config.signal = signal;

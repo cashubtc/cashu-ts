@@ -1057,9 +1057,10 @@ class Mint {
    * Requests the mint to execute an onchain melt by providing ecash inputs.
    *
    * @remarks
-   * Thin wrapper around melt('onchain', ...). No outputs should be included in the payload as
-   * NUT-08 fee change does not apply to onchain melts.
-   * @param meltPayload The melt payload containing inputs (no outputs).
+   * Thin wrapper around melt('onchain', ...). Include blank `outputs` to receive NUT-08 change for
+   * any fee reserve the mint does not use (NUT-30); without them that amount is not returned.
+   * @param meltPayload The melt payload: inputs, the chosen `fee_index`, and optional blank
+   *   outputs.
    * @param options.customRequest Optional override for the request function.
    * @param options.signal Aborts the request.
    * @param options.requestTimeout Per-attempt timeout in milliseconds, overriding any global value.
