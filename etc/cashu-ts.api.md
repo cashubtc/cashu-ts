@@ -326,7 +326,7 @@ export type CashuNip07Api = {
         privkeys: string[];
         mints: string[];
     }>;
-    signTransaction(messageHex: string, inputContainerHex: string, secretKey: string | Uint8Array, leafHex?: string): Nip07SignedHash;
+    transactionSigner(secretKey: string | Uint8Array): (messageHex: string, inputContainerHex: string, leafHex?: string) => Promise<Nip07SignedHash>;
 };
 
 // @public
