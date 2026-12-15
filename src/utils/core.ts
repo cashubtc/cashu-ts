@@ -1190,6 +1190,7 @@ function removePrefix(token: string): string {
   if (typeof token !== 'string') {
     throw new CTSError('Token must be a string');
   }
+  token = token.trim();
   // Strip optional URI scheme first, then the required "cashu" token prefix
   const uriSchemes = ['web+cashu://', 'cashu://', 'cashu:'];
   for (const scheme of uriSchemes) {

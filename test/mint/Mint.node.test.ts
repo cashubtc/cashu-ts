@@ -18,7 +18,14 @@ import {
   CTSError,
   JSONInt,
 } from '../../src';
-import type { AuthProvider, Logger, MintQuoteBaseResponse, Proof, RequestFn } from '../../src';
+import type {
+  AuthProvider,
+  Logger,
+  MintCallOptions,
+  MintQuoteBaseResponse,
+  Proof,
+  RequestFn,
+} from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { setRequestLogger } from '../../src/transport/request';
 import { MAX_KEYSET_LIST, MAX_MINT_INFO_LIST } from '../../src/utils/limits';
@@ -2616,5 +2623,16 @@ describe('NUT-19 cached endpoint entries', () => {
 
     const response = await mint.swap({ inputs: [], outputs: [blankOutput()] });
     expect(response.signatures).toHaveLength(1);
+  });
+});
+
+describe('Mint call options', () => {
+  it('refuses a bare customRequest function, the v4 positional form', async () => {
+    const mint = new Mint(mintUrl);
+    const v4 = (async () => ({ signatures: [] })) as unknown as MintCallOptions;
+    await expect(mint.swap({ inputs: [], outputs: [] }, v4)).rejects.toThrow(
+      /options must be an object/,
+    );
+    await expect(mint.getInfo(v4)).rejects.toThrow(/options must be an object/);
   });
 });

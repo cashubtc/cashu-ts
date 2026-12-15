@@ -3000,3 +3000,12 @@ describe('bolt11PaymentHash', () => {
     expect(() => utils.bolt11PaymentHash(padded)).toThrow('Invalid BOLT11 payment hash');
   });
 });
+
+describe('getDecodedToken whitespace', () => {
+  test('a token pasted with surrounding whitespace decodes', () => {
+    const ids = ['009a1f293253e41e'];
+    expect(utils.getDecodedToken(`\n  ${V3_TOKEN}\n`, ids)).toStrictEqual(
+      utils.getDecodedToken(V3_TOKEN, ids),
+    );
+  });
+});

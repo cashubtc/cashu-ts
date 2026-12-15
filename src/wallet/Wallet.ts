@@ -96,6 +96,7 @@ import {
   getDecodedToken,
   getDecodedTokenBinary,
   invoiceHasAmountInHRP,
+  isRecord,
   SEED_BYTES,
   normalizeMeltPreimage,
   normalizeMintUrl,
@@ -710,7 +711,7 @@ class Wallet {
    * @throws If the keyset is not found, has no keys, or its unit differs from the wallet.
    */
   public getKeyset(id?: string): Keyset {
-    const keyset = this._keyChain.getKeyset(id ?? this.keysetId);
+    const keyset = this._keyChain.getKeyset(id === undefined ? this.keysetId : id);
     this.failIf(keyset.unit !== this._unit, 'Keyset unit does not match wallet unit', {
       keyset: keyset.id,
       unit: keyset.unit,
@@ -2239,6 +2240,12 @@ class Wallet {
     if (!expected) {
       throw new CTSError('amountless payment request: pass the expected amount to check against');
     }
+    // NUT-18: u MUST be set if a or sm is set.
+    if (!pr.unit && (pr.amount !== undefined || pr.supportedMethods?.length)) {
+      throw new CTSError(
+        'invalid payment request: unit (u) is required when an amount (a) or supported methods (sm) are set',
+      );
+    }
     if (pr.unit && pr.unit !== this._unit) {
       throw new CTSError(`request unit '${pr.unit}' does not match wallet unit '${this._unit}'`);
     }
@@ -2737,6 +2744,11 @@ class Wallet {
   async batchRestore(
     config?: BatchRestoreConfig,
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
+    // v4 took positional numbers; read as options they would silently scan with the defaults.
+    this.failIf(
+      config !== undefined && !isRecord(config),
+      'batchRestore takes one options object (see the v5 migration guide)',
+    );
     const keysetId = config?.keysetId ?? this.keysetId;
     const profile = scanProfile(keysetId);
     // Batches in flight each yield on their own budget, so share one frame budget between them:
