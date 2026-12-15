@@ -173,7 +173,7 @@ describe('commit leaf (vectors)', () => {
   test('the tree reconstructs the secret and the commit leaf is one sibling hash', () => {
     const tree = [v.leaf_threshold, v.leaf_commit];
     const built = buildNutrootSecret(NUTROOT_NUMS_KEY, tree.map(parseNutrootLeafHex), {
-      u: hexToBytes(v.u),
+      u: v.u,
     });
     expect(built.secret).toBe(v.secret);
     expect(built.K).toBe(v.K);
@@ -883,9 +883,9 @@ describe('locked secret construction and spend info cascade', () => {
     const { K } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     expect(K).not.toBe(NUTROOT_NUMS_KEY);
     // An offset only applies to the base; asking for one anywhere else is a mistake, not a no-op.
-    expect(() =>
-      buildNutrootSecret(vRefund.internal_key, leaves, { u: new Uint8Array(32).fill(1) }),
-    ).toThrow(/only to the NUMS base/);
+    expect(() => buildNutrootSecret(vRefund.internal_key, leaves, { u: '01'.repeat(32) })).toThrow(
+      /only to the NUMS base/,
+    );
   });
 });
 
@@ -1467,7 +1467,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
       blindKeys: ['02e493dbf1c10d80f3581e4904930b1404cc6c13900ee0758474fa94abe8c4cd13'],
     };
     const blinded = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(blindedLeaf)], {
-      u: numberToBytesBE(7n, 32),
+      u: bytesToHex(numberToBytesBE(7n, 32)),
     });
     expect(blinded.secret).toBe(
       '02fb23814e330739413a6e3982a21916002962002bc101ac105a28e0cf3bcb46d1',
@@ -1484,7 +1484,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
 
     // Without the blind-me entry: verbatim leaf, no ephemeral travels.
     const plain = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(requestedLeaf)], {
-      u: numberToBytesBE(9n, 32),
+      u: bytesToHex(numberToBytesBE(9n, 32)),
     });
     expect(plain.secret).toBe('030b5dc180dd2ef76be0f0319fc5c254511fede8c8563a823d3b0fcd6f9012a0b2');
     expect(plain.K).toBe('03b948fab26606a34380c4515ece4c27d25fcf53eb95d1041630ab44f2be4f7331');

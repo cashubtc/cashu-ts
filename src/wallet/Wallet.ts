@@ -4680,7 +4680,8 @@ class Wallet {
    * @param meltQuote The onchain melt quote.
    * @param proofsToSend Proofs to melt.
    * @param feeIndex Selected `fee_index` value from `meltQuote.fee_options`.
-   * @param config Optional parameters (e.g. privkey for P2PK proofs, keysetId).
+   * @param config Optional parameters (e.g. privkey for P2PK proofs, keysetId). The `feeIndex`
+   *   argument is the one used.
    * @returns MeltProofsResponse with quote, any immediate change, and `outputData` for
    *   deferred-change reconstruction.
    * @experimental Onchain support follows NUT-30 semantics and may change.
@@ -4689,7 +4690,7 @@ class Wallet {
     meltQuote: MeltQuoteOnchainResponse,
     proofsToSend: ProofLike[],
     feeIndex: number,
-    config?: MeltProofsConfig,
+    config?: Omit<MeltProofsConfig, 'feeIndex'>,
   ): Promise<MeltProofsResponse<MeltQuoteOnchainResponse>> {
     this.requireSupport('melt', 'onchain');
     assertQuoteUnit(meltQuote, this.unit, this._logger);
