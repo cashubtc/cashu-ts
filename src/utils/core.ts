@@ -856,8 +856,8 @@ export type NutrootSpendInfoShape =
  * no key path exists and only the disclosed leaves spend (an `E` beside it blinds leaf keys only).
  * `receiver-keyed`: the receiver's static key derives the spending key from `E`. `disclosed`: `K`
  * alone travels, so the key path is held elsewhere (eg an aggregated key's cosigners). `none`: no
- * spend info (eg the owner's own proof). Classifies the claimed shape only:
- * `verifyNutrootSpendInfo` checks the commitments.
+ * spend info (eg a proof from a wallet that stores `k` apart from it). Classifies the claimed shape
+ * only: `verifyNutrootSpendInfo` checks the commitments.
  */
 export function classifyNutrootSpendInfo(proof: Pick<Proof, 'spend_info'>): NutrootSpendInfoShape {
   const si = proof.spend_info;
