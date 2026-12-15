@@ -176,7 +176,7 @@ describe('commit leaf (vectors)', () => {
       u: v.u,
     });
     expect(built.secret).toBe(v.secret);
-    expect(built.K).toBe(v.K);
+    expect(built.spendInfo.K).toBe(v.K);
     expect(() => verifyNutrootSpendInfo(v.secret, { K: v.K, u: v.u, tree })).not.toThrow();
     const hashes = tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf)));
     expect(bytesToHex(nutrootMerkleRoot(hashes))).toBe(v.merkle_root);
@@ -612,7 +612,10 @@ describe('bearer contrast (vectors 6.1)', () => {
 describe('locked secret construction and spend info cascade', () => {
   test('buildNutrootSecret reproduces the 6.1 locked secret', () => {
     const internalKey = vRefund.internal_key;
-    const { secret, tree } = buildNutrootSecret(internalKey, [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(internalKey, [
       { type: 'after', n: 1, keys: [vRefund.alice_refund_pub], time: vRefund.refund_time },
     ]);
     expect(secret).toBe(vRefund.secret);
@@ -867,7 +870,10 @@ describe('locked secret construction and spend info cascade', () => {
 
   test('a script-only secret offsets H per proof and discloses r', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [vRefund.carol_pub] }];
-    const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
+    const {
+      secret,
+      spendInfo: { tree, K, u },
+    } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     expect(u).toMatch(/^[0-9a-f]{64}$/);
     expect(K).not.toBe(NUTROOT_NUMS_KEY);
     // K - u*G == H: the offset is what proves there is no key path.
@@ -879,7 +885,10 @@ describe('locked secret construction and spend info cascade', () => {
 
   test('a claimed NUMS offset that does not reduce to H is refused', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [vRefund.carol_pub] }];
-    const { secret, tree, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
+    const {
+      secret,
+      spendInfo: { tree, u },
+    } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     // Same secret, but K claimed as an offset of something else.
     expect(() => verifyNutrootSpendInfo(secret, { K: vRefund.internal_key, u, tree })).toThrow(
       /not the claimed NUMS offset/,
@@ -892,7 +901,9 @@ describe('locked secret construction and spend info cascade', () => {
 
   test('the NUMS base is not reachable as a verbatim internal key', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [vRefund.carol_pub] }];
-    const { K } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
+    const {
+      spendInfo: { K },
+    } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     expect(K).not.toBe(NUTROOT_NUMS_KEY);
     // An offset only applies to the base; asking for one anywhere else is a mistake, not a no-op.
     expect(() => buildNutrootSecret(vRefund.internal_key, leaves, { u: '01'.repeat(32) })).toThrow(
@@ -1258,10 +1269,10 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
     // Same key, wrong slot: the tweak is index-bound, so an off-by-one finds nothing.
     const shifted = buildNutrootSecret(vRefund.internal_key, [
       { type: 'threshold', n: 1, keys: [deriveP2BKBlindedPubkeyAtSlot(bobPub, eBytes, 2)] },
-    ]).tree;
+    ]).spendInfo.tree;
     expect(recoverLeafKeySecretKeys(shifted, out.spendInfo.E, [bobPriv])).toEqual([]);
     // Verbatim keys still resolve with no ephemeral in play.
-    const plain = buildNutrootSecret(vRefund.internal_key, leaves).tree;
+    const plain = buildNutrootSecret(vRefund.internal_key, leaves).spendInfo.tree;
     expect(recoverLeafKeySecretKeys(plain, undefined, [bobPriv, strangerPriv])).toEqual([
       { leafIndex: 0, keyIndex: 0, slot: 1, secretKey: bobPriv, blinded: false },
     ]);
@@ -1443,7 +1454,7 @@ describe('tree caps are enforced on a disclosed tree, not only on a witness path
     const ok = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     expect(
       nutrootMerklePath(
-        ok.tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf))),
+        ok.spendInfo.tree.map((leaf) => nutrootLeafHash(hexToBytes(leaf))),
         0,
       ).length,
     ).toBeLessThanOrEqual(NUTROOT_MAX_TREE_DEPTH);
@@ -1556,12 +1567,14 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
     expect(blinded.secret).toBe(
       '02fb23814e330739413a6e3982a21916002962002bc101ac105a28e0cf3bcb46d1',
     );
-    expect(blinded.K).toBe('028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407');
+    expect(blinded.spendInfo.K).toBe(
+      '028edfebd6fdea3e1d89359af20868a2e76315b36cdb1a79de497a1757ca7bd407',
+    );
     const siBlinded = {
       E: '022f8bde4d1a07209355b4a7250a5c5128e88b84bddc619ab7cba8d569b240efe4',
-      K: blinded.K,
-      u: blinded.u,
-      tree: blinded.tree,
+      K: blinded.spendInfo.K,
+      u: blinded.spendInfo.u,
+      tree: blinded.spendInfo.tree,
     };
     expect(() => verifyNutrootRequestTree(numsOption, siBlinded)).not.toThrow();
     expect(() => verifyNutrootSpendInfo(blinded.secret, siBlinded)).not.toThrow();
@@ -1571,8 +1584,10 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
       u: bytesToHex(numberToBytesBE(9n, 32)),
     });
     expect(plain.secret).toBe('030b5dc180dd2ef76be0f0319fc5c254511fede8c8563a823d3b0fcd6f9012a0b2');
-    expect(plain.K).toBe('03b948fab26606a34380c4515ece4c27d25fcf53eb95d1041630ab44f2be4f7331');
-    const siPlain = { K: plain.K, u: plain.u, tree: plain.tree };
+    expect(plain.spendInfo.K).toBe(
+      '03b948fab26606a34380c4515ece4c27d25fcf53eb95d1041630ab44f2be4f7331',
+    );
+    const siPlain = { K: plain.spendInfo.K, u: plain.spendInfo.u, tree: plain.spendInfo.tree };
     expect(() =>
       verifyNutrootRequestTree({ ...numsOption, blindKeys: undefined }, siPlain),
     ).not.toThrow();
@@ -1919,9 +1934,9 @@ describe('validation fails closed (constructor and verifier guards)', () => {
       verifyNutrootSpendInfo(built.secret, { k: bytesToHex(K1), K: '00'.repeat(33) }),
     ).toThrow(/33-byte point/);
     // K alone must be 33 bytes before any reconstruction is attempted.
-    expect(() => verifyNutrootSpendInfo(built.secret, { K: 'aabb', tree: built.tree })).toThrow(
-      /33 bytes/,
-    );
+    expect(() =>
+      verifyNutrootSpendInfo(built.secret, { K: 'aabb', tree: built.spendInfo.tree }),
+    ).toThrow(/33 bytes/);
   });
 
   test('verifyNutrootSpendInfo checks a receiver-keyed disclosure reconstructs the secret', () => {

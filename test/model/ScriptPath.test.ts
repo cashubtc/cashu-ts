@@ -240,7 +240,7 @@ describe('ScriptPath signing packages', () => {
         amount: Amount.from(1),
         secret: built.secret,
         C: '11'.repeat(48),
-        spend_info: { K: pub(4), tree: built.tree },
+        spend_info: { K: pub(4), tree: built.spendInfo.tree },
       };
     };
     const inputs = [lock(pub(3)), lock(pub(5))];
@@ -329,7 +329,7 @@ describe('ScriptPath signing packages', () => {
       amount: Amount.from(1),
       secret: built.secret,
       C: '11'.repeat(48),
-      spend_info: { k: bytesToHex(sk(4)), tree: built.tree },
+      spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),
@@ -423,7 +423,7 @@ describe('ScriptPath signing packages', () => {
       amount: Amount.from(1),
       secret: built.secret,
       C: '11'.repeat(48),
-      spend_info: { k: bytesToHex(sk(4)), tree: built.tree },
+      spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),
@@ -816,7 +816,7 @@ describe('ScriptPath mint packages', () => {
   );
   const quote = (id: string, pubkey = lockKey) =>
     ({ quote: id, pubkey, amount_issued: Amount.from(3) }) as MintQuoteBaseResponse;
-  const plan = { quote: 'q-1', tree, K, leafIndex: 0 };
+  const plan = { quote: 'q-1', spendInfo: { tree, K }, leafIndex: 0 };
   const mintPreview = (): MintPreview => ({
     method: 'bolt11',
     quote: quote('q-1'),
@@ -904,7 +904,19 @@ describe('ScriptPath mint packages', () => {
   });
 
   test('a plan whose tree does not open the lock key is refused at extraction', () => {
-    expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, K: pub(8) }])).toThrow();
+    expect(() =>
+      ScriptPath.createMintPackage(mintPreview(), [{ ...plan, spendInfo: { tree, K: pub(8) } }]),
+    ).toThrow();
+    const loose = { quote: 'q-1', tree, K, leafIndex: 0 } as unknown as typeof plan;
+    expect(() => ScriptPath.createMintPackage(mintPreview(), [loose])).toThrow(/needs spendInfo/);
+    // The internal key is read as for a proof: a bearer k stands in for a disclosed K.
+    const bearer = { ...plan, spendInfo: { tree, k: bytesToHex(sk(9)) } };
+    expect(ScriptPath.createMintPackage(mintPreview(), [bearer]).spends).toEqual(
+      ScriptPath.createMintPackage(mintPreview(), [plan]).spends,
+    );
+    expect(() =>
+      ScriptPath.createMintPackage(mintPreview(), [{ ...plan, spendInfo: { tree } }]),
+    ).toThrow(/needs the internal key/);
     expect(() => ScriptPath.createMintPackage(mintPreview(), [{ ...plan, quote: 'q-2' }])).toThrow(
       /not in this mint/,
     );
@@ -938,7 +950,7 @@ describe('ScriptPath mint packages', () => {
       ),
     );
     const preview = { ...mintPreview(), quote: quote('q-1', hashKey) };
-    const hashPlan = { ...plan, tree: hashTree, preimage };
+    const hashPlan = { ...plan, spendInfo: { tree: hashTree, K }, preimage };
     const signed = ScriptPath.signPackage(
       ScriptPath.createMintPackage(preview, [hashPlan]),
       bytesToHex(sk(3)),

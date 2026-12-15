@@ -54,7 +54,7 @@ For an onchain melt, pass `feeIndex` to `prepareMelt`: the preview carries it in
 
 ## Mint
 
-A mint quote locked to a script path is signed the same way. Prepare with `deferQuoteSignatures: true`, so the missing quote signature does not throw, and plan each quote with the tree and internal key its lock key was built from:
+A mint quote locked to a script path is signed the same way. Prepare with `deferQuoteSignatures: true`, so the missing quote signature does not throw, and plan each quote with the spend info its lock key was built with:
 
 ```ts
 // The quote's lock key: an internal key (eg an aggregate of the signers' keys) plus a tree.
@@ -62,7 +62,7 @@ const lock = buildNutrootSecret(pubkey, [{ type: 'threshold', n: 2, keys: [myPub
 const lockedQuote = await wallet.createMintQuoteBolt11(64, lock.secret);
 // ...pay the invoice...
 const preview = await wallet.prepareMint('bolt11', 64, lockedQuote, { deferQuoteSignatures: true });
-const plans = [{ quote: lockedQuote.quote, tree: lock.tree, K: lock.K, leafIndex: 0 }];
+const plans = [{ quote: lockedQuote.quote, spendInfo: lock.spendInfo, leafIndex: 0 }];
 const pkg = ScriptPath.createMintPackage(preview, plans);
 // ...signers sign...
 const merged = ScriptPath.mergeMintPackage(pkg, preview, plans);

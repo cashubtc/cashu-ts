@@ -128,7 +128,10 @@ describe('wallet.spendOptions: the script path', () => {
    * A locked proof over `leaves`, disclosed with its internal key.
    */
   const locked = (leaves: NutrootLeaf[], internalSeed = BOB) => {
-    const { secret, tree } = buildNutrootSecret(pub(internalSeed), leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(internalSeed), leaves);
     return v3Proof(secret, { K: pub(internalSeed), tree });
   };
 
@@ -334,7 +337,10 @@ describe('wallet.spendOptions: the verdict', () => {
     time,
   });
   const locked = (leaves: NutrootLeaf[]) => {
-    const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(BOB), leaves);
     return v3Proof(secret, { K: pub(BOB), tree });
   };
   const unlockAt = 4102444800;
@@ -566,7 +572,10 @@ describe('wallet.spendOptions: who else can spend', () => {
   const nums = (leaves: NutrootLeaf[]) => {
     const u = 'ab'.repeat(32);
     const K = bytesToHex(numsOffsetKey(hexToBytes(u)));
-    const { secret, tree } = buildNutrootSecret(K, leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(K, leaves);
     return v3Proof(secret, { K, u, tree });
   };
   const mine = { privkey: priv(BOB), now };
@@ -588,7 +597,10 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a disclosed internal key this wallet cannot derive is held by another party', async () => {
-    const { secret, tree } = buildNutrootSecret(pub(ALICE), [threshold([pub(BOB)])]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(ALICE), [threshold([pub(BOB)])]);
     const options = spendOptions(v3Proof(secret, { K: pub(ALICE), tree }), mine);
     expect(options).toMatchObject({ spendable: true, keyPath: false, keyPathHeldBy: 'other' });
     // Its holder can spend at any time, whatever the leaves say.
@@ -645,7 +657,10 @@ describe('wallet.spendOptions: who else can spend', () => {
 
   test('a key path of this wallet still reports a leaf open to others', async () => {
     const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
-    const { secret, tree } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
     const options = spendOptions(v3Proof(secret, { E: out.spendInfo.E, tree }), mine);
     expect(options).toMatchObject({ keyPathHeldBy: 'you', soleSpenderUntil: now + 90 });
   });
@@ -687,7 +702,10 @@ describe('wallet.planScriptPaths', () => {
   test('plans the first satisfiable leaf per key-path-less proof, skipping the rest', async () => {
     const threshold = (keys: string[]): NutrootLeaf => ({ type: 'threshold', n: 1, keys });
     const locked = (leaves: NutrootLeaf[]) => {
-      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
       return v3Proof(secret, { K: pub(BOB), tree });
     };
     const plain: Proof = {
@@ -717,7 +735,10 @@ describe('wallet.planScriptPaths', () => {
       time,
     });
     const locked = (leaves: NutrootLeaf[]) => {
-      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
       return v3Proof(secret, { K: pub(BOB), tree });
     };
     const fresh = locked([after(now - 30), threshold([pub(ALICE)])]);
@@ -742,7 +763,10 @@ describe('wallet.planScriptPaths', () => {
       hash: h,
     });
     const locked = (leaves: NutrootLeaf[]) => {
-      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
       return v3Proof(secret, { K: pub(BOB), tree });
     };
     const opens = locked([hashlock([pub(ALICE)])]);

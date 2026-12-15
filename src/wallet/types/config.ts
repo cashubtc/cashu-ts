@@ -3,7 +3,7 @@ import { type AmountLike } from '../../model/Amount';
 import { type CashuLockOptions } from '../../model/lock';
 import { type OutputDataFactory, type OutputDataLike } from '../../model/OutputData';
 import type { SerializedBlindedMessage } from '../../model/types/blinded';
-import type { ProofLike } from '../../model/types/proof';
+import type { ProofLike, SpendInfo } from '../../model/types/proof';
 import { type OperationCounters } from '../CounterSource';
 
 export type SecretsPolicy = 'auto' | 'deterministic' | 'random';
@@ -200,9 +200,9 @@ export type ScriptPathPlan = {
  * One locked mint quote to spend by a script path, for {@link ScriptPathApi.createMintPackage}.
  *
  * @remarks
- * A quote carries no spend info, so the wallet that chose its lock key supplies the tree and `K`.
- * `buildNutrootSecret(K, leaves)` makes all three: its `secret` is the quote's lock key. Quote
- * locks are not receiver-keyed (NUT-28), so a plan carries no `E`.
+ * A quote's lock key is a nutroot secret (NUT-04), but a quote carries no spend info, so the wallet
+ * that chose the key supplies it. `buildNutrootSecret(K, leaves)` makes both: its `secret` is the
+ * quote's lock key and its `spendInfo` goes here.
  * @experimental Follows the draft signing package NUT; may change before GA.
  */
 export type ScriptPathQuotePlan = {
@@ -211,15 +211,12 @@ export type ScriptPathQuotePlan = {
    */
   quote: string;
   /**
-   * The serialized leaves the quote's lock key commits to, hex.
+   * The lock key's spend info. A script path needs the serialized leaves the key commits to
+   * (`tree`) and the internal key, read as for a proof: `k*G` for a bearer `k`, else `K`.
    */
-  tree: string[];
+  spendInfo: SpendInfo & Required<Pick<SpendInfo, 'tree'>>;
   /**
-   * The internal key `K` the lock key is tweaked from, 33-byte hex.
-   */
-  K: string;
-  /**
-   * Which leaf of `tree` to exercise.
+   * Which leaf of the tree to exercise.
    */
   leafIndex: number;
   /**

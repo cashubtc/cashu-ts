@@ -396,7 +396,10 @@ describeV3('M3 nutroot conditions', () => {
     async () => {
       const internalPriv = bytesToHex(sk(21));
       const internalPub = pk(21);
-      const { secret, tree } = buildNutrootSecret(internalPub, [
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(internalPub, [
         { type: 'after', n: 1, keys: [pk(22)], time: 4102444800 }, // far-future refund
       ]);
       const { locked } = await createLockedProof(secret);
@@ -436,7 +439,10 @@ describeV3('M3 nutroot conditions', () => {
 
   test('refund via the after leaf (script path)', { timeout: 30_000 }, async () => {
     const refundPriv = sk(23);
-    const { secret, tree } = buildNutrootSecret(pk(24), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(24), [
       { type: 'after', n: 1, keys: [pk(23)], time: 1700000000 }, // past locktime
     ]);
     const { locked, keysetId } = await createLockedProof(secret);
@@ -450,7 +456,10 @@ describeV3('M3 nutroot conditions', () => {
   test('hashlock spend (script path)', { timeout: 30_000 }, async () => {
     const preimage = new Uint8Array(32).fill(7);
     const holderPriv = sk(25);
-    const { secret, tree } = buildNutrootSecret(pk(26), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(26), [
       { type: 'hashlock', n: 1, keys: [pk(25)], hash: bytesToHex(sha256(preimage)) },
     ]);
     const { locked, keysetId } = await createLockedProof(secret);
@@ -468,9 +477,10 @@ describeV3('M3 nutroot conditions', () => {
   });
 
   test('2-of-3 threshold spend (script path)', { timeout: 30_000 }, async () => {
-    const { secret, tree } = buildNutrootSecret(pk(27), [
-      { type: 'threshold', n: 2, keys: [pk(31), pk(32), pk(33)] },
-    ]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(27), [{ type: 'threshold', n: 2, keys: [pk(31), pk(32), pk(33)] }]);
     const { locked, keysetId } = await createLockedProof(secret);
     await expect(
       manualSwapLockedProof(keysetId, { amount: 32n, secret, C: locked.C }, (digest) =>
@@ -484,9 +494,10 @@ describeV3('M3 nutroot conditions', () => {
 
   test('NUMS script-only proof spends via its leaf', { timeout: 30_000 }, async () => {
     // The internal key is the offset H + u*G, not H, so the control block carries the offset key.
-    const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, [
-      { type: 'threshold', n: 1, keys: [pk(34)] },
-    ]);
+    const {
+      secret,
+      spendInfo: { tree, K, u },
+    } = buildNutrootSecret(NUTROOT_NUMS_KEY, [{ type: 'threshold', n: 1, keys: [pk(34)] }]);
     expect(u).toBeDefined();
     expect(() => verifyNutrootSpendInfo(secret, { K, u, tree })).not.toThrow();
     const { locked, keysetId } = await createLockedProof(secret);
@@ -498,7 +509,10 @@ describeV3('M3 nutroot conditions', () => {
   });
 
   test('wrong merkle path is rejected by the mint', { timeout: 30_000 }, async () => {
-    const { secret, tree } = buildNutrootSecret(pk(28), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(28), [
       { type: 'threshold', n: 1, keys: [pk(35)] },
       { type: 'after', n: 1, keys: [pk(35)], time: 1700000000 },
     ]);
@@ -543,7 +557,10 @@ describeV3('M3 nutroot conditions', () => {
 
   test('partial tree disclosure is rejected on receive', { timeout: 30_000 }, async () => {
     const internalPriv = bytesToHex(sk(29));
-    const { secret, tree } = buildNutrootSecret(pk(29), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(29), [
       { type: 'threshold', n: 1, keys: [pk(36)] },
       { type: 'after', n: 1, keys: [pk(36)], time: 1700000000 },
     ]);
@@ -580,7 +597,9 @@ describeV3('M4 locked quotes', () => {
       ]);
       const quoteA = await wallet.createMintQuoteBolt11(32, lockA.secret);
       await wallet.on.onceMintPaid(quoteA.quote, { timeoutMs: 10_000 });
-      const rootA = nutrootMerkleRoot(lockA.tree.map((l) => nutrootLeafHash(hexToBytes(l))));
+      const rootA = nutrootMerkleRoot(
+        lockA.spendInfo.tree.map((l) => nutrootLeafHash(hexToBytes(l))),
+      );
       const tweakedPriv = nutrootTweakSeckey(recipientPriv, rootA);
       const proofs = await wallet.mintProofsBolt11(32, quoteA, {
         privkey: bytesToHex(tweakedPriv),
@@ -609,8 +628,8 @@ describeV3('M4 locked quotes', () => {
       const response = await mint.mintBolt11({
         quote: quoteB.quote,
         outputs: outputsB.map((o) => o.blindedMessage),
-        signature: buildScriptPathWitness(lockB.tree, 0, pk(44), [
-          signLeaf(digestB, lockB.tree[0], payerPriv),
+        signature: buildScriptPathWitness(lockB.spendInfo.tree, 0, pk(44), [
+          signLeaf(digestB, lockB.spendInfo.tree[0], payerPriv),
         ]),
       });
       expect(response.signatures).toHaveLength(1);
@@ -636,8 +655,8 @@ describeV3('M4 locked quotes', () => {
         mint.mintBolt11({
           quote: quoteC.quote,
           outputs: outputsC.map((o) => o.blindedMessage),
-          signature: buildScriptPathWitness(lockC.tree, 0, pk(44), [
-            signLeaf(digestC, lockC.tree[0], payerPriv),
+          signature: buildScriptPathWitness(lockC.spendInfo.tree, 0, pk(44), [
+            signLeaf(digestC, lockC.spendInfo.tree[0], payerPriv),
           ]),
         }),
       ).rejects.toThrow();
@@ -1117,9 +1136,10 @@ describeV3('M8 tokens end to end with spend_info', () => {
       // No key path at all: K is a NUMS offset, so every spend goes through a leaf (NUT-10).
       const ownerPriv = randomBytes(32);
       const ownerPub = bytesToHex(secp256k1.getPublicKey(ownerPriv, true));
-      const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, [
-        { type: 'threshold', n: 1, keys: [ownerPub] },
-      ]);
+      const {
+        secret,
+        spendInfo: { tree, K, u },
+      } = buildNutrootSecret(NUTROOT_NUMS_KEY, [{ type: 'threshold', n: 1, keys: [ownerPub] }]);
       const { wallet, proofs } = await fundV3(64);
       const { send } = await wallet.ops
         .send(32, proofs)

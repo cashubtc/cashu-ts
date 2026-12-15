@@ -849,9 +849,10 @@ describe('nutroot edge cases', () => {
 
   test('a disclosed leaf counts as a spend path only when the mint lists its type', () => {
     // NUT-00 receive check 2: keys satisfying a leaf the mint does not list spend nothing.
-    const { secret, tree } = buildNutrootSecret(pub(2), [
-      { type: 'threshold', n: 1, keys: [pub(1)] },
-    ]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(2), [{ type: 'threshold', n: 1, keys: [pub(1)] }]);
     const proof = {
       id,
       amount: Amount.from(1),
@@ -876,7 +877,11 @@ describe('nutroot edge cases', () => {
     const u = 'ab'.repeat(32);
     const K = bytesToHex(numsOffsetKey(hexToBytes(u)));
     const nums = buildNutrootSecret(K, [{ type: 'threshold', n: 1, keys: [pub(1)] }]);
-    const scriptOnly = { ...proof, secret: nums.secret, spend_info: { K, u, tree: nums.tree } };
+    const scriptOnly = {
+      ...proof,
+      secret: nums.secret,
+      spend_info: { K, u, tree: nums.spendInfo.tree },
+    };
     const stranger = (leaves: string[]) => {
       const w = new Wallet(mintUrl);
       w.loadMintFromCache(
