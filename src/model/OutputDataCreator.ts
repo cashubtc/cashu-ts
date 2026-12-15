@@ -6,11 +6,14 @@ import type { HasKeysetKeys } from './types';
 /**
  * Injectable output-construction strategy used by {@link Wallet}.
  *
+ * Allows a performance optimized NUT-13 implementation to be swapped in.
+ *
  * @remarks
  * The canonical and maintained implementation is the Noble Curves based default exposed through
  * `OutputData.create*()` and adapted by DefaultOutputDataCreator. This interface provides an escape
  * hatch for runtime-specific needs, but compatibility and maintenance outside the default
- * implementation are the integrator's responsibility.
+ * implementation are the integrator's responsibility. The wallet refuses outputs that are not for
+ * the keyset and amounts it asked for.
  */
 export interface OutputDataCreator {
   /**

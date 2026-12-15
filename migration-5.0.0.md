@@ -10,7 +10,7 @@
 
 Proofs on v3 keysets gain an optional `spend_info` field (`{ k?, E?, K?, u?, tree? }`): the bearer or receiver key material and the disclosed condition tree. It is local-only (the wallet strips it from every mint payload), so nothing on the wire reminds you it exists, but for a locked proof it is the only thing that can spend it. Storage that serializes a fixed list of proof fields, or a schema that drops unknown keys, silently discards spending power: the proof survives, the ability to spend it does not.
 
-Persist and back up proof objects whole, `spend_info` included, and sweep received tokens promptly (receiving swaps them to your own seed-derived secrets). The full semantics are in [docs: Spending Locked Proofs](./docs-src/wallet_ops/spend_locked.md).
+Persist and back up proof objects whole, `spend_info` included (and `spendInfo` on any `OutputData` you store before minting; `OutputData.serialize` keeps it), and sweep received tokens promptly (receiving swaps them to your own seed-derived secrets). The full semantics are in [docs: Spending Locked Proofs](./docs-src/wallet_ops/spend_locked.md).
 
 **2. Every new mint quote is locked, and the lock key is yours to hold.**
 
@@ -473,7 +473,7 @@ calls reintroduces the window this closes.
 
 ## `OutputDataCreator` builds locked outputs with `createLockedData`
 
-Only affects you if you implement `OutputDataCreator` or call one directly. Locked outputs now go through the creator on every keyset, so the interface takes the lock itself and the keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it. `createP2PKData`, `createSingleP2PKData` and `createSingleRandomData` leave the interface (the wallet never called the two singles); the `OutputData` statics of those names stay.
+Only affects you if you implement `OutputDataCreator` or call one directly. Locked outputs go through the creator on v3 keysets too, so the interface takes the lock itself and the keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it. `createP2PKData`, `createSingleP2PKData` and `createSingleRandomData` leave the interface (the wallet never called the two singles); the `OutputData` statics of those names stay.
 
 ### Migration
 
@@ -489,13 +489,18 @@ class MyCreator implements OutputDataCreator {
     return OutputData.createLockedData(lock, amount, keyset, customSplit);
   }
 
-  // Delete createSingleRandomData; the other methods are unchanged.
+  // Delete createSingleRandomData; the other methods keep their signatures.
 }
 ```
 
 Code that called `creator.createP2PKData(p2pk, ...)` directly passes `p2pkToLockOptions(p2pk)` to `createLockedData`, which then also serves v3 keysets where the lock fits. `OutputData.createLockedData` refuses a lock the keyset cannot express; the mint checks (listed leaf types, NUT-11/14 support) are the wallet's, so run `wallet.validateLock` first when building outputs outside it.
 
-The wallet now checks what a creator returns and refuses outputs that are not what it asked for (see the `OutputDataCreator` TSDoc). On a v3 keyset every creator output must carry `spendInfo`, which is what makes the proof spendable: code that stores outputs between building and minting must keep it (`OutputData.serialize` does).
+If you implement the interface, also note:
+
+- The wallet refuses a creator missing any of the four methods when it is constructed.
+- It checks what a creator returns (keyset, amounts, and that a lock is the one asked for) and refuses anything else.
+- `createDeterministicData` returns output `i` for `counter + i`. `createSingleDeterministicData` is now called by `batchRestore`, and must return the NUT-13 secret for its counter.
+- Every method now receives v3 keysets as well (`isBlsKeyset(keyset.id)`), where each output must carry `spendInfo`. Delegate those to the `OutputData` statics until your creator supports them.
 
 ---
 
