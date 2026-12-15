@@ -44,7 +44,7 @@ const SCRIPT_DIGEST = nutrootScriptDigest(DIGEST, serializeNutrootLeaf(LEAF));
 // An extension that implements the safe method through the reference signer.
 const safeSigner: Nip07Like = {
   getPublicKey: async () => XONLY,
-  nip60: { signTransaction: async (m, c, leaf) => CashuNip07.signTransaction(m, c, PRIV, leaf) },
+  nip60: { signTransaction: CashuNip07.transactionSigner(PRIV) },
 };
 // Alby-style: raw digest signing only.
 const rawSigner: Nip07Like = {
@@ -137,7 +137,7 @@ describe('CashuNip07', () => {
     ).rejects.toThrow('different message');
     // A signer that takes no leaf signs the bare input digest, which no script path accepts.
     const leafless: Nip07Like = {
-      nip60: { signTransaction: async (m, c) => CashuNip07.signTransaction(m, c, PRIV) },
+      nip60: { signTransaction: async (m, c) => CashuNip07.transactionSigner(PRIV)(m, c) },
     };
     await expect(
       CashuNip07.cosign(leafless)({
@@ -207,47 +207,41 @@ describe('CashuNip07', () => {
     ).rejects.toThrow(/different message/);
   });
 
-  test('signTransaction refuses anything that is not a transcript, or a foreign container', () => {
+  test('transactionSigner refuses anything that is not a transcript, or a foreign container', async () => {
     const inputContainerHex = bytesToHex(CONTAINER);
+    const messageHex = bytesToHex(MESSAGE);
+    const sign = CashuNip07.transactionSigner(PRIV);
     // An event id, or any other 32 bytes, must never come out signed.
-    expect(() => CashuNip07.signTransaction('00'.repeat(32), inputContainerHex, PRIV)).toThrow(
+    await expect(sign('00'.repeat(32), inputContainerHex)).rejects.toThrow(
       'not a Cashu transaction',
     );
-    expect(() =>
-      CashuNip07.signTransaction(bytesToHex(MESSAGE.subarray(1)), inputContainerHex, PRIV),
-    ).toThrow();
+    await expect(sign(bytesToHex(MESSAGE.subarray(1)), inputContainerHex)).rejects.toThrow();
     // A container the message does not carry signs nothing: the derived digest would cover an
     // input of some other transaction.
-    expect(() => CashuNip07.signTransaction(bytesToHex(MESSAGE), '01000411223344', PRIV)).toThrow(
+    await expect(sign(messageHex, '01000411223344')).rejects.toThrow(
       'not part of this transaction',
     );
-    const signed = CashuNip07.signTransaction(bytesToHex(MESSAGE), inputContainerHex, PRIV);
+    const signed = await sign(messageHex, inputContainerHex);
     expect(signed.hash).toBe(bytesToHex(DIGEST));
     expect(signed.pubkey).toBe(XONLY);
-    // A byte key signs the same as its hex form.
-    const bytesKey = CashuNip07.signTransaction(
-      bytesToHex(MESSAGE),
-      inputContainerHex,
-      hexToBytes(PRIV),
-    );
+    // A byte key signs the same as its hex form, and the signer keeps its own copy of it.
+    const keyBytes = hexToBytes(PRIV);
+    const signBytes = CashuNip07.transactionSigner(keyBytes);
+    keyBytes.fill(0);
+    const bytesKey = await signBytes(messageHex, inputContainerHex);
     expect(schnorr.verify(hexToBytes(bytesKey.sig), DIGEST, hexToBytes(XONLY))).toBe(true);
+    // A key that is not a valid scalar is refused when the signer is made.
+    expect(() => CashuNip07.transactionSigner('00'.repeat(32))).toThrow();
     // With a leaf it signs that leaf's script digest, and refuses bytes that are not a leaf.
-    const forLeaf = CashuNip07.signTransaction(
-      bytesToHex(MESSAGE),
-      inputContainerHex,
-      PRIV,
-      LEAF_HEX,
-    );
+    const forLeaf = await sign(messageHex, inputContainerHex, LEAF_HEX);
     expect(forLeaf.hash).toBe(bytesToHex(SCRIPT_DIGEST));
     const refuses = (leafHex: string, why: string) =>
-      expect(() =>
-        CashuNip07.signTransaction(bytesToHex(MESSAGE), inputContainerHex, PRIV, leafHex),
-      ).toThrow(why);
-    refuses('00ff', 'not a nutroot leaf');
-    refuses('zz', 'not a nutroot leaf');
+      expect(sign(messageHex, inputContainerHex, leafHex)).rejects.toThrow(why);
+    await refuses('00ff', 'not a nutroot leaf');
+    await refuses('zz', 'not a nutroot leaf');
     // A leaf this key cannot spend gets no signature: a commit leaf, or one listing another key.
-    refuses(`0004080020${'11'.repeat(32)}`, 'does not list this key');
-    refuses(
+    await refuses(`0004080020${'11'.repeat(32)}`, 'does not list this key');
+    await refuses(
       bytesToHex(serializeNutrootLeaf({ type: 'threshold', n: 1, keys: [OTHER] })),
       'does not list this key',
     );

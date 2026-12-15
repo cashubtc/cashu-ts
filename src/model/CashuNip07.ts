@@ -60,7 +60,7 @@ export type Nip07Like = {
      * Sign one input of a nutroot transaction (NUT-10): the signer derives the input digest from
      * the TLV transcript and the input's own container record, so it can refuse anything that is
      * not a transcript carrying that container. With `leafHex` it signs that leaf's script digest.
-     * See {@link CashuNip07Api.signTransaction}.
+     * See {@link CashuNip07Api.transactionSigner}.
      */
     signTransaction?: (
       messageHex: string,
@@ -129,21 +129,19 @@ export type CashuNip07Api = {
     content: string,
   ): Promise<{ privkeys: string[]; mints: string[] }>;
   /**
-   * Reference implementation of `nip60.signTransaction`, for extension authors and tests.
+   * Reference implementation of `nip60.signTransaction` for one key, for extension authors and
+   * tests: the returned function has the extension method's signature.
    *
    * @remarks
    * Takes the private key, which a page never has: this is the extension's side of the contract,
-   * not a substitute for calling the extension. Refuses any message that is not a well-formed
-   * transcript carrying the container, so an event id (or anything else) can never pass through it.
-   * With `leafHex` (a script-path spend) it signs that leaf's script digest, and refuses a leaf
-   * that does not list its key.
+   * not a substitute for calling the extension. The signer refuses any message that is not a
+   * well-formed transcript carrying the container, so an event id (or anything else) can never pass
+   * through it. With `leafHex` (a script-path spend) it signs that leaf's script digest, and
+   * refuses a leaf that does not list its key.
    */
-  signTransaction(
-    messageHex: string,
-    inputContainerHex: string,
+  transactionSigner(
     secretKey: string | Uint8Array,
-    leafHex?: string,
-  ): Nip07SignedHash;
+  ): (messageHex: string, inputContainerHex: string, leafHex?: string) => Promise<Nip07SignedHash>;
 };
 
 // BIP-340 verifies on x alone, and a leaf may list the key with either parity, so matching is
@@ -315,36 +313,41 @@ export const CashuNip07: CashuNip07Api = {
     return { privkeys: values('privkey'), mints: values('mint') };
   },
 
-  signTransaction(messageHex, inputContainerHex, secretKey, leafHex) {
-    const message = hexToBytes(messageHex);
-    let records: Uint8Array[];
-    try {
-      records = readTranscriptContainers(message);
-    } catch {
-      throw new CTSError('Refusing to sign: not a Cashu transaction message');
-    }
-    // The signed value is derived here rather than trusted: the container must be a record of the
-    // transcript this message carries, or the signature covers nothing real.
-    const container = hexToBytes(inputContainerHex);
-    if (!records.some((record) => equalBytes(record, container))) {
-      throw new CTSError('Refusing to sign: input container is not part of this transaction');
-    }
-    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : secretKey;
+  transactionSigner(secretKey) {
+    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : secretKey.slice();
     const pubkey = bytesToHex(getPubKeyFromPrivKey(key).subarray(1));
-    let hash = inputDigest(sha256(message), container);
-    if (leafHex !== undefined) {
-      let leaf: NutrootLeaf;
+    const sign = (messageHex: string, inputContainerHex: string, leafHex?: string) => {
+      const message = hexToBytes(messageHex);
+      let records: Uint8Array[];
       try {
-        leaf = parseNutrootLeafHex(leafHex);
+        records = readTranscriptContainers(message);
       } catch {
-        throw new CTSError('Refusing to sign: not a nutroot leaf');
+        throw new CTSError('Refusing to sign: not a Cashu transaction message');
       }
-      if (!isConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
-        throw new CTSError('Refusing to sign: the leaf does not list this key');
+      // The signed value is derived here rather than trusted: the container must be a record of the
+      // transcript this message carries, or the signature covers nothing real.
+      const container = hexToBytes(inputContainerHex);
+      if (!records.some((record) => equalBytes(record, container))) {
+        throw new CTSError('Refusing to sign: input container is not part of this transaction');
       }
-      // NUT-10: script-path signatures sign the script digest, which binds the revealed leaf.
-      hash = nutrootScriptDigest(hash, hexToBytes(leafHex));
-    }
-    return { hash: bytesToHex(hash), sig: schnorrSignDigest(hash, key), pubkey };
+      let hash = inputDigest(sha256(message), container);
+      if (leafHex !== undefined) {
+        let leaf: NutrootLeaf;
+        try {
+          leaf = parseNutrootLeafHex(leafHex);
+        } catch {
+          throw new CTSError('Refusing to sign: not a nutroot leaf');
+        }
+        if (!isConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
+          throw new CTSError('Refusing to sign: the leaf does not list this key');
+        }
+        // NUT-10: script-path signatures sign the script digest, which binds the revealed leaf.
+        hash = nutrootScriptDigest(hash, hexToBytes(leafHex));
+      }
+      return { hash: bytesToHex(hash), sig: schnorrSignDigest(hash, key), pubkey };
+    };
+    // A refusal reaches the caller as a rejection, as it does from an extension.
+    return (messageHex, inputContainerHex, leafHex) =>
+      new Promise((resolve) => resolve(sign(messageHex, inputContainerHex, leafHex)));
   },
 };
