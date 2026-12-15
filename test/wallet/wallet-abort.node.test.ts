@@ -257,3 +257,15 @@ test('the complete steps refuse a key in the options slot, the v4 positional for
     wallet.completeMelt({} as MeltPreview, [key] as unknown as CompleteMeltOptions),
   ).rejects.toThrow(/passed in options/);
 });
+
+test('a one-shot melt hands its script path plans to the complete step', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const preview = {} as MeltPreview<MeltQuoteBolt11Response>;
+  vi.spyOn(wallet, 'prepareMelt').mockResolvedValue(preview);
+  const complete = vi.spyOn(wallet, 'completeMelt').mockResolvedValue({} as never);
+  const mq = { quote: 'mq', amount: 1, unit: 'sat' } as unknown as MeltQuoteBolt11Response;
+  const scriptPath = [{ secret: `02${'ab'.repeat(32)}`, leafIndex: 0 }];
+  await wallet.meltProofsBolt11(mq, [], { scriptPath });
+  expect(complete).toHaveBeenCalledWith(preview, { scriptPath });
+});
