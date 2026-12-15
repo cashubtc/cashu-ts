@@ -988,38 +988,37 @@ export function enumerateLeafKeySlots(
  * `E` travels iff it blinded something (NUT-18): a NUMS proof with no blind-me keys takes its
  * uniqueness from the offset and carries no ephemeral, since an `E` would tell the payee "derive
  * your key" when nobody can.
+ * @param eBytes - The ephemeral scalar to use rather than a random one, for test vectors.
+ * @returns The 33-byte secret hex and the spend info that travels with the proof.
  */
 export function deriveReceiverKeyedSecret(
-  receiverPubHex: string,
-  opts?: { leaves?: NutrootLeaf[]; eBytes?: Uint8Array; blindKeys?: string[] },
-): { secret: string; E?: string; tree?: string[]; K?: string; u?: string } {
-  if (receiverPubHex.toLowerCase() === NUTROOT_NUMS_KEY) {
+  options: NutrootOptions,
+  eBytes: Uint8Array = secp256k1.utils.randomSecretKey(),
+): { secret: string; spendInfo: SpendInfo } {
+  const { receiverKey, blindKeys } = options;
+  if (receiverKey.toLowerCase() === NUTROOT_NUMS_KEY) {
     // NUT-18: a NUMS request MUST hold at least one spendable leaf, which a commit leaf is not.
-    if (!opts?.leaves?.some(isConditionLeaf)) {
+    if (!options.leaves?.some(isConditionLeaf)) {
       throw new CTSError(
         'A NUMS receiver key requires a spendable leaf: nothing else could spend the proof',
       );
     }
-    if (!opts.blindKeys?.length) {
-      return buildNutrootSecret(NUTROOT_NUMS_KEY, opts.leaves);
-    }
-    const eBytes = opts.eBytes ?? secp256k1.utils.randomSecretKey();
-    const leaves = blindTaggedLeafKeys(opts.leaves, eBytes, opts.blindKeys);
+    const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
     const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
-    return { secret, E: bytesToHex(getPubKeyFromPrivKey(eBytes)), tree, K, u };
+    const E = blindKeys?.length ? bytesToHex(getPubKeyFromPrivKey(eBytes)) : undefined;
+    return { secret, spendInfo: { ...(E && { E }), tree, K, u } };
   }
-  const eBytes = opts?.eBytes ?? secp256k1.utils.randomSecretKey();
-  const { blinded, Ehex } = deriveP2BKBlindedPubkeys([receiverPubHex], eBytes, true);
+  const { blinded, Ehex } = deriveP2BKBlindedPubkeys([receiverKey], eBytes, true);
   const internalKey = blinded[0];
-  if (!opts?.leaves || opts.leaves.length === 0) {
-    return { secret: internalKey, E: Ehex };
+  if (!options.leaves?.length) {
+    return { secret: internalKey, spendInfo: { E: Ehex } };
   }
-  const leaves = blindTaggedLeafKeys(opts.leaves, eBytes, opts.blindKeys);
+  const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
   const { secret, tree } = buildNutrootSecret(internalKey, leaves);
   // K travels with a disclosed tree (NUT-10): a script-path control block needs it, and it is
   // not recoverable from the secret and the tree, so without it every leaf key that is not the
   // receiver's own is a key its owner cannot spend with.
-  return { secret, E: Ehex, tree, K: internalKey };
+  return { secret, spendInfo: { E: Ehex, tree, K: internalKey } };
 }
 
 /**

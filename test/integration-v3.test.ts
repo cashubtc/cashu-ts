@@ -655,8 +655,9 @@ describeV3('M4 receiver-keyed sends', () => {
       const strangerPriv = randomBytes(32);
 
       // Sender derives per-output secrets keyed to Bob: one bare, one with a refund tree.
-      const bare = deriveReceiverKeyedSecret(bobPub);
-      const locked = deriveReceiverKeyedSecret(bobPub, {
+      const bare = deriveReceiverKeyedSecret({ receiverKey: bobPub });
+      const locked = deriveReceiverKeyedSecret({
+        receiverKey: bobPub,
         leaves: [
           {
             type: 'after',
@@ -691,12 +692,16 @@ describeV3('M4 receiver-keyed sends', () => {
       };
       const bareProof = await sendOne(bare.secret);
       const lockedProof = await sendOne(locked.secret);
-      bareProof.spend_info = { E: bare.E };
-      lockedProof.spend_info = { E: locked.E, tree: locked.tree };
+      bareProof.spend_info = { E: bare.spendInfo.E };
+      lockedProof.spend_info = { E: locked.spendInfo.E, tree: locked.spendInfo.tree };
 
       // A stranger's trial-match misses both.
       expect(
-        recoverReceiverKeyedSecretKey(bareProof.secret, bare.E!, bytesToHex(strangerPriv)),
+        recoverReceiverKeyedSecretKey(
+          bareProof.secret,
+          bare.spendInfo.E!,
+          bytesToHex(strangerPriv),
+        ),
       ).toBeUndefined();
 
       // Bob trial-matches, recovers key-path keys, and sweeps both proofs.

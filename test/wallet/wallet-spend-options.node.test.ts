@@ -101,8 +101,8 @@ describe('wallet.spendOptions: the key path', () => {
   });
 
   test('trial-matches a receiver-keyed proof against the keys supplied', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
-    const proof = v3Proof(out.secret, { E: out.E });
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(proof, { privkey: priv(BOB) }).keyPath).toBe(true);
     expect(spendOptions(proof, { privkey: priv(STRANGER) }).keyPath).toBe(false);
     expect(spendOptions(proof).keyPath).toBe(false);
@@ -234,11 +234,12 @@ describe('wallet.spendOptions: the script path', () => {
   });
 
   test('a blinded leaf key is found at its slot and reported as blinded', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB), {
+    const out = deriveReceiverKeyedSecret({
+      receiverKey: pub(BOB),
       leaves: [threshold([pub(ALICE)])],
       blindKeys: [pub(ALICE)],
     });
-    const proof = v3Proof(out.secret, { E: out.E, tree: out.tree });
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E, tree: out.spendInfo.tree });
     const { keyPath, script } = spendOptions(proof, {
       privkey: [priv(ALICE), priv(BOB)],
     });
@@ -251,18 +252,17 @@ describe('wallet.spendOptions: the script path', () => {
 
   test('keyed proofs in one call report as each would alone', async () => {
     const blindLeaf = (seed: number) => {
-      const out = deriveReceiverKeyedSecret(pub(BOB), {
-        leaves: [threshold([pub(ALICE)])],
-        blindKeys: [pub(ALICE)],
-        eBytes: new Uint8Array(32).fill(seed),
-      });
-      return v3Proof(out.secret, { E: out.E, tree: out.tree });
+      const out = deriveReceiverKeyedSecret(
+        { receiverKey: pub(BOB), leaves: [threshold([pub(ALICE)])], blindKeys: [pub(ALICE)] },
+        new Uint8Array(32).fill(seed),
+      );
+      return v3Proof(out.secret, { E: out.spendInfo.E, tree: out.spendInfo.tree });
     };
-    const keyed = deriveReceiverKeyedSecret(pub(BOB));
+    const keyed = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
     const proofs = [
       blindLeaf(5),
       blindLeaf(6),
-      v3Proof(keyed.secret, { E: keyed.E }),
+      v3Proof(keyed.secret, { E: keyed.spendInfo.E }),
       locked([threshold([pub(ALICE)])]),
       locked([threshold([pub(STRANGER)])]),
     ];
@@ -341,8 +341,8 @@ describe('wallet.spendOptions: the verdict', () => {
 
   test('a proof keyed to someone else is not-keyed-to-you, whatever its tree says', async () => {
     // The payer-clawback shape: derived to the payer's own key, presented as a payment.
-    const out = deriveReceiverKeyedSecret(pub(STRANGER));
-    const theirs = v3Proof(out.secret, { E: out.E });
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(STRANGER) });
+    const theirs = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(theirs, { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
       blockedBy: 'not-keyed-to-you',
@@ -580,8 +580,8 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a receiver-keyed proof is held by this wallet alone', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
-    const proof = v3Proof(out.secret, { E: out.E });
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(proof, mine).keyPathHeldBy).toBe('you');
     // Without the receiver's key the ephemeral proves nothing: the key is someone else's.
     expect(spendOptions(proof, { privkey: priv(STRANGER) }).keyPathHeldBy).toBe('other');
@@ -644,9 +644,9 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a key path of this wallet still reports a leaf open to others', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
     const { secret, tree } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
-    const options = spendOptions(v3Proof(secret, { E: out.E, tree }), mine);
+    const options = spendOptions(v3Proof(secret, { E: out.spendInfo.E, tree }), mine);
     expect(options).toMatchObject({ keyPathHeldBy: 'you', soleSpenderUntil: now + 90 });
   });
 

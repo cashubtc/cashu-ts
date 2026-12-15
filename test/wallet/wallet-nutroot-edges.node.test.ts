@@ -72,13 +72,13 @@ const wallet = () => {
 };
 const proofFor = ({
   secret,
-  ...spend_info
-}: ReturnType<typeof deriveReceiverKeyedSecret>): Proof => ({
+  spendInfo = {},
+}: Partial<ReturnType<typeof deriveReceiverKeyedSecret>> & { secret: string }): Proof => ({
   id,
   amount: Amount.from(1),
   secret,
   C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(5n).toHex(true),
-  spend_info,
+  spend_info: spendInfo,
 });
 const requestFor = (receiverKey: string, leaves: NutrootLeaf[], blindKeys?: string[]) =>
   new PaymentRequest({
@@ -101,7 +101,7 @@ describe('nutroot edge cases', () => {
       const pr = requestFor(receiverKey, leaves, blindKeys);
       const swapped = leaves.map((l, i) => ({ ...l, keys: [pub(i === 0 ? 2 : 1)] }));
       const swappedOwners = proofFor(
-        deriveReceiverKeyedSecret(receiverKey, { leaves: swapped, blindKeys }),
+        deriveReceiverKeyedSecret({ receiverKey: receiverKey, leaves: swapped, blindKeys }),
       );
       // The proof is well formed; only the owner assignment differs from the request.
       expect((await verifyReceivedProofs([swappedOwners], () => ({ id, keys }))).invalid).toEqual(
@@ -112,7 +112,9 @@ describe('nutroot edge cases', () => {
           w.isPaymentRequestSatisfied(pr, [swappedOwners], undefined, { privkey: privkeys }),
         ).toThrow(/blind-me/);
       }
-      const honest = proofFor(deriveReceiverKeyedSecret(receiverKey, { leaves, blindKeys }));
+      const honest = proofFor(
+        deriveReceiverKeyedSecret({ receiverKey: receiverKey, leaves, blindKeys }),
+      );
       honest.spend_info!.tree!.reverse();
       // Reordering is valid, and duplicate copies of a held key do not change ownership.
       expect(
@@ -125,7 +127,9 @@ describe('nutroot edge cases', () => {
     const w = wallet();
     const leaves: NutrootLeaf[] = [leaf, { ...leaf, keys: [pub(2)] }];
     const blindKeys = [pub(1), pub(2)];
-    const honest = proofFor(deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, { leaves, blindKeys }));
+    const honest = proofFor(
+      deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves, blindKeys }),
+    );
     honest.spend_info!.tree!.reverse();
     expect(
       w.isPaymentRequestSatisfied(
@@ -139,7 +143,9 @@ describe('nutroot edge cases', () => {
 
   test('rejects NUMS metadata that does not reconstruct the proof secret', () => {
     const w = wallet();
-    const honest = proofFor(deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, { leaves: [leaf] }));
+    const honest = proofFor(
+      deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+    );
     const mismatched = { ...proofFor({ secret: pub(2) }), spend_info: honest.spend_info };
     expect(() =>
       w.isPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, [leaf]), [mismatched]),
@@ -150,7 +156,7 @@ describe('nutroot edge cases', () => {
 
   test('requires a verified internal key before evaluating an E-only disclosed tree', () => {
     const w = wallet();
-    const keyed = proofFor(deriveReceiverKeyedSecret(pub(2), { leaves: [leaf] }));
+    const keyed = proofFor(deriveReceiverKeyedSecret({ receiverKey: pub(2), leaves: [leaf] }));
     delete keyed.spend_info!.K;
     expect(() => w.spendOptions([keyed], { privkey: priv(1) })).toThrow(/internal key/);
     expect(w.spendOptions([keyed], { privkey: [priv(1), priv(2)] })[0].spendable).toBe(true);
@@ -160,7 +166,9 @@ describe('nutroot edge cases', () => {
     'executes an explicit script path through %s send',
     async (mode) => {
       const w = wallet();
-      const proof = proofFor(deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, { leaves: [leaf] }));
+      const proof = proofFor(
+        deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+      );
       const scriptPath = [{ secret: proof.secret, leafIndex: 0 }];
       // Preserve real preparation and check the boundary that constructs transaction witnesses.
       const complete = vi.spyOn(w, 'completeSwap').mockResolvedValue({ send: [], keep: [] });
@@ -177,7 +185,10 @@ describe('nutroot edge cases', () => {
     async (keyed) => {
       const w = wallet();
       const proof = proofFor(
-        deriveReceiverKeyedSecret(keyed ? pub(1) : NUTROOT_NUMS_KEY, { leaves: [leaf] }),
+        deriveReceiverKeyedSecret({
+          receiverKey: keyed ? pub(1) : NUTROOT_NUMS_KEY,
+          leaves: [leaf],
+        }),
       );
       const complete = vi.spyOn(w, 'completeSwap').mockResolvedValue({ send: [], keep: [] });
       await w.send(1, [proof], { privkey: priv(1) });
@@ -198,7 +209,9 @@ describe('nutroot edge cases', () => {
     'rejects a script plan in explicit %s mode',
     async (mode) => {
       const w = wallet();
-      const proof = proofFor(deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, { leaves: [leaf] }));
+      const proof = proofFor(
+        deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+      );
       await expect(
         w.ops
           .send(1, [proof])

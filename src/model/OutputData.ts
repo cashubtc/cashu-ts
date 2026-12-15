@@ -484,12 +484,9 @@ export class OutputData implements OutputDataLike {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
     return splitAmount(amount, keyset.keys, customSplit).map((a) => {
-      const { secret, E, tree, K, u } = deriveReceiverKeyedSecret(options.receiverKey, {
-        leaves: options.leaves,
-        blindKeys: options.blindKeys,
-      });
+      const { secret, spendInfo } = deriveReceiverKeyedSecret(options);
       const data = OutputData.createSingleNutrootData(secret, a, keyset.id);
-      data.spendInfo = { ...(E && { E }), ...(tree && { tree, K }), ...(u && { u }) };
+      data.spendInfo = spendInfo;
       return data;
     });
   }
