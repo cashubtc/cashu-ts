@@ -57,9 +57,10 @@ const lockedProofs = (amounts: number[], secret: string): Proof[] =>
 
 const v3Proof = (
   amount: number,
-  keyed: { secret: string; k?: string; E?: string; tree?: string[]; K?: string; u?: string },
+  keyed: { secret: string; k?: string; spendInfo?: Proof['spend_info'] },
 ): Proof => {
-  const { secret, ...spend_info } = keyed;
+  const { secret, spendInfo, ...bearer } = keyed;
+  const spend_info = { ...bearer, ...spendInfo };
   return { id: V3_KEYSET, amount: Amount.from(amount), secret, C: 'aa'.repeat(48), spend_info };
 };
 
@@ -527,7 +528,9 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     ).toBe(true);
 
     // The v3 twins: a bearer proof hands over its key, a keyed one spends only for its receiver.
-    const keyedTo = (seed: number) => [v3Proof(100, deriveReceiverKeyedSecret(pub(seed)))];
+    const keyedTo = (seed: number) => [
+      v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: pub(seed) })),
+    ];
     expect(
       wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, { secret: pub(4), k: priv(4) })]),
     ).toBe(true);
@@ -559,8 +562,8 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { receiverKey: pub(1) },
     });
-    const payee = deriveReceiverKeyedSecret(pub(1));
-    const payer = deriveReceiverKeyedSecret(pub(9));
+    const payee = deriveReceiverKeyedSecret({ receiverKey: pub(1) });
+    const payer = deriveReceiverKeyedSecret({ receiverKey: pub(9) });
 
     // Without the receiver key there is nothing to bind the proofs to, so the check refuses.
     expect(() => wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)])).toThrow(
@@ -615,7 +618,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     expect(
       wallet.isPaymentRequestSatisfied(
         flippedPr,
-        [v3Proof(100, deriveReceiverKeyedSecret(flipped))],
+        [v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: flipped }))],
         100,
         { privkey: [priv(9), priv(1)] },
       ),
@@ -663,9 +666,14 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       blindKeys: [pub(1)],
     };
     const pr = new PaymentRequest({ id: 'blind', amount: 100, unit: 'sat', nutroot });
-    const honest = deriveReceiverKeyedSecret(pub(1), { leaves: [leaf], blindKeys: [pub(1)] });
+    const honest = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
+      leaves: [leaf],
+      blindKeys: [pub(1)],
+    });
     // Same leaf shape, but the blinded key is the payer's: a leaf only they can spend.
-    const swapped = deriveReceiverKeyedSecret(pub(1), {
+    const swapped = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
     });
@@ -684,11 +692,13 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { ...nutroot, receiverKey: NUTROOT_NUMS_KEY },
     });
-    const numsHonest = deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, {
+    const numsHonest = deriveReceiverKeyedSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
-    const numsSwapped = deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, {
+    const numsSwapped = deriveReceiverKeyedSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
     });

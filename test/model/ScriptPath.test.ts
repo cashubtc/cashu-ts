@@ -65,17 +65,16 @@ function fixture() {
     { type: 'threshold', n: 1, keys: [pub(3)] },
     { type: 'threshold', n: 1, keys: [pub(2)] },
   ];
-  const locked = deriveReceiverKeyedSecret(pub(4), {
-    leaves,
-    blindKeys: [pub(2)],
-    eBytes: sk(5),
-  });
+  const locked = deriveReceiverKeyedSecret(
+    { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
+    sk(5),
+  );
   const proof: Proof = {
     id: keysetId,
     amount: Amount.from(1),
     secret: locked.secret,
     C: '11'.repeat(48),
-    spend_info: { E: locked.E, K: locked.K, tree: locked.tree },
+    spend_info: { E: locked.spendInfo.E, K: locked.spendInfo.K, tree: locked.spendInfo.tree },
   };
   const preview: SwapPreview = {
     amount: Amount.from(1),
@@ -122,17 +121,16 @@ describe('ScriptPath signing packages', () => {
       { type: 'threshold', n: 1, keys: [pub(2)] },
       { type: 'commit', hash: '77'.repeat(32) },
     ];
-    const locked = deriveReceiverKeyedSecret(pub(4), {
-      leaves,
-      blindKeys: [pub(2)],
-      eBytes: sk(5),
-    });
+    const locked = deriveReceiverKeyedSecret(
+      { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
+      sk(5),
+    );
     const proof: Proof = {
       id: keysetId,
       amount: Amount.from(1),
       secret: locked.secret,
       C: '11'.repeat(48),
-      spend_info: { E: locked.E, K: locked.K, tree: locked.tree },
+      spend_info: { E: locked.spendInfo.E, K: locked.spendInfo.K, tree: locked.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),
@@ -142,14 +140,14 @@ describe('ScriptPath signing packages', () => {
       keepOutputs: [OutputData.createSingleRandomData(1, keysetId)],
     };
     const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
-    const hashes = locked.tree!.map((leaf) => nutrootLeafHash(hexToBytes(leaf)));
+    const hashes = locked.spendInfo.tree!.map((leaf) => nutrootLeafHash(hexToBytes(leaf)));
     const revealed = {
       ...pkg,
       spends: [
         {
           ...pkg.spends[0],
-          leaf: locked.tree![2],
-          control: { K: locked.K!, path: nutrootMerklePath(hashes, 2).map(bytesToHex) },
+          leaf: locked.spendInfo.tree![2],
+          control: { K: locked.spendInfo.K!, path: nutrootMerklePath(hashes, 2).map(bytesToHex) },
           slots: undefined,
         },
       ],
@@ -179,15 +177,18 @@ describe('ScriptPath signing packages', () => {
 
   test('refuses a spend whose secret is not the input it names', () => {
     const { alice, leaves, preview, proof } = fixture();
-    const otherLocked = deriveReceiverKeyedSecret(pub(4), {
-      leaves,
-      blindKeys: [pub(2)],
-      eBytes: sk(6),
-    });
+    const otherLocked = deriveReceiverKeyedSecret(
+      { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
+      sk(6),
+    );
     const other: Proof = {
       ...proof,
       secret: otherLocked.secret,
-      spend_info: { E: otherLocked.E, K: otherLocked.K, tree: otherLocked.tree },
+      spend_info: {
+        E: otherLocked.spendInfo.E,
+        K: otherLocked.spendInfo.K,
+        tree: otherLocked.spendInfo.tree,
+      },
     };
     const both: SwapPreview = { ...preview, inputs: [other, proof] };
     const pkg = ScriptPath.createSwapPackage(both, [{ secret: proof.secret, leafIndex: 1 }]);
@@ -290,16 +291,16 @@ describe('ScriptPath signing packages', () => {
 
   test('signs a verbatim leaf key written with the opposite parity', () => {
     const opposite = bytesToHex(secp256k1.Point.fromHex(pub(3)).negate().toBytes(true));
-    const built = deriveReceiverKeyedSecret(pub(4), {
-      leaves: [{ type: 'threshold', n: 1, keys: [opposite] }],
-      eBytes: sk(5),
-    });
+    const built = deriveReceiverKeyedSecret(
+      { receiverKey: pub(4), leaves: [{ type: 'threshold', n: 1, keys: [opposite] }] },
+      sk(5),
+    );
     const proof: Proof = {
       id: keysetId,
       amount: Amount.from(1),
       secret: built.secret,
       C: '11'.repeat(48),
-      spend_info: { E: built.E, K: built.K, tree: built.tree },
+      spend_info: { E: built.spendInfo.E, K: built.spendInfo.K, tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),

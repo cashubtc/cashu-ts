@@ -152,12 +152,16 @@ describe('collectSpendInfoKeys', () => {
   });
 
   test('receiver-keyed E: trial-match recovers the key for bare and tweaked secrets', () => {
-    const bare = deriveReceiverKeyedSecret(PUB_A);
-    const bareProof = v3Proof(bare.secret, { E: bare.E });
-    const locked = deriveReceiverKeyedSecret(PUB_A, {
+    const bare = deriveReceiverKeyedSecret({ receiverKey: PUB_A });
+    const bareProof = v3Proof(bare.secret, { E: bare.spendInfo.E });
+    const locked = deriveReceiverKeyedSecret({
+      receiverKey: PUB_A,
       leaves: [{ type: 'threshold', n: 1, keys: [PUB_B] }],
     });
-    const lockedProof = v3Proof(locked.secret, { E: locked.E, tree: locked.tree });
+    const lockedProof = v3Proof(locked.secret, {
+      E: locked.spendInfo.E,
+      tree: locked.spendInfo.tree,
+    });
     const keys = collectSpendInfoKeys([bareProof, lockedProof], PRIV_A, NULL_LOGGER);
     expect(bytesToHex(getPubKeyFromPrivKey(keys.get(bare.secret)!))).toBe(bare.secret);
     expect(bytesToHex(getPubKeyFromPrivKey(keys.get(locked.secret)!))).toBe(locked.secret);
@@ -231,14 +235,18 @@ describe('prepareScriptPathSpends', () => {
   });
 
   test('recovers the internal key and leaf keys from a receiver-keyed proof', () => {
-    const keyed = deriveReceiverKeyedSecret(PUB_A, { leaves });
-    const proof = v3Proof(keyed.secret, { E: keyed.E, tree: keyed.tree, K: keyed.K });
+    const keyed = deriveReceiverKeyedSecret({ receiverKey: PUB_A, leaves });
+    const proof = v3Proof(keyed.secret, {
+      E: keyed.spendInfo.E,
+      tree: keyed.spendInfo.tree,
+      K: keyed.spendInfo.K,
+    });
     const out = prepareScriptPathSpends(
       [proof],
       [{ secret: keyed.secret, leafIndex: 0 }],
       [PRIV_A, PRIV_B],
     );
-    expect(out.get(keyed.secret)!.K).toBe(keyed.K);
+    expect(out.get(keyed.secret)!.K).toBe(keyed.spendInfo.K);
   });
 
   test('a hashlock plan requires its preimage and carries it through', () => {

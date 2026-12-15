@@ -201,8 +201,8 @@ describe('swap preview replay', () => {
 
   test('a receiver-keyed v3 input needs the key to sign, not to replay', async () => {
     const { wallet, bodies } = walletCapturingSwaps(v3Id);
-    const { secret, E } = deriveReceiverKeyedSecret(pub(2));
-    const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, { E })]);
+    const { secret, spendInfo } = deriveReceiverKeyedSecret({ receiverKey: pub(2) });
+    const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, spendInfo)]);
 
     const signed = await wallet.signSwapPreview(preview, priv(2));
     await completeLosingResponse(wallet, restore(persist(signed)));
@@ -214,8 +214,11 @@ describe('swap preview replay', () => {
   test('a script path co-signer is asked once, however often the swap is retried', async () => {
     const { wallet, bodies } = walletCapturingSwaps(v3Id);
     const leaf: NutrootLeaf = { type: 'threshold', n: 1, keys: [pub(2)] };
-    const { secret, E, tree, K } = deriveReceiverKeyedSecret(pub(1), { leaves: [leaf] });
-    const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, { E, tree, K })]);
+    const { secret, spendInfo } = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
+      leaves: [leaf],
+    });
+    const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, spendInfo)]);
     const cosign = vi.fn(({ digest }: CosignRequest) =>
       Promise.resolve([schnorrSignDigest(digest, priv(2))]),
     );
@@ -233,8 +236,11 @@ describe('swap preview replay', () => {
   test('a preimage opens a v3 hashlock leaf and a pre-v3 HTLC alike', async () => {
     const { hash, preimage } = createHTLCHash();
     const leaf: NutrootLeaf = { type: 'hashlock', n: 1, keys: [pub(2)], hash };
-    const { secret, E, tree, K } = deriveReceiverKeyedSecret(pub(1), { leaves: [leaf] });
-    const v3 = v3Proof(secret, { E, tree, K });
+    const { secret, spendInfo } = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
+      leaves: [leaf],
+    });
+    const v3 = v3Proof(secret, spendInfo);
     const htlc = locked(createHTLCsecret(hash, [['pubkeys', pub(2)]]));
     const witnesses = async (
       activeId: string,
@@ -253,7 +259,7 @@ describe('swap preview replay', () => {
     // One-shot: the same config spends either family.
     const config = { privkey: priv(2), preimage };
     const onV3 = await witnesses(v3Id, v3, (w) => w.receive([v3], config));
-    expect(onV3).toMatchObject({ preimage, leaf: tree![0] });
+    expect(onV3).toMatchObject({ preimage, leaf: spendInfo.tree![0] });
     expect(onV3.signatures).toHaveLength(1);
     const onHtlc = await witnesses(legacyId, htlc, (w) => w.receive([htlc], config));
     expect(onHtlc.preimage).toBe(preimage);
@@ -284,16 +290,23 @@ describe('swap preview replay', () => {
     };
 
     // Keyed to the receiver: the key path signs.
-    const mine = deriveReceiverKeyedSecret(pub(2), { leaves: [hashlock] });
-    const keyPath = await wire(v3Proof(mine.secret, { E: mine.E, tree: mine.tree }), priv(2));
+    const mine = deriveReceiverKeyedSecret({ receiverKey: pub(2), leaves: [hashlock] });
+    const keyPath = await wire(
+      v3Proof(mine.secret, { E: mine.spendInfo.E, tree: mine.spendInfo.tree }),
+      priv(2),
+    );
     expect(keyPath).not.toContain(preimage);
 
     // A plan for another leaf stands.
-    const two = deriveReceiverKeyedSecret(pub(1), { leaves: [hashlock, plain] });
-    const proof = v3Proof(two.secret, { E: two.E, tree: two.tree, K: two.K });
+    const two = deriveReceiverKeyedSecret({ receiverKey: pub(1), leaves: [hashlock, plain] });
+    const proof = v3Proof(two.secret, {
+      E: two.spendInfo.E,
+      tree: two.spendInfo.tree,
+      K: two.spendInfo.K,
+    });
     const planned = await wire(proof, priv(2), [{ secret: two.secret, leafIndex: 1 }]);
     expect(planned).not.toContain(preimage);
-    expect(JSON.parse(planned)).toMatchObject({ leaf: two.tree![1] });
+    expect(JSON.parse(planned)).toMatchObject({ leaf: two.spendInfo.tree![1] });
   });
 
   test('signing returns a copy and leaves the caller preview unsigned', async () => {
