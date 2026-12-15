@@ -134,7 +134,7 @@ Pass `outputDataCreator` when you need to replace the default output generation 
 
 `OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and locked behavior.
 
-A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. The helpers that turn the v3 options into a secret are not public yet, so on a v3 keyset delegate to `OutputData.createLockedData`.
+A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
 
 > [!CAUTION]
 > The only officially supported and maintained `OutputDataCreator` is the default Noble Curves based implementation exposed by `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, but their compatibility and maintenance are the integrator's responsibility.

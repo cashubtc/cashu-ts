@@ -200,6 +200,7 @@ export {
 } from './model/ScriptPath';
 export {
   buildNutrootSecret,
+  deriveReceiverKeyedSecret,
   verifyNutrootSpendInfo,
   parseNutrootLeaf,
   parseNutrootLeafHex,

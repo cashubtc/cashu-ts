@@ -585,6 +585,12 @@ export function deriveP2BKSlotSecretKeyCandidates(Ehex: string, privkeyHex: stri
 export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter: number): Uint8Array;
 
 // @public
+export function deriveReceiverKeyedSecret(options: NutrootOptions, eBytes?: Uint8Array): {
+    secret: string;
+    spendInfo: SpendInfo;
+};
+
+// @public
 export function deriveSecretAndBlindingFactor(seed: Uint8Array, keysetId: string, counter: number): DerivedSecretAndBlindingFactor;
 
 // @public
