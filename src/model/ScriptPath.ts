@@ -36,6 +36,7 @@ import {
   bytesToUtf8,
   decodeBase64UrlToUint8,
   hexToBytes,
+  isRecord,
   isValidHex,
   JSONInt,
   encodeUint8ToBase64Url,
@@ -59,6 +60,7 @@ import type {
   MintQuoteBaseResponse,
   Proof,
   SerializedBlindedMessage,
+  SpendInfo,
 } from './types';
 
 /**
@@ -166,10 +168,14 @@ function packageScriptDigests(pkg: ScriptPathSigningPackage): Uint8Array[] {
 }
 
 /**
- * The proof's internal key `K`, from its spend info.
+ * The internal key `K` a proof's or quote lock's spend info conveys: `k*G` for a bearer key, else
+ * the disclosed `K`.
+ *
+ * @remarks
+ * Spend info with `E` and no `K` is refused by design: deriving `K` from `E` needs the receiver's
+ * private key, and a package is built without the wallet's keys.
  */
-function internalKey(proof: Proof): string {
-  const info = proof.spend_info;
+function internalKey(info: SpendInfo | undefined): string {
   if (info?.k) {
     try {
       return bytesToHex(getPubKeyFromPrivKey(hexToBytes(info.k)));
@@ -180,7 +186,7 @@ function internalKey(proof: Proof): string {
   if (!info?.K) {
     // NUT-00: K travels with a disclosed tree precisely so a wallet that is not the receiver
     // can build a control block.
-    throw new CTSError('Script path package needs the internal key from the proof spend info');
+    throw new CTSError('Script path package needs the internal key from the spend info');
   }
   return info.K;
 }
@@ -201,7 +207,7 @@ function buildPackage(
     }
     const proof = inputs[input];
     const tree = proof.spend_info?.tree ?? [];
-    const opening = openLeaf(tree, plan.leafIndex, () => internalKey(proof));
+    const opening = openLeaf(tree, plan.leafIndex, () => internalKey(proof.spend_info));
     const E = proof.spend_info?.E;
     // The package carries one leaf, so only the builder, holding the whole tree, knows the slots.
     const slots = E
@@ -281,10 +287,14 @@ function createMintPackage(
     if (input < 0) {
       throw new CTSError('Script path plan names a quote not in this mint');
     }
+    const spendInfo = plan.spendInfo;
+    if (!isRecord(spendInfo) || !Array.isArray(spendInfo.tree)) {
+      throw new CTSError('A quote script path plan needs spendInfo with its tree');
+    }
     return {
       input,
       secret: quotes[input].lockKey,
-      ...openLeaf(plan.tree, plan.leafIndex, () => plan.K),
+      ...openLeaf(spendInfo.tree, plan.leafIndex, () => internalKey(spendInfo)),
       signatures: [],
     };
   });
@@ -647,7 +657,13 @@ function spendWitness(
     );
   }
   const signatures = selectRequiredLeafSignatures(leaf, digest, spend.signatures);
-  return buildScriptPathWitness(tree, leafIndex, internalKey(proof), signatures, preimage);
+  return buildScriptPathWitness(
+    tree,
+    leafIndex,
+    internalKey(proof.spend_info),
+    signatures,
+    preimage,
+  );
 }
 
 function applyWitnesses(

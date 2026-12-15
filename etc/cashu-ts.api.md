@@ -2532,8 +2532,7 @@ export type ScriptPathPlan = {
 // @public
 export type ScriptPathQuotePlan = {
     quote: string;
-    tree: string[];
-    K: string;
+    spendInfo: SpendInfo & Required<Pick<SpendInfo, 'tree'>>;
     leafIndex: number;
     preimage?: string;
 };
