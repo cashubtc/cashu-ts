@@ -583,7 +583,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
           request: 'lno1offer...',
           pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
         } as any,
-        '',
+        {},
       ),
     ).rejects.toThrow('Can not sign locked quote without private key');
     // Test successful path with privkey (valid secp256k1 private key)
@@ -598,7 +598,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
         request: 'lno1offer...',
         pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
       } as any,
-      privkey,
+      { privkey },
     );
     expect(proofs).toHaveLength(3);
     expect(calls).toHaveLength(1);

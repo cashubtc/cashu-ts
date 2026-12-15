@@ -846,8 +846,6 @@ export class MintBuilder<
    * @param k Private key for locked quotes.
    */
   privkey(k: string): MintBuilder<M, true> {
-    // For bolt11 - privkey is sent in the config
-    // For bolt12 - privkey is sent positionally in run()
     this.config.privkey = k;
     return this as MintBuilder<M, true>;
   }
@@ -889,7 +887,7 @@ export class MintBuilder<
    *
    * @remarks
    * Call `wallet.completeMint(MintPreview)` to complete the mint. This method can only be called
-   * for bolt12 quotes when `.privkey()` is set.
+   * for bolt12 and onchain quotes when `.privkey()` or `.sign()` is set.
    * @returns A MintPreview containing the quote, output data and signature needed to complete the
    *   mint.
    */
@@ -926,8 +924,8 @@ export class MintBuilder<
     if (this.method === 'bolt12') {
       const bolt12 = this.quote as MintQuoteBolt12Response;
       assertQuoteUnit(bolt12, this.wallet.unit, this.wallet.logger);
-      if (!this.config.privkey) {
-        throw new CTSError('privkey is required for BOLT12 mint quotes');
+      if (!this.config.privkey && !this.config.sign) {
+        throw new CTSError('privkey or sign is required for BOLT12 mint quotes');
       }
       return this.wallet.prepareMint(
         this.method,
@@ -941,8 +939,8 @@ export class MintBuilder<
     // Onchain
     const onchain = this.quote as MintQuoteOnchainResponse;
     assertQuoteUnit(onchain, this.wallet.unit, this.wallet.logger);
-    if (!this.config.privkey) {
-      throw new CTSError('privkey is required for onchain mint quotes');
+    if (!this.config.privkey && !this.config.sign) {
+      throw new CTSError('privkey or sign is required for onchain mint quotes');
     }
     return this.wallet.prepareMint(
       this.method,
@@ -958,8 +956,8 @@ export class MintBuilder<
    *
    * @remarks
    * This is equivalent to `const preview = await prepare(); await wallet.completeMint(preview)`.
-   * This method can only be called for bolt12 quotes when `.privkey()` is set. Builders are single
-   * use: run a fresh one after a `StaleKeysetError` with `repaired` true.
+   * This method can only be called for bolt12 and onchain quotes when `.privkey()` or `.sign()` is
+   * set. Builders are single use: run a fresh one after a `StaleKeysetError` with `repaired` true.
    * @returns The newly minted proofs.
    */
   async run(this: MintBuilder<M, true>) {

@@ -95,7 +95,7 @@ const preview = await wallet.ops
 const newProofs = await wallet.completeMint(preview);
 ```
 
-- BOLT12 always requires the full quote object and `.privkey(...)`.
+- BOLT12 always requires the full quote object and `.privkey(...)` or `.sign(...)`.
 - For custom payment methods (e.g., BACS, SWIFT), use the generic wallet methods directly:
   `wallet.createMintQuote(method, ...)`, `wallet.checkMintQuote(method, ...)`,
   `wallet.mintProofs(method, ...)`, or the two-step `wallet.prepareMint(method, ...)` /

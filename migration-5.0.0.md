@@ -158,6 +158,23 @@ The seed derivation behind `createQuoteLockKey` and `recoverQuoteLockKey` is NUT
 
 ---
 
+## `mintProofsBolt12` and `mintProofsOnchain` take the quote key in config
+
+Both took the key as a third positional argument, which left no way to use a `sign` callback. They now match `mintProofsBolt11`: pass `privkey` or `sign` in the config.
+
+```ts
+// Before
+await wallet.mintProofsBolt12(amount, quote, privkey, { keysetId });
+
+// After
+await wallet.mintProofsBolt12(amount, quote, { privkey, keysetId });
+await wallet.mintProofsOnchain(amount, quote, { sign: CashuNip07.signQuote(nostr) });
+```
+
+`wallet.ops.mintBolt12()` and `mintOnchain()` accept `.sign(fn)` as well as `.privkey(k)`, and `prepareBatchMint` calls `sign` once per locked quote when no `privkey` is given.
+
+---
+
 ## Keyset rejections now throw `StaleKeysetError`
 
 When the mint rejects an operation with a NUT-00 keyset error (the 12xxx class: `12001` unknown, `12002` inactive, `12003` expired), `completeSwap`, `completeMint`, `completeBatchMint` and `completeMelt` no longer surface the raw `MintOperationError`. The wallet reads the rejection as evidence that its keyset snapshot is stale, refreshes it once, and throws `StaleKeysetError` with the mint's error as `cause`. Every other mint error is untouched.

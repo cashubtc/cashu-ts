@@ -148,11 +148,9 @@ const mintFromBolt12Quote = async (
   }
 
   console.log(`💎 Minting ${availableToMint} sats from BOLT12 payments`);
-  const newProofs = await wallet.mintProofsBolt12(
-    availableToMint,
-    updatedQuote,
-    bytesToHex(privateKey),
-  );
+  const newProofs = await wallet.mintProofsBolt12(availableToMint, updatedQuote, {
+    privkey: bytesToHex(privateKey),
+  });
 
   console.log(`✅ Minted ${newProofs.length} new proofs`);
   return newProofs;
