@@ -169,14 +169,29 @@ export function isP2PKKnownTagKey(key: string): boolean {
 // ------------------------------
 
 /**
+ * Returns `tags` with the keys of each `pubkeys` and `refund` tag validated and lowercased.
+ *
+ * @throws If any of those keys is not a compressed secp256k1 point.
+ * @internal
+ */
+export function normalizeKeyTags(tags?: string[][]): string[][] | undefined {
+  return tags?.map((tag) =>
+    tag[0] === 'pubkeys' || tag[0] === 'refund'
+      ? [tag[0], ...tag.slice(1).map((key) => normalizeSecpPubkey(key))]
+      : tag,
+  );
+}
+
+/**
  * Create a P2PK secret.
  *
- * @param pubkey - The pubkey to add to Secret.data.
+ * @param pubkey - The 33-byte compressed pubkey to add to Secret.data.
  * @param tags - Optional. Additional P2PK tags.
- * @throws If the sigflag is unrecognised.
+ * @throws If a pubkey (the data key, or one in a `pubkeys` or `refund` tag) is not a compressed
+ *   secp256k1 point, or the sigflag is unrecognised.
  */
 export function createP2PKsecret(pubkey: string, tags?: string[][]): string {
-  const secret = createSecret('P2PK', pubkey, tags);
+  const secret = createSecret('P2PK', normalizeSecpPubkey(pubkey), normalizeKeyTags(tags));
   parseP2PKSecret(secret); // validates
   return secret;
 }

@@ -53,6 +53,28 @@ afterEach(() => {
 });
 
 describe('test create p2pk secret', () => {
+  test('createP2PKsecret refuses a key that is not a compressed point', () => {
+    expect(() => createP2PKsecret(PUBKEY.slice(2))).toThrow(/33-byte compressed/);
+    expect(() => createP2PKsecret(`02${'00'.repeat(32)}`)).toThrow(/not a valid secp256k1 point/);
+    // The key is written in its canonical lowercase form.
+    expect(parseP2PKSecret(createP2PKsecret(PUBKEY.toUpperCase()))[1].data).toBe(PUBKEY);
+  });
+
+  test.each(['pubkeys', 'refund'])('secret creators refuse an x-only key in a %s tag', (key) => {
+    const xOnly = [[key, PUBKEY.slice(2)]];
+    expect(() => createP2PKsecret(PUBKEY, xOnly)).toThrow(/33-byte compressed/);
+    expect(() => createHTLCsecret('ab'.repeat(32), xOnly)).toThrow(/33-byte compressed/);
+    // Other tags pass through as written, and a listed key is lowercased.
+    const tags = [
+      [key, PUBKEY.toUpperCase()],
+      ['memo', 'ABC'],
+    ];
+    expect(parseP2PKSecret(createP2PKsecret(PUBKEY, tags))[1].tags).toEqual([
+      [key, PUBKEY],
+      ['memo', 'ABC'],
+    ]);
+  });
+
   test('create from key', async () => {
     const secret = createP2PKsecret(PUBKEY);
     const decodedSecret = parseP2PKSecret(secret);
@@ -1078,7 +1100,9 @@ describe('buildP2PKSigAllMessageV0, SIG_ALL aggregation', () => {
 
 describe('assertSigAllInputs, SIG_ALL validation', () => {
   // Helpers to keep tests short and readable
-  const mkSecret = (data: string, tags = [['sigflag', 'SIG_ALL']]) => createP2PKsecret(data, tags);
+  // Raw NUT-10 secrets: these fixtures use placeholder data, which createP2PKsecret refuses.
+  const mkSecret = (data: string, tags = [['sigflag', 'SIG_ALL']]) =>
+    createSecret('P2PK', data, tags);
 
   const mkProof = (secret: string) => ({ secret }) as any;
 
@@ -1092,7 +1116,7 @@ describe('assertSigAllInputs, SIG_ALL validation', () => {
   });
 
   test('throws when first proof is not SIG_ALL', () => {
-    const secret = createP2PKsecret('x', [['sigflag', 'SIG_INPUTS']]);
+    const secret = mkSecret('x', [['sigflag', 'SIG_INPUTS']]);
     expect(() => assertSigAllInputs([mkProof(secret)])).toThrow('First proof is not SIG_ALL');
   });
 
@@ -1109,7 +1133,7 @@ describe('assertSigAllInputs, SIG_ALL validation', () => {
 
   test('throws when any subsequent proof is not SIG_ALL', () => {
     const s1 = mkSecret('pubkey');
-    const s2 = createP2PKsecret('pubkey', [['sigflag', 'SIG_INPUTS']]);
+    const s2 = mkSecret('pubkey', [['sigflag', 'SIG_INPUTS']]);
     expect(() => assertSigAllInputs([mkProof(s1), mkProof(s2)])).toThrow('not SIG_ALL');
   });
 
@@ -1149,7 +1173,7 @@ describe('assertSigAllInputs, SIG_ALL validation', () => {
 });
 
 describe('branch coverage helpers', () => {
-  const mkSecret = (data: string, tags?: string[][]) => createP2PKsecret(data, tags);
+  const mkSecret = (data: string, tags?: string[][]) => createSecret('P2PK', data, tags);
 
   const p = (secret: string): Proof => ({
     secret,
