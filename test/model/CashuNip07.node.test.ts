@@ -89,10 +89,10 @@ describe('CashuNip07', () => {
     );
   });
 
-  test('canSign needs signTransaction or signSchnorr', () => {
-    expect(CashuNip07.canSign(safeSigner)).toBe(true);
-    expect(CashuNip07.canSign(rawSigner)).toBe(true);
-    expect(CashuNip07.canSign({ getPublicKey: async () => XONLY })).toBe(false);
+  test('canSignTransaction needs signTransaction or signSchnorr', () => {
+    expect(CashuNip07.canSignTransaction(safeSigner)).toBe(true);
+    expect(CashuNip07.canSignTransaction(rawSigner)).toBe(true);
+    expect(CashuNip07.canSignTransaction({ getPublicKey: async () => XONLY })).toBe(false);
   });
 
   test('cosign prefers signTransaction and verifies over the digest', async () => {
@@ -253,28 +253,31 @@ describe('CashuNip07', () => {
     );
   });
 
-  test('completes: listed, not held, one short of n, and only then', () => {
-    expect(CashuNip07.completes(option({}), PUB)).toBe(true);
-    expect(CashuNip07.completes(option({}), XONLY)).toBe(true); // x-only accepted
-    expect(CashuNip07.completes(option({}), `02${XONLY}`)).toBe(true); // either parity prefix
-    expect(CashuNip07.completes(option({}), OTHER)).toBe(false); // not listed
+  test('completesLeaf: listed, not held, one short of n, and only then', () => {
+    expect(CashuNip07.completesLeaf(option({}), PUB)).toBe(true);
+    expect(CashuNip07.completesLeaf(option({}), XONLY)).toBe(true); // x-only accepted
+    expect(CashuNip07.completesLeaf(option({}), `02${XONLY}`)).toBe(true); // either parity prefix
+    expect(CashuNip07.completesLeaf(option({}), OTHER)).toBe(false); // not listed
     const inert = { ...option({}), leaf: { type: 'commit' as const, hash: '00'.repeat(32) } };
-    expect(CashuNip07.completes(inert, PUB)).toBe(false); // a commit leaf has no signers
-    expect(CashuNip07.completes(option({ satisfiable: true, blockedBy: undefined }), PUB)).toBe(
+    expect(CashuNip07.completesLeaf(inert, PUB)).toBe(false); // a commit leaf has no signers
+    expect(CashuNip07.completesLeaf(option({ satisfiable: true, blockedBy: undefined }), PUB)).toBe(
       false,
     );
-    expect(CashuNip07.completes(option({ blockedBy: 'locktime' }), PUB)).toBe(false);
+    expect(CashuNip07.completesLeaf(option({ blockedBy: 'locktime' }), PUB)).toBe(false);
     expect(
-      CashuNip07.completes(option({ keys: [{ keyIndex: 0, pubkey: PUB, blinded: false }] }), PUB),
+      CashuNip07.completesLeaf(
+        option({ keys: [{ keyIndex: 0, pubkey: PUB, blinded: false }] }),
+        PUB,
+      ),
     ).toBe(false); // already held
     const twoOfThree: NutrootLeaf = {
       type: 'threshold',
       n: 2,
       keys: [PUB, OTHER, `02${'44'.repeat(32)}`],
     };
-    expect(CashuNip07.completes(option({ leaf: twoOfThree }), PUB)).toBe(false); // two short
+    expect(CashuNip07.completesLeaf(option({ leaf: twoOfThree }), PUB)).toBe(false); // two short
     expect(
-      CashuNip07.completes(
+      CashuNip07.completesLeaf(
         option({ leaf: twoOfThree, keys: [{ keyIndex: 1, pubkey: OTHER, blinded: false }] }),
         PUB,
       ),

@@ -314,12 +314,12 @@ export const CashuNip07: CashuNip07Api;
 // @public (undocumented)
 export type CashuNip07Api = {
     pubkey(nostr: Nip07Like): Promise<string>;
-    canSign(nostr: Nip07Like): boolean;
+    canSignTransaction(nostr: Nip07Like): boolean;
     canSignP2PK(nostr: Nip07Like): boolean;
     signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
     cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
     signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
-    completes(option: LeafSpendOption, pubkey: string): boolean;
+    completesLeaf(option: LeafSpendOption, pubkey: string): boolean;
     nip60Keys(nostr: Nip07Like, pubkey: string, content: string): Promise<{
         privkeys: string[];
         mints: string[];
@@ -2573,7 +2573,7 @@ export function selectProofsRotating(proofs: ProofLike[], amountToSelect: Amount
 
 // @public
 export class SendBuilder {
-    constructor(wallet: Wallet, amount: AmountLike, proofs: ProofLike[], lockFamily?: LockFamily | undefined, fromRequest?: boolean);
+    constructor(wallet: Wallet, amount: AmountLike, proofs: ProofLike[]);
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
