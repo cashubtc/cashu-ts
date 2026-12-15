@@ -314,7 +314,7 @@ export const CashuNip07: CashuNip07Api = {
   },
 
   transactionSigner(secretKey) {
-    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : secretKey.slice();
+    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : Uint8Array.from(secretKey);
     const pubkey = bytesToHex(getPubKeyFromPrivKey(key).subarray(1));
     const sign = (messageHex: string, inputContainerHex: string, leafHex?: string) => {
       const message = hexToBytes(messageHex);

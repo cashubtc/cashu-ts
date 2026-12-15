@@ -225,11 +225,13 @@ describe('CashuNip07', () => {
     expect(signed.hash).toBe(bytesToHex(DIGEST));
     expect(signed.pubkey).toBe(XONLY);
     // A byte key signs the same as its hex form, and the signer keeps its own copy of it.
-    const keyBytes = hexToBytes(PRIV);
-    const signBytes = CashuNip07.transactionSigner(keyBytes);
-    keyBytes.fill(0);
-    const bytesKey = await signBytes(messageHex, inputContainerHex);
-    expect(schnorr.verify(hexToBytes(bytesKey.sig), DIGEST, hexToBytes(XONLY))).toBe(true);
+    // A Buffer's slice() is a view, so it is the case that needs a real copy.
+    for (const keyBytes of [hexToBytes(PRIV), Buffer.from(PRIV, 'hex')]) {
+      const signBytes = CashuNip07.transactionSigner(keyBytes);
+      keyBytes.fill(0);
+      const bytesKey = await signBytes(messageHex, inputContainerHex);
+      expect(schnorr.verify(hexToBytes(bytesKey.sig), DIGEST, hexToBytes(XONLY))).toBe(true);
+    }
     // A key that is not a valid scalar is refused when the signer is made.
     expect(() => CashuNip07.transactionSigner('00'.repeat(32))).toThrow();
     // With a leaf it signs that leaf's script digest, and refuses bytes that are not a leaf.
