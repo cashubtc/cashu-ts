@@ -355,6 +355,7 @@ export function classifyNutrootSpendInfo(proof: Pick<Proof, 'spend_info'>): Nutr
 
 // @public (undocumented)
 export type CompleteMeltOptions = {
+    privkey?: string | string[];
     preferAsync?: boolean;
     extraPayload?: Record<string, unknown>;
     scriptPath?: ScriptPathPlan[];
@@ -367,6 +368,7 @@ export type CompleteMintOptions = AbortOptions;
 
 // @public (undocumented)
 export type CompleteSwapOptions = {
+    privkey?: string | string[];
     scriptPath?: ScriptPathPlan[];
     preimage?: string;
     signal?: AbortSignal;
@@ -3072,9 +3074,9 @@ export class Wallet {
         budgetMs?: number;
     }): Promise<ProofState[]>;
     completeBatchMint(batchPreview: BatchMintPreview<Pick<MintQuoteBaseResponse, 'quote'>>, opts?: CompleteMintOptions): Promise<Proof[]>;
-    completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(meltPreview: MeltPreview<TQuote>, privkey?: string | string[], options?: CompleteMeltOptions): Promise<MeltProofsResponse<TQuote>>;
+    completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(meltPreview: MeltPreview<TQuote>, options?: CompleteMeltOptions): Promise<MeltProofsResponse<TQuote>>;
     completeMint(mintPreview: MintPreview<Pick<MintQuoteBaseResponse, 'quote'>>, opts?: CompleteMintOptions): Promise<Proof[]>;
-    completeSwap(swapPreview: SwapPreview, privkey?: string | string[], options?: CompleteSwapOptions): Promise<SendResponse>;
+    completeSwap(swapPreview: SwapPreview, options?: CompleteSwapOptions): Promise<SendResponse>;
     readonly counters: WalletCounters;
     createMeltChangeProofs(outputData: OutputDataLike[], changeSigs: SerializedBlindedSignature[]): Proof[];
     createMeltQuote<TRes extends MeltQuoteBaseResponse = MeltQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
@@ -3173,7 +3175,7 @@ export class Wallet {
     send(amount: AmountLike, proofs: ProofLike[], config?: SendConfig, outputConfig?: OutputConfig): Promise<SendResponse>;
     sendOffline(amount: AmountLike, proofs: ProofLike[], config?: SendOfflineConfig): SendResponse;
     signP2PKProofs(proofs: ProofLike[], privkey: string | string[], outputData?: OutputDataLike[], quoteId?: string): Proof[];
-    signSwapPreview(swapPreview: SwapPreview, privkey?: string | string[], options?: CompleteSwapOptions): Promise<SwapPreview>;
+    signSwapPreview(swapPreview: SwapPreview, options?: CompleteSwapOptions): Promise<SwapPreview>;
     spendOptions(proofs: Proof[], opts?: {
         privkey?: string | string[];
         now?: number;

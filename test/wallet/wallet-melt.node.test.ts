@@ -147,7 +147,7 @@ describe('melt proofs', () => {
     );
     // The same plan handed straight to completeMelt.
     const preview = await wallet.prepareMelt('bolt11', meltQuote, locked);
-    await expect(wallet.completeMelt(preview, undefined, { scriptPath: [plan] })).rejects.toThrow(
+    await expect(wallet.completeMelt(preview, { scriptPath: [plan] })).rejects.toThrow(
       /swap the proof first/,
     );
     expect(posted).toBe(false);
@@ -1346,7 +1346,7 @@ describe('async melt preference body', () => {
     });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    const res = await wallet.completeMelt(meltTxn, undefined, { preferAsync: true });
+    const res = await wallet.completeMelt(meltTxn, { preferAsync: true });
 
     expect(res.quote.quote).toBe(meltQuote.quote);
     expect(res.change).toHaveLength(0);
@@ -1412,7 +1412,7 @@ describe('async melt preference body', () => {
       const { wallet, preview } = await preparedMelt();
       setGlobalRequestOptions({ requestTimeout: 20 });
       try {
-        const res = await wallet.completeMelt(preview, undefined, { requestTimeout: 5_000 });
+        const res = await wallet.completeMelt(preview, { requestTimeout: 5_000 });
         expect(res.quote.state).toBe(MeltQuoteState.PAID);
       } finally {
         setGlobalRequestOptions({});
@@ -1496,9 +1496,9 @@ describe('async melt preference body', () => {
       const { wallet, preview } = await preparedMelt();
       setGlobalRequestOptions({ requestTimeout: 5_000 });
       try {
-        await expect(
-          wallet.completeMelt(preview, undefined, { requestTimeout: 20 }),
-        ).rejects.toThrow(NetworkError);
+        await expect(wallet.completeMelt(preview, { requestTimeout: 20 })).rejects.toThrow(
+          NetworkError,
+        );
       } finally {
         setGlobalRequestOptions({});
       }
@@ -1588,7 +1588,7 @@ describe('async melt preference body', () => {
 
     for (const key of ['quote', 'inputs', 'outputs', 'prefer_async']) {
       await expect(
-        wallet.completeMelt(meltTxn, undefined, { extraPayload: { [key]: 'clobber' } }),
+        wallet.completeMelt(meltTxn, { extraPayload: { [key]: 'clobber' } }),
       ).rejects.toThrow(/reserved melt fields/);
     }
   });
@@ -1633,7 +1633,7 @@ describe('async melt preference body', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    const res = await wallet.completeMelt(meltTxn, undefined, { extraPayload: { method_hint: 2 } });
+    const res = await wallet.completeMelt(meltTxn, { extraPayload: { method_hint: 2 } });
 
     expect(res.quote.quote).toBe(meltQuote.quote);
   });
@@ -1658,9 +1658,9 @@ describe('async melt preference body', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    await expect(
-      wallet.completeMelt(meltTxn, undefined, { extraPayload: { fee_index: 2 } }),
-    ).rejects.toThrow(/reserved melt fields/);
+    await expect(wallet.completeMelt(meltTxn, { extraPayload: { fee_index: 2 } })).rejects.toThrow(
+      /reserved melt fields/,
+    );
   });
 
   test('bolt11: does not send prefer_async when preferAsync is not set', async () => {

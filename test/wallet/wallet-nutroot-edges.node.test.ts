@@ -174,7 +174,8 @@ describe('nutroot edge cases', () => {
       const complete = vi.spyOn(w, 'completeSwap').mockResolvedValue({ send: [], keep: [] });
       if (mode === 'direct') await w.send(1, [proof], { privkey: priv(1), scriptPath });
       else await w.ops.send(1, [proof]).privkey(priv(1)).scriptPath(scriptPath).run();
-      expect(complete).toHaveBeenCalledWith(expect.objectContaining({ inputs: [proof] }), priv(1), {
+      expect(complete).toHaveBeenCalledWith(expect.objectContaining({ inputs: [proof] }), {
+        privkey: priv(1),
         scriptPath,
       });
     },
@@ -403,7 +404,6 @@ describe('nutroot edge cases', () => {
               }),
             ],
           }),
-          undefined,
           undefined,
         );
       }

@@ -10,6 +10,9 @@ import {
   type MeltQuoteOnchainResponse,
   type MintQuoteBolt11Response,
   type MintQuoteBolt12Response,
+  type CompleteMeltOptions,
+  type CompleteSwapOptions,
+  type MeltPreview,
   type SwapPreview,
 } from '../../src';
 
@@ -64,7 +67,7 @@ describe('AbortSignal on wallet operations', () => {
     await wallet.ops.send(5, []).signal(ac.signal).run();
 
     expect(prepare.mock.calls[0][2]).toMatchObject({ signal: ac.signal });
-    const completeOptions = complete.mock.calls[0][2];
+    const completeOptions = complete.mock.calls[0][1];
     expect(completeOptions?.signal).toBeUndefined();
   });
 
@@ -240,4 +243,17 @@ test('restore cancels before the next state check even when every scanned proof 
   ).rejects.toBeInstanceOf(CallerAbortError);
   // the second batch aborts while hashing its counters, before it reaches the mint
   expect(check).toHaveBeenCalledTimes(1);
+});
+
+test('the complete steps refuse a key in the options slot, the v4 positional form', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const key = '01'.repeat(32);
+  const swap = { inputs: [], keepOutputs: [], sendOutputs: [] } as unknown as SwapPreview;
+  await expect(wallet.signSwapPreview(swap, key as unknown as CompleteSwapOptions)).rejects.toThrow(
+    /passed in options/,
+  );
+  await expect(
+    wallet.completeMelt({} as MeltPreview, [key] as unknown as CompleteMeltOptions),
+  ).rejects.toThrow(/passed in options/);
 });

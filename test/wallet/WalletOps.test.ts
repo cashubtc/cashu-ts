@@ -15,6 +15,7 @@ import type {
   MeltQuoteOnchainResponse,
 } from '../../src/model/types';
 import type {
+  CompleteMeltOptions,
   OutputType,
   OutputConfig,
   SendConfig,
@@ -107,8 +108,7 @@ type PrepareMeltFn = (
 
 type CompleteMeltFn = (
   meltPreview: MeltPreview,
-  privkey?: string | string[],
-  preferAsync?: boolean,
+  options?: CompleteMeltOptions,
 ) => Promise<{ change: Proof[] }>;
 
 type MeltProofsOnchainFn = (
@@ -1294,7 +1294,7 @@ describe('WalletOps builders', () => {
       await ops.meltBolt11(melt11, proofs).scriptPath(plans).run();
       expect(wallet.prepareMelt.mock.calls[0][3]).toMatchObject({ scriptPath: plans });
       // completeMelt must see the plans too, or the witness step cannot use them.
-      expect(wallet.completeMelt.mock.calls[0][2]).toEqual({ scriptPath: plans });
+      expect(wallet.completeMelt.mock.calls[0][1]).toEqual({ scriptPath: plans });
     });
 
     it('bolt11: supports OutputType (random) and passes it to prepareMelt', async () => {
