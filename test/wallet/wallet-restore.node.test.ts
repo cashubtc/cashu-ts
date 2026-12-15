@@ -7,13 +7,13 @@ import {
   Wallet,
   CheckStateEnum,
   OutputData,
-  createSecretAndBlindingFactorDeriver,
   hashToCurve,
   InvalidScalarError,
   type Proof,
 } from '../../src';
 import { MAX_SUPPORTED_KEYSET_VERSION_BYTE } from '../../src/crypto/curves';
 import * as NUT13 from '../../src/crypto/NUT13';
+import { createSecretAndBlindingFactorDeriver } from '../../src/crypto/NUT13';
 import * as chunked from '../../src/utils/chunked';
 import { YIELD_BUDGET_MS } from '../../src/utils/chunked';
 import { PUBKEYS } from '../consts';

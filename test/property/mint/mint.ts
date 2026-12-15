@@ -4,7 +4,6 @@ import {
   JSONInt,
   MeltQuoteState,
   MintQuoteState,
-  bolt11AmountMsat,
   bytesToHex,
   createBlindSignature,
   createDLEQProof,
@@ -35,6 +34,7 @@ import {
   type SerializedBlindedSignature,
   type SwapResponse,
 } from '../../../src';
+import { bolt11AmountMsat } from '../../../src/utils/core';
 
 export const mintUrl = 'http://mint.test';
 export const unit = 'sat';

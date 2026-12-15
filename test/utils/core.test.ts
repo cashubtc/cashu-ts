@@ -3009,3 +3009,17 @@ describe('getDecodedToken whitespace', () => {
     );
   });
 });
+
+describe('numberToHexPadded64', () => {
+  test('round trips a 32-byte scalar through hexToNumber', () => {
+    const hex = 'ff'.padStart(64, '0');
+    expect(numberToHexPadded64(hexToNumber(hex))).toBe(hex);
+    expect(numberToHexPadded64(2n ** 256n - 1n)).toBe('f'.repeat(64));
+  });
+
+  test('rejects a scalar that does not fit in 32 bytes', () => {
+    expect(() => numberToHexPadded64(-1n)).toThrow(/range/);
+    expect(() => numberToHexPadded64(2n ** 256n)).toThrow(/range/);
+    expect(() => numberToHexPadded64(1 as unknown as bigint)).toThrow(/bigint/);
+  });
+});

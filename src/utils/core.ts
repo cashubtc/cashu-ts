@@ -191,8 +191,6 @@ export function dropNullProofFields<T extends object>(proof: T): T {
 
 /**
  * Converts a hex string to a bigint scalar. Returns `0n` for empty/falsy input.
- *
- * @internal
  */
 export function hexToNumber(hex: string): bigint {
   return hex ? BigInt(`0x${hex}`) : 0n;
@@ -201,9 +199,12 @@ export function hexToNumber(hex: string): bigint {
 /**
  * Converts a bigint scalar to a zero-padded 64-character hex string (32 bytes).
  *
- * @internal
+ * @throws If `scalar` is not a bigint or does not fit in 32 bytes.
  */
 export function numberToHexPadded64(scalar: bigint): string {
+  if (typeof scalar !== 'bigint' || scalar < 0n || scalar >> 256n !== 0n) {
+    throw new CTSError('Scalar must be a bigint in the range 0 to 2^256 - 1');
+  }
   return scalar.toString(16).padStart(64, '0');
 }
 
