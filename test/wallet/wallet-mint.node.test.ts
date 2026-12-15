@@ -14,6 +14,7 @@ import {
   MeltQuoteState,
   MintQuoteState,
   type MintQuoteBolt11Response,
+  type MintProofsConfig,
   type MintQuoteSignRequest,
   Amount,
   type AmountLike,
@@ -738,6 +739,44 @@ describe('requestTokens', () => {
       );
     });
 
+    test('prepareBatchMint asks the callback once per locked quote', async () => {
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      const seen: string[] = [];
+      const sign = async (request: MintQuoteSignRequest) => {
+        seen.push(request.quoteId);
+        return schnorrSignDigest(request.digest, privkey);
+      };
+      const entries = ['batch-a', 'batch-b'].map((quote) => ({
+        amount: 1,
+        quote: { ...lockedQuote(), quote },
+      }));
+      const preview = await wallet.prepareBatchMint('bolt11', entries, { sign });
+      expect(seen).toEqual(['batch-a', 'batch-b']);
+      const outputs = preview.outputData.map((d) => d.blindedMessage);
+      preview.signatures!.forEach((sig, i) =>
+        expect(verifyMintQuoteSignature(pubkey, entries[i].quote.quote, outputs, sig!)).toBe(true),
+      );
+
+      const other = '0000000000000000000000000000000000000000000000000000000000000003';
+      const wrong = async ({ digest }: MintQuoteSignRequest) => schnorrSignDigest(digest, other);
+      await expect(wallet.prepareBatchMint('bolt11', entries, { sign: wrong })).rejects.toThrow(
+        /does not verify/,
+      );
+    });
+
+    test('mintProofsBolt12 and mintProofsOnchain refuse a positional key', async () => {
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      const v4 = privkey as unknown as MintProofsConfig;
+      await expect(wallet.mintProofsBolt12(1, lockedQuote() as never, v4)).rejects.toThrow(
+        /passed in config/,
+      );
+      await expect(wallet.mintProofsOnchain(1, lockedQuote() as never, v4)).rejects.toThrow(
+        /passed in config/,
+      );
+    });
+
     test('a v3 quote hands the signer the tagged message and its container', async () => {
       // A v3 keyset whose id verifies against its keys, else the keychain drops it.
       const v3Keyset = NUT02_V3_VECTOR1_KEYSET;
@@ -768,6 +807,49 @@ describe('requestTokens', () => {
       expect(bytesToHex(seen!.digest)).toBe(bytesToHex(tx.quotes.get('callback-quote')!.digest));
       expect(bytesToHex(seen!.transactionMessage!)).toBe(bytesToHex(tx.transactionMessage));
       expect(preview.legacySignature).toBeUndefined();
+    });
+
+    test('a v3 batch hands the signer each quote input of the shared transaction', async () => {
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYSET] }),
+        ),
+        http.get(mintUrl + '/v1/keys', () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYS] }),
+        ),
+        http.get(mintUrl + '/v1/keys/' + NUT02_V3_VECTOR1_KEYSET.id, () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYS] }),
+        ),
+      );
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      const seen: MintQuoteSignRequest[] = [];
+      const sign = async (request: MintQuoteSignRequest) => {
+        seen.push(request);
+        return schnorrSignDigest(request.digest, privkey);
+      };
+      const entries = ['v3-a', 'v3-b'].map((quote) => ({
+        amount: 1,
+        quote: { ...lockedQuote(), quote },
+      }));
+      const preview = await wallet.prepareBatchMint('bolt11', entries, { sign });
+      const tx = inputsForPayload({
+        mintQuotes: entries.map((e) => ({
+          quoteId: e.quote.quote,
+          amount: 1,
+          lockKey: pubkey,
+          issued: 0,
+        })),
+        outputs: preview.outputData.map((d) => d.blindedMessage),
+      });
+      expect(seen.map((r) => r.quoteId)).toEqual(['v3-a', 'v3-b']);
+      for (const request of seen) {
+        const input = tx.quotes.get(request.quoteId)!;
+        expect(bytesToHex(request.digest)).toBe(bytesToHex(input.digest));
+        expect(bytesToHex(request.inputContainer!)).toBe(bytesToHex(input.inputContainer));
+        expect(bytesToHex(request.transactionMessage!)).toBe(bytesToHex(tx.transactionMessage));
+      }
+      expect(preview.signatures).toHaveLength(2);
     });
 
     test('a v3 locked quote prepared for a signing package is left unsigned', async () => {
@@ -2445,9 +2527,9 @@ describe('generic mint/melt methods', () => {
         amount_issued: Amount.from(3),
       };
 
-      await expect(wallet.mintProofsOnchain(3, quote, '01'.repeat(32))).rejects.toThrow(
-        'Mint quote has only 2 available to mint; requested 3',
-      );
+      await expect(
+        wallet.mintProofsOnchain(3, quote, { privkey: '01'.repeat(32) }),
+      ).rejects.toThrow('Mint quote has only 2 available to mint; requested 3');
     });
 
     test('mintProofsOnchain signs and mints onchain proofs', async () => {
@@ -2494,7 +2576,7 @@ describe('generic mint/melt methods', () => {
       };
 
       const onCountersReserved = vi.fn();
-      const proofs = await wallet.mintProofsOnchain(1, quote, privkey, { onCountersReserved });
+      const proofs = await wallet.mintProofsOnchain(1, quote, { privkey, onCountersReserved });
 
       expect(proofs).toHaveLength(1);
       expect(proofs[0]).toMatchObject({ amount: Amount.from(1), id: '00bd033559de27d0' });

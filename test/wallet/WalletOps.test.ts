@@ -75,8 +75,7 @@ type MintBolt11Fn = (
 type MintBolt12Fn = (
   amount: AmountLike,
   quote: MintQuoteBolt12Response,
-  privkey: string,
-  config?: MintProofsConfig,
+  config: MintProofsConfig,
   outputType?: OutputType,
 ) => Promise<{ proofs: Proof[] }>;
 
@@ -1056,10 +1055,22 @@ describe('WalletOps builders', () => {
       void ops.mintBolt12(7, mint12).privkey('k').prepare();
     });
 
+    it('bolt12 prepares with a sign callback and no privkey', async () => {
+      const sign = async () => 'sig';
+      await ops.mintBolt12(7, mint12).sign(sign).prepare();
+      expect(wallet.prepareMint).toHaveBeenCalledWith(
+        'bolt12',
+        expect.anything(),
+        mint12,
+        expect.objectContaining({ sign }),
+        undefined,
+      );
+    });
+
     it('bolt12 throws at runtime without privkey for JS consumers', async () => {
       const builder: any = ops.mintBolt12(7, mint12);
-      await expect(builder.run()).rejects.toThrow(/privkey is required/i);
-      await expect(builder.prepare()).rejects.toThrow(/privkey is required/i);
+      await expect(builder.run()).rejects.toThrow(/privkey or sign is required/i);
+      await expect(builder.prepare()).rejects.toThrow(/privkey or sign is required/i);
       expect(wallet.prepareMint).not.toHaveBeenCalled();
     });
 
@@ -1165,8 +1176,8 @@ describe('WalletOps builders', () => {
         run(): Promise<unknown>;
       };
 
-      await expect(builder.run()).rejects.toThrow(/privkey is required/i);
-      await expect(builder.prepare()).rejects.toThrow(/privkey is required/i);
+      await expect(builder.run()).rejects.toThrow(/privkey or sign is required/i);
+      await expect(builder.prepare()).rejects.toThrow(/privkey or sign is required/i);
       expect(wallet.prepareMint).not.toHaveBeenCalled();
     });
 
@@ -1211,14 +1222,14 @@ describe('WalletOps builders', () => {
       // any mutant that routes a bolt12 quote through bolt11/onchain surfaces here.
       const builder = ops.mintBolt12(7, mint12) as unknown as { prepare(): Promise<unknown> };
       await expect(builder.prepare()).rejects.toThrow(
-        /privkey is required for BOLT12 mint quotes/i,
+        /privkey or sign is required for BOLT12 mint quotes/i,
       );
     });
 
     it('onchain without privkey throws the onchain-specific message (not another branch)', async () => {
       const builder = ops.mintOnchain(8, mintOnchain) as unknown as { prepare(): Promise<unknown> };
       await expect(builder.prepare()).rejects.toThrow(
-        /privkey is required for onchain mint quotes/i,
+        /privkey or sign is required for onchain mint quotes/i,
       );
     });
 

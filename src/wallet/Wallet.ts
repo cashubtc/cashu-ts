@@ -3709,26 +3709,20 @@ class Wallet {
    * based API or want to persist a replay-safe preview before completion.
    * @param amount Amount to mint.
    * @param quote Bolt12 mint quote.
-   * @param privkey Private key to unlock the quote.
-   * @param config Optional parameters (e.g. keysetId).
+   * @param config The quote's `privkey` or a `sign` callback, plus optional parameters (e.g.
+   *   keysetId).
    * @param outputType Configuration for proof generation. Defaults to wallet.defaultOutputType().
    * @returns Minted proofs.
    */
   async mintProofsBolt12(
     amount: AmountLike,
     quote: MintQuoteBolt12Response,
-    privkey: string,
-    config?: Omit<MintProofsConfig, 'privkey'>,
+    config: MintProofsConfig,
     outputType?: OutputType,
   ): Promise<Proof[]> {
+    this.failIfPositionalPrivkey(config);
     this.requireSupport('mint', 'bolt12');
-    const preview = await this.prepareMint(
-      'bolt12',
-      amount,
-      quote,
-      { ...config, privkey },
-      outputType,
-    );
+    const preview = await this.prepareMint('bolt12', amount, quote, config, outputType);
     return this.completeMint(preview); // no abort
   }
 
@@ -3737,12 +3731,12 @@ class Wallet {
    *
    * @remarks
    * Convenience helper for the onchain flow. Pubkey is always required for onchain mint quotes, so
-   * `privkey` is always needed. Use `prepareMint()` directly when you need the generic method based
-   * API or want to persist a replay-safe preview before completion.
+   * `privkey` or `sign` is always needed. Use `prepareMint()` directly when you need the generic
+   * method based API or want to persist a replay-safe preview before completion.
    * @param amount Amount to mint.
    * @param quote Onchain mint quote.
-   * @param privkey Private key matching the pubkey the quote is locked to.
-   * @param config Optional parameters (e.g. keysetId).
+   * @param config The `privkey` for the pubkey the quote is locked to, or a `sign` callback, plus
+   *   optional parameters (e.g. keysetId).
    * @param outputType Configuration for proof generation. Defaults to wallet.defaultOutputType().
    * @returns Minted proofs.
    * @experimental Onchain support follows NUT-30 semantics and may change.
@@ -3750,19 +3744,23 @@ class Wallet {
   async mintProofsOnchain(
     amount: AmountLike,
     quote: MintQuoteOnchainResponse,
-    privkey: string,
-    config?: Omit<MintProofsConfig, 'privkey'>,
+    config: MintProofsConfig,
     outputType?: OutputType,
   ): Promise<Proof[]> {
+    this.failIfPositionalPrivkey(config);
     this.requireSupport('mint', 'onchain');
-    const preview = await this.prepareMint(
-      'onchain',
-      amount,
-      quote,
-      { ...config, privkey },
-      outputType,
-    );
+    const preview = await this.prepareMint('onchain', amount, quote, config, outputType);
     return this.completeMint(preview); // no abort
+  }
+
+  /**
+   * Refuses a key in the config slot, which is where v4 took it positionally.
+   */
+  private failIfPositionalPrivkey(config: unknown): void {
+    this.failIf(
+      typeof config === 'string',
+      'The quote key is now passed in config: { privkey } (see the v5 migration guide)',
+    );
   }
 
   /**
@@ -4104,14 +4102,16 @@ class Wallet {
     const keyset = this.getOutputKeyset(keysetId);
     // Keys are caller state, passed in config; findSigningKey matches each locked quote's pubkey.
     const signingKeys = privkey ? [privkey].flat() : [];
+    // As in prepareMint: a key wins over the callback.
+    const sign = signingKeys.length === 0 ? config?.sign : undefined;
 
     // Check locked quotes: require a privkey and verify it can sign
     const hasLockedQuotes = resolvedEntries.some((e) => e.quote.pubkey);
     // With config.deferQuoteSignatures this waits until the outputs show whether the batch is v3.
     if (hasLockedQuotes && !config?.deferQuoteSignatures) {
       this.failIf(
-        signingKeys.length === 0,
-        'Can not sign locked quotes without private key (see recoverQuoteLockKey)',
+        signingKeys.length === 0 && !sign,
+        'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)',
       );
     }
 
@@ -4170,7 +4170,7 @@ class Wallet {
         `prepareBatchMint: quote #${unlocked + 1} is unlocked; every quote minting onto a v3 keyset must be locked`,
       );
     }
-    const v3BatchDigests = v3
+    const v3Batch = v3
       ? inputsForPayload({
           // Each quote input commits its quote_amounts entry (NUT-29).
           mintQuotes: resolvedEntries.map((e, i) => ({
@@ -4180,12 +4180,13 @@ class Wallet {
             issued: e.quote.amount_issued!,
           })),
           outputs: blindedMessages,
-        }).quotes
+        })
       : undefined;
+    const v3BatchDigests = v3Batch?.quotes;
     const deferUnmatched = !!config?.deferQuoteSignatures && v3;
     this.failIf(
-      hasLockedQuotes && !!config?.deferQuoteSignatures && !v3 && signingKeys.length === 0,
-      'Can not sign locked quotes without private key (see recoverQuoteLockKey)',
+      hasLockedQuotes && !!config?.deferQuoteSignatures && !v3 && signingKeys.length === 0 && !sign,
+      'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)',
     );
     const signerXOnly = signingKeys.map((key) =>
       bytesToHex(getPubKeyFromPrivKey(hexToBytes(key))).slice(2),
@@ -4211,6 +4212,25 @@ class Wallet {
             signMintQuoteLegacy(signingKey, entry.quote.quote, blindedMessages),
           );
         }
+        hasSignatures = true;
+      } else if (quotePubkey && sign) {
+        const input = v3BatchDigests?.get(entry.quote.quote);
+        const request: MintQuoteSignRequest = {
+          digest: input?.digest ?? mintQuoteDigest(entry.quote.quote, blindedMessages),
+          quoteId: entry.quote.quote,
+          outputs: blindedMessages,
+          ...(input && {
+            transactionMessage: v3Batch!.transactionMessage,
+            inputContainer: input.inputContainer,
+          }),
+        };
+        const signature = await sign(request);
+        this.failIf(
+          !schnorrVerifyDigest(signature, request.digest, quotePubkey),
+          `prepareBatchMint: the sign callback returned a signature quote #${i + 1}'s pubkey does not verify`,
+        );
+        signatures.push(signature);
+        legacySignatures.push(null);
         hasSignatures = true;
       } else {
         if (privkey && !quotePubkey) {
