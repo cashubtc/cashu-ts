@@ -1405,3 +1405,12 @@ describe('creqA alphabet compatibility', () => {
     expect(() => PaymentRequest.fromEncodedRequest('creqAnot!valid')).toThrow(/Invalid base64url/);
   });
 });
+
+describe('PaymentRequest constructor arguments', () => {
+  test('refuses the v4 positional form', () => {
+    const v4 = PaymentRequest as unknown as new (...args: unknown[]) => PaymentRequest;
+    expect(() => new v4([], 'inv-1', 100, 'sat')).toThrow(/one options object/);
+    expect(() => new v4(undefined, 'inv-1', 100, 'sat')).toThrow(/one options object/);
+    expect(() => new PaymentRequest()).not.toThrow();
+  });
+});

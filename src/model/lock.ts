@@ -201,9 +201,9 @@ export function lockToP2PKOptions(lock: CashuLockOptions): P2PKOptions {
     ...(refundKeys.length > 0 && { refundKeys }),
     // Drop a redundant threshold of 1, but keep an explicit one when its key set is empty
     // (keyless HTLC / no refund keys) so downstream validation rejects the impossible lock.
-    ...(rs !== undefined && (rs > 1 || mainKeys.length === 0) && { requiredSignatures: rs }),
+    ...(rs !== undefined && (rs !== 1 || mainKeys.length === 0) && { requiredSignatures: rs }),
     ...(rrs !== undefined &&
-      (rrs > 1 || refundKeys.length === 0) && {
+      (rrs !== 1 || refundKeys.length === 0) && {
         requiredRefundSignatures: rrs,
       }),
     ...(lock.additionalTags?.length && { additionalTags: lock.additionalTags.slice() }),

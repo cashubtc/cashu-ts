@@ -2274,3 +2274,18 @@ describe('batchRestore mutants', () => {
     expect(restoreSpy).toHaveBeenNthCalledWith(5, 4, 1, KEYSET_ID, expect.anything());
   });
 });
+
+describe('public argument guards', () => {
+  test('getKeyset(null) is looked up as given, not read as the bound keyset', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    expect(() => wallet.getKeyset(null as unknown as string)).toThrow();
+  });
+
+  test('batchRestore refuses the v4 positional form', async () => {
+    const wallet = new Wallet(mint, { unit, bip39seed: new Uint8Array(64).fill(1) });
+    await wallet.loadMint();
+    const v4 = wallet.batchRestore.bind(wallet) as unknown as (n: number) => Promise<unknown>;
+    await expect(v4(300)).rejects.toThrow(/one options object/);
+  });
+});

@@ -7,6 +7,7 @@ import {
   lockToP2PKOptions,
   p2pkToLockOptions,
   type CashuLockOptions,
+  type LockFamily,
   type P2PKOptions,
 } from '../../src/';
 import { NUTROOT_MAX_TREE_LEAVES, type NutrootLeaf } from '../../src/crypto/nutroot';
@@ -705,5 +706,12 @@ describe('LockBuilder.validate()', () => {
       expect(issues).toHaveLength(1);
       expect(issues[0].message).toMatch(/refund keys require a locktime/i);
     }
+  });
+});
+
+describe('LockBuilder.validate target', () => {
+  it('refuses a family name it does not know', () => {
+    const b = new LockBuilder().addMainPubkey(comp('a'));
+    expect(() => b.validate('v3' as unknown as LockFamily)).toThrow(/Unknown lock family/);
   });
 });

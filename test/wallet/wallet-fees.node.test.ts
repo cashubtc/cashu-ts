@@ -259,6 +259,19 @@ describe('wallet.getFeesToInclude', () => {
 });
 
 describe('wallet.isPaymentRequestSatisfied', () => {
+  test('refuses an amount without a unit (NUT-18)', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const pr = new PaymentRequest({ id: 'no-unit', amount: 100 });
+    expect(() => wallet.isPaymentRequestSatisfied(pr, proofsTotalling([100]))).toThrow(
+      /unit \(u\) is required/,
+    );
+    const methodsOnly = new PaymentRequest({ id: 'sm', supportedMethods: [{ method: 'bolt11' }] });
+    expect(() =>
+      wallet.isPaymentRequestSatisfied(methodsOnly, proofsTotalling([100]), 100),
+    ).toThrow(/unit \(u\) is required/);
+  });
+
   test('matches and verifies an HTLC hash independently of hexadecimal case', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();

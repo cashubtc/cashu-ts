@@ -176,6 +176,10 @@ export class PaymentRequest {
   public nutroot?: NutrootRequestOption;
 
   constructor(options: PaymentRequestOptions = {}) {
+    // v4 took positional arguments; reading them as options would build an empty request.
+    if (!isRecord(options) || arguments.length > 1) {
+      throw new CTSError('PaymentRequest takes one options object (see the v5 migration guide)');
+    }
     this.id = options.id;
     this.nutroot = options.nutroot;
     this.unit = options.unit;

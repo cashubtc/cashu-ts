@@ -206,7 +206,7 @@ class Mint {
    * @returns The mint's information response.
    */
   async getInfo(opts?: MintCallOptions): Promise<GetInfoResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     return requestInstance<GetInfoResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1140,7 +1140,7 @@ class Mint {
       // make the keysetId url safe
       keysetId = keysetId.replace(/\//g, '_').replace(/\+/g, '-');
     }
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<GetKeysResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1182,7 +1182,7 @@ class Mint {
    * @returns All the mint's past and current keysets.
    */
   async getKeySets(opts?: MintCallOptions): Promise<GetKeysetsResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<GetKeysetsResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1215,7 +1215,7 @@ class Mint {
     restorePayload: PostRestorePayload,
     opts?: MintCallOptions,
   ): Promise<PostRestoreResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<PostRestoreResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1339,6 +1339,18 @@ class Mint {
     return auth.getBlindAuthToken({ method, path, body });
   }
 
+  /**
+   * The transport for one call. Refuses a bare function, which is how v4 passed `customRequest`.
+   */
+  private requestFor(opts?: MintCallOptions): RequestFn {
+    if (opts !== undefined && (opts === null || typeof opts !== 'object')) {
+      throw new CTSError(
+        'Mint call options must be an object: pass { customRequest } rather than the function',
+      );
+    }
+    return opts?.customRequest ?? this._request;
+  }
+
   private async requestWithAuth<T>(
     method: 'GET' | 'POST',
     path: string,
@@ -1348,7 +1360,7 @@ class Mint {
     } = {},
     opts?: MintCallOptions,
   ): Promise<T> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     // Serialize once and pass the string down: blind auth signs these exact bytes,
     // and the transport contract sends a string body verbatim.
     const bodyString = init.requestBody ? JSONInt.stringify(init.requestBody) : undefined;

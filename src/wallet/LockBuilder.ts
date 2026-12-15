@@ -46,6 +46,9 @@ function assertNutrootLockEncodes(lock: CashuLockOptions): void {
  * The refusal of `family`'s encoder for a lock, or undefined when it encodes.
  */
 export function lockEncodeIssue(lock: CashuLockOptions, family: LockFamily): CTSError | undefined {
+  if (family !== 'nutroot' && family !== 'p2pk') {
+    throw new CTSError(`Unknown lock family: expected 'nutroot' or 'p2pk'`);
+  }
   try {
     if (family === 'nutroot') {
       assertNutrootLockEncodes(lock);

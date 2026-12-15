@@ -824,3 +824,11 @@ describe('LockBuilder', () => {
     expect(api.P2PKBuilder).toBeUndefined();
   });
 });
+
+describe('lockToP2PKOptions thresholds', () => {
+  test('an explicit zero threshold is kept for validation, not dropped to the default', () => {
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], requiredMainSignatures: 0 })).toMatchObject({
+      requiredSignatures: 0,
+    });
+  });
+});
