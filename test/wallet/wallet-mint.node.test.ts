@@ -809,6 +809,49 @@ describe('requestTokens', () => {
       expect(preview.legacySignature).toBeUndefined();
     });
 
+    test('a v3 batch hands the signer each quote input of the shared transaction', async () => {
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYSET] }),
+        ),
+        http.get(mintUrl + '/v1/keys', () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYS] }),
+        ),
+        http.get(mintUrl + '/v1/keys/' + NUT02_V3_VECTOR1_KEYSET.id, () =>
+          HttpResponse.json({ keysets: [NUT02_V3_VECTOR1_KEYS] }),
+        ),
+      );
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      const seen: MintQuoteSignRequest[] = [];
+      const sign = async (request: MintQuoteSignRequest) => {
+        seen.push(request);
+        return schnorrSignDigest(request.digest, privkey);
+      };
+      const entries = ['v3-a', 'v3-b'].map((quote) => ({
+        amount: 1,
+        quote: { ...lockedQuote(), quote },
+      }));
+      const preview = await wallet.prepareBatchMint('bolt11', entries, { sign });
+      const tx = inputsForPayload({
+        mintQuotes: entries.map((e) => ({
+          quoteId: e.quote.quote,
+          amount: 1,
+          lockKey: pubkey,
+          issued: 0,
+        })),
+        outputs: preview.outputData.map((d) => d.blindedMessage),
+      });
+      expect(seen.map((r) => r.quoteId)).toEqual(['v3-a', 'v3-b']);
+      for (const request of seen) {
+        const input = tx.quotes.get(request.quoteId)!;
+        expect(bytesToHex(request.digest)).toBe(bytesToHex(input.digest));
+        expect(bytesToHex(request.inputContainer!)).toBe(bytesToHex(input.inputContainer));
+        expect(bytesToHex(request.transactionMessage!)).toBe(bytesToHex(tx.transactionMessage));
+      }
+      expect(preview.signatures).toHaveLength(2);
+    });
+
     test('a v3 locked quote prepared for a signing package is left unsigned', async () => {
       server.use(
         http.get(mintUrl + '/v1/keysets', () =>
