@@ -266,6 +266,10 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     expect(() => wallet.isPaymentRequestSatisfied(pr, proofsTotalling([100]))).toThrow(
       /unit \(u\) is required/,
     );
+    const methodsOnly = new PaymentRequest({ id: 'sm', supportedMethods: [{ method: 'bolt11' }] });
+    expect(() =>
+      wallet.isPaymentRequestSatisfied(methodsOnly, proofsTotalling([100]), 100),
+    ).toThrow(/unit \(u\) is required/);
   });
 
   test('matches and verifies an HTLC hash independently of hexadecimal case', async () => {
