@@ -89,18 +89,18 @@ request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 
 `lock()` takes semantic `CashuLockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
 
-| Call                         | Writes         | Paid from           |
-| ---------------------------- | -------------- | ------------------- |
-| `lock(x)`                    | both options   | any keyset          |
-| `lock(x, { legacy: false })` | `nutroot` only | v3 keysets only     |
-| `lock(x, { legacy: true })`  | `nut10` only   | pre-v3 keysets only |
+| Call                           | Writes         | Paid from           |
+| ------------------------------ | -------------- | ------------------- |
+| `lock(x)`                      | both options   | any keyset          |
+| `lock(x, { only: 'nutroot' })` | `nutroot` only | v3 keysets only     |
+| `lock(x, { only: 'p2pk' })`    | `nut10` only   | pre-v3 keysets only |
 
 A request with one option is shorter, which matters for a QR code. A wallet released before v3 does not know the `nutroot` option: it treats a `nutroot` only request as unlocked and pays with proofs you will reject.
 
-`lock()` throws when an option it writes cannot express the lock, so these locks need the flag:
+`lock()` throws when an option it writes cannot express the lock, so these locks need `only`:
 
-- `nutroot` only (`legacy: false`): leaves, or any `blindKeys`.
-- `nut10` only (`legacy: true`): extra tags, a locktime with no refund keys, or a hashlock with no keys.
+- `nutroot` only (`only: 'nutroot'`): leaves, or any `blindKeys`.
+- `nut10` only (`only: 'p2pk'`): extra tags, a locktime with no refund keys, or a hashlock with no keys.
 
 `nut10()` and `nutroot()` set one option each by hand, for kinds or shapes `lock()` does not cover.
 

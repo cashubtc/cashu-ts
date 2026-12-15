@@ -2152,7 +2152,7 @@ export class PaymentRequestBuilder {
     description(description: string): this;
     id(id: string): this;
     lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: {
-        legacy?: boolean;
+        only?: LockFamily;
     }): this;
     mintsPreferred(preferred?: boolean): this;
     nut10(option: NUT10Option): this;

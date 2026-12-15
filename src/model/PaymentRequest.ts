@@ -29,7 +29,7 @@ import { JSONInt } from '../utils/JSONInt';
 import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_P2PK_PUBKEYS } from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
-import type { LockBuilder } from '../wallet/LockBuilder';
+import type { LockBuilder, LockFamily } from '../wallet/LockBuilder';
 import { PaymentRequestTransportType } from '../wallet/types';
 import type {
   RawPaymentRequest,
@@ -859,29 +859,29 @@ export class PaymentRequestBuilder {
    * Sets the request's lock, replacing any set earlier.
    *
    * @remarks
-   * Writes both options: `nutroot` (v3 keysets) and `nut10` (pre-v3). `legacy: false` writes
-   * `nutroot` only, `legacy: true` writes `nut10` only. Wire `P2PKOptions` write `nut10` only.
+   * Writes both options: `nutroot` (v3 keysets) and `nut10` (pre-v3). `only: 'nutroot'` writes
+   * `nutroot` alone, `only: 'p2pk'` writes `nut10` alone. Wire `P2PKOptions` write `nut10` alone.
    * @throws If an option cannot express the lock.
    */
-  lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: { legacy?: boolean }): this {
+  lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: { only?: LockFamily }): this {
     if (opts !== undefined && (opts === null || typeof opts !== 'object')) {
       throw new CTSError('lock: options must be an object');
     }
-    const legacy = opts?.legacy;
-    if (legacy !== undefined && typeof legacy !== 'boolean') {
-      throw new CTSError('lock: legacy must be a boolean');
+    const only = opts?.only;
+    if (only !== undefined && only !== 'nutroot' && only !== 'p2pk') {
+      throw new CTSError("lock: only must be 'nutroot' or 'p2pk'");
     }
     const semantic = asLockOptions(lock);
     if (!semantic) {
-      if (legacy === false) {
-        throw new CTSError('lock: P2PKOptions are a nut10 lock, so legacy: false does not apply');
+      if (only === 'nutroot') {
+        throw new CTSError("lock: P2PKOptions are a nut10 lock, so only: 'nutroot' does not apply");
       }
       this._nut10 = p2pkOptionsToPRNut10(lock as P2PKOptions);
       this._nutroot = undefined;
       return this;
     }
-    const wantsNutroot = legacy !== true;
-    const wantsNut10 = legacy !== false;
+    const wantsNutroot = only !== 'p2pk';
+    const wantsNut10 = only !== 'nutroot';
     // Encode before writing, so a refused lock leaves the builder as it was.
     let nutroot: NutrootRequestOption | undefined;
     let nut10: NUT10Option | undefined;
