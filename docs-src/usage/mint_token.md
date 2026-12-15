@@ -159,6 +159,7 @@ const paid = checked.filter((quote) => quote.state === MintQuoteState.PAID);
 const preview = await wallet.prepareBatchMint(
   'bolt11',
   paid.map((quote) => ({ amount: quote.amount, quote })),
+  { privkey }, // the key the quotes are locked to, or an array with one per quote
 );
 
 const newProofs = await wallet.completeBatchMint(preview);

@@ -318,11 +318,12 @@ class Wallet {
    *   maintained implementation is the default Noble Curves based behavior exposed by
    *   `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, and
    *   compatibility and maintenance are the integrator's responsibility.
-   * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex; hash
-   *   the secret string as UTF-8, as `hashToCurveHex` does. The keyset id selects the curve (v3
-   *   `02…` ids are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native
-   *   implementation: a restore scan hashes every counter it visits, and the pure JS BLS hash
-   *   dominates that cost. Same support terms as `outputDataCreator`.
+   * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
+   *   `hashToCurveHex` does: hash the secret string as UTF-8, except a v3 secret, which is a point
+   *   in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids are
+   *   BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
+   *   restore scan hashes every counter it visits, and the pure JS BLS hash dominates that cost.
+   *   Same support terms as `outputDataCreator`.
    * @param options.requireSigDleq Fail mint/swap/melt responses when the mint advertises NUT-12
    *   support but omits DLEQ proofs on returned blinded signatures. This is a fail-fast consistency
    *   check, not protection against a malicious mint already consuming inputs or payments.

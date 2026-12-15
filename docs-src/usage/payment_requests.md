@@ -230,7 +230,8 @@ await wallet.ops.send(total, proofs).includeFees(true).run(); // payer covers th
 A request may require the token be locked to a spending condition (P2PK / HTLC). `toP2PKOptions()` reads that condition as wire `P2PKOptions`; convert with `p2pkToLockOptions()` and the wallet produces proofs locked exactly as the payee asked:
 
 ```typescript
-const opts = pr.toP2PKOptions(); // undefined = no lockable nut10 condition
+const opts = pr.toP2PKOptions(); // undefined = no nut10 option, or a kind this cannot build
+if (pr.nut10 && !opts) throw new Error(`unsupported lock kind: ${pr.nut10.kind}`);
 const builder = wallet.ops.send(pr.amountToSend(myMint), proofs);
 // Lock only when the request asks for it; otherwise send unlocked.
 if (opts) builder.asLocked(p2pkToLockOptions(opts));

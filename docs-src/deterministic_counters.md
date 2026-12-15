@@ -44,7 +44,8 @@ const nextCounter = await wallet.counters.peekNext('0111111'); // 128
 const { lastCounters } = await wallet.restoreAll();
 for (const [keysetId, last] of Object.entries(lastCounters)) {
   await wallet.counters.advanceToAtLeast(keysetId, last + 1);
-  await saveNextToDb(keysetId, last + 1);
+  // a no-op when the cursor is already ahead, so save what the wallet now holds
+  await saveNextToDb(keysetId, await wallet.counters.peekNext(keysetId));
 }
 
 // 5) Parallel keysets without mutation

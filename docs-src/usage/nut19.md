@@ -108,10 +108,17 @@ import { deserializeMintPreview, serializeMintPreview } from '@cashu/cashu-ts';
 
 const mintQuote = await wallet.checkMintQuoteBolt11(quoteId);
 
-const mintPreview = await wallet.prepareMint('bolt11', 64, mintQuote, undefined, {
-  type: 'deterministic',
-  counter: 0,
-});
+// privkey: the key the quote is locked to
+const mintPreview = await wallet.prepareMint(
+  'bolt11',
+  64,
+  mintQuote,
+  { privkey },
+  {
+    type: 'deterministic',
+    counter: 0,
+  },
+);
 
 // Persist the JSON-safe form, then rehydrate it to replay after a restart.
 const stored = JSON.stringify(serializeMintPreview(mintPreview));

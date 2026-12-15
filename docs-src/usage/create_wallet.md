@@ -181,7 +181,7 @@ The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)
 const wallet = new Wallet('http://localhost:3338', {
   hashToCurve: (secret, keysetId) =>
     isBlsKeyset(keysetId)
-      ? fastBlsHashToCurveHex(new TextEncoder().encode(secret))
+      ? fastBlsHashToCurveHex(hexToBytes(secret)) // a v3 secret is a point: hash its 33 bytes
       : hashToCurveHex(secret, keysetId),
 });
 ```
