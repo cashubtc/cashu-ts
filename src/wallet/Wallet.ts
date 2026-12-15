@@ -196,12 +196,29 @@ const MINT_QUOTE_SIGNATURE_INVALID_CODE = 20008;
  * The complete-step options a one-shot send or receive config implies.
  */
 function completeSwapOptionsFrom(
-  config?: Pick<SendConfig, 'scriptPath' | 'preimage'>,
+  config?: Pick<SendConfig, 'privkey' | 'scriptPath' | 'preimage'>,
 ): CompleteSwapOptions | undefined {
+  const privkey = config?.privkey;
   const scriptPath = config?.scriptPath?.length ? config.scriptPath : undefined;
   const preimage = config?.preimage;
-  if (!scriptPath && preimage === undefined) return undefined;
-  return { ...(scriptPath && { scriptPath }), ...(preimage !== undefined && { preimage }) };
+  if (privkey === undefined && !scriptPath && preimage === undefined) return undefined;
+  return {
+    ...(privkey !== undefined && { privkey }),
+    ...(scriptPath && { scriptPath }),
+    ...(preimage !== undefined && { preimage }),
+  };
+}
+
+/**
+ * The complete-step options a one-shot melt config implies.
+ */
+function completeMeltOptionsFrom(
+  config?: Pick<MeltProofsConfig, 'privkey' | 'scriptPath'>,
+): CompleteMeltOptions | undefined {
+  const privkey = config?.privkey;
+  const scriptPath = config?.scriptPath?.length ? config.scriptPath : undefined;
+  if (privkey === undefined && !scriptPath) return undefined;
+  return { ...(privkey !== undefined && { privkey }), ...(scriptPath && { scriptPath }) };
 }
 
 /**
@@ -1531,7 +1548,7 @@ class Wallet {
     // Prepare and complete the send
     const txn = await this.prepareSwapToReceive(token, config, outputType);
     // no abort
-    const { keep } = await this.completeSwap(txn, config?.privkey, completeSwapOptionsFrom(config));
+    const { keep } = await this.completeSwap(txn, completeSwapOptionsFrom(config));
     return keep;
   }
 
@@ -1822,11 +1839,7 @@ class Wallet {
       outputConfig,
     );
     // no abort
-    const result = await this.completeSwap(
-      preview,
-      config?.privkey,
-      completeSwapOptionsFrom(config),
-    );
+    const result = await this.completeSwap(preview, completeSwapOptionsFrom(config));
     // One-shot callers never see the split, so keep is the full remainder.
     return { ...result, keep: [...result.keep, ...unselected] };
   }
@@ -1988,13 +2001,12 @@ class Wallet {
    * ```
    *
    * @param swapPreview With metadata for swap transaction.
-   * @param privkey The private key(s) for signing.
+   * @param options The `privkey`, script path plans or preimage to sign with, and `signal`.
    * @returns SendResponse with keep/send proofs. `keep` is only what the swap produced.
    * @throws {@link StaleKeysetError} If the mint rejects the outputs' keyset.
    */
   async completeSwap(
     swapPreview: SwapPreview,
-    privkey?: string | string[],
     options?: CompleteSwapOptions,
   ): Promise<SendResponse> {
     this.assertPreviewMint(swapPreview);
@@ -2002,7 +2014,7 @@ class Wallet {
     const sendOutputs: OutputDataLike[] = swapPreview.sendOutputs ? swapPreview.sendOutputs : [];
 
     // Witnesses stay on the preview, so a retry of this object replays the same signatures.
-    const { inputs } = await this.signSwapPreview(swapPreview, privkey, options);
+    const { inputs } = await this.signSwapPreview(swapPreview, options);
     if (!Object.isFrozen(swapPreview)) swapPreview.inputs = inputs;
 
     // Create swap transaction
@@ -2058,14 +2070,16 @@ class Wallet {
    * Signatures are random, so a preview persisted unsigned signs afresh on replay and misses the
    * mint's NUT-19 cache. Persist the signed copy. Inputs that are already signed are left alone.
    * @param swapPreview The preview to sign.
-   * @param privkey The private key(s) for signing. A bearer v3 input needs none.
+   * @param options The `privkey`, script path plans or preimage to sign with. A bearer v3 input
+   *   needs none.
    * @returns The preview with its input witnesses attached.
    */
   async signSwapPreview(
     swapPreview: SwapPreview,
-    privkey?: string | string[],
     options?: CompleteSwapOptions,
   ): Promise<SwapPreview> {
+    this.failIfPositionalKey(options);
+    const privkey = options?.privkey;
     this.throwIfAborted(options?.signal);
     this.failIf(!Array.isArray(swapPreview?.inputs), 'signSwapPreview: preview has no inputs');
     const keepOutputs: OutputDataLike[] = swapPreview.keepOutputs ?? [];
@@ -4617,11 +4631,7 @@ class Wallet {
   ): Promise<MeltProofsResponse<TQuote>> {
     const meltTxn = await this.prepareMelt(method, meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<TQuote>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<TQuote>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4645,11 +4655,7 @@ class Wallet {
     this.requireSupport('melt', 'bolt11');
     const meltTxn = await this.prepareMelt('bolt11', meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<MeltQuoteBolt11Response>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<MeltQuoteBolt11Response>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4673,11 +4679,7 @@ class Wallet {
     this.requireSupport('melt', 'bolt12');
     const meltTxn = await this.prepareMelt('bolt12', meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<MeltQuoteBolt12Response>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<MeltQuoteBolt12Response>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4740,9 +4742,10 @@ class Wallet {
       feeIndex,
     });
     // no abort
-    const response = await this.completeMelt<MeltQuoteOnchainResponse>(meltTxn, config?.privkey, {
-      ...(config?.scriptPath?.length && { scriptPath: config.scriptPath }),
-    });
+    const response = await this.completeMelt<MeltQuoteOnchainResponse>(
+      meltTxn,
+      completeMeltOptionsFrom(config),
+    );
     return response;
   }
 
@@ -4898,6 +4901,16 @@ class Wallet {
   }
 
   /**
+   * Refuses a key in the options slot, which is where v4 took it positionally.
+   */
+  private failIfPositionalKey(options: unknown): void {
+    this.failIf(
+      typeof options === 'string' || Array.isArray(options),
+      'The signing key is now passed in options: { privkey } (see the v5 migration guide)',
+    );
+  }
+
+  /**
    * Refuses a melt that would spend through a hashlock.
    *
    * @remarks
@@ -4924,8 +4937,8 @@ class Wallet {
    * Use with a `MeltPreview` returned from `prepareMelt()`. This method lets you sign P2PK locked
    * proofs before melting. If the payment is pending or unpaid, the change array will be empty.
    * @param meltPreview The preview from prepareMelt().
-   * @param privkey The private key(s) for signing.
-   * @param options Optional override to request NUT-06 asynchronous melt or method-specific fields.
+   * @param options The `privkey` or script path plans to sign with, plus NUT-06 asynchronous melt
+   *   and method-specific fields.
    * @returns Updated MeltProofsResponse.
    * @throws If melt fails or signatures don't match output count.
    * @throws {@link StaleKeysetError} If the mint rejects the outputs' keyset.
@@ -4934,10 +4947,11 @@ class Wallet {
    */
   async completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(
     meltPreview: MeltPreview<TQuote>,
-    privkey?: string | string[],
     options?: CompleteMeltOptions,
   ): Promise<MeltProofsResponse<TQuote>> {
+    this.failIfPositionalKey(options);
     const completeOptions: CompleteMeltOptions = options ?? {};
+    const privkey = completeOptions.privkey;
     this.failIfMeltRevealsPreimage(meltPreview.inputs, completeOptions);
 
     this.assertPreviewMint(meltPreview);

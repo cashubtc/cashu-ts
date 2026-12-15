@@ -729,21 +729,25 @@ If you only need one of the two values, destructure just that field — `const {
 
 ---
 
-## `completeMelt` no longer accepts a boolean third argument
+## The complete steps take one options object
 
-`Wallet.completeMelt`'s deprecated boolean `preferAsync` parameter is removed. Pass the option on the `CompleteMeltOptions` object instead.
+`completeSwap`, `signSwapPreview` and `completeMelt` took the signing key as a second positional argument and everything else in a third. The key now sits in the options with the script path plans and preimage, so a complete step takes the same fields as the prepare step before it, and each is `(preview, options?)` like `completeMint`. `completeMelt`'s deprecated boolean `preferAsync` argument is removed too.
 
 ### Migration
 
 ```ts
 // Before
+await wallet.completeSwap(preview, privkey);
+await wallet.signSwapPreview(preview, undefined, { scriptPath });
 await wallet.completeMelt(meltPreview, privkey, true);
 
 // After
-await wallet.completeMelt(meltPreview, privkey, { preferAsync: true });
+await wallet.completeSwap(preview, { privkey });
+await wallet.signSwapPreview(preview, { scriptPath });
+await wallet.completeMelt(meltPreview, { privkey, preferAsync: true });
 ```
 
-Calls that already pass a `CompleteMeltOptions` object (or omit the third argument) need no change.
+A call that passes only the preview needs no change. A key left in the second slot throws.
 
 ---
 

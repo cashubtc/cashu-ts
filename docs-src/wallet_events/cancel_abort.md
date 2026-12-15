@@ -69,7 +69,7 @@ const { keep, send } = await wallet.ops.send(5, myProofs).signal(ac.signal).run(
 // cancelled complete can be retried with the same preview (NUT-19 replay) or restored (NUT-09).
 const { preview, unselected } = await wallet.ops.send(5, myProofs).prepare();
 returnToStore(unselected); // the swap does not touch these
-const result = await wallet.completeSwap(preview, undefined, { signal: ac.signal });
+const result = await wallet.completeSwap(preview, { signal: ac.signal });
 ```
 
 `completeMint`, `completeBatchMint` and `completeMelt` take the signal the same way. Lazy key fetches inside the keychain are not covered; they are single idempotent GETs bounded by the request timeout.

@@ -101,7 +101,7 @@ const completeLosingResponse = async (
   preview: SwapPreview,
   privkey?: string,
 ): Promise<void> => {
-  await expect(wallet.completeSwap(preview, privkey)).rejects.toThrow('response lost');
+  await expect(wallet.completeSwap(preview, { privkey: privkey })).rejects.toThrow('response lost');
 };
 
 const witnessOnWire = (body: string) => (JSON.parse(body) as { inputs: Proof[] }).inputs[0].witness;
@@ -147,7 +147,7 @@ describe('swap preview replay', () => {
     const { wallet, bodies } = walletCapturingSwaps(legacyId);
     const { preview } = await wallet.prepareSwapToSend(1, [locked(createP2PKsecret(pub(2)))]);
 
-    const signed = await wallet.signSwapPreview(preview, priv(2));
+    const signed = await wallet.signSwapPreview(preview, { privkey: priv(2) });
     const stored = persist(signed);
     await completeLosingResponse(wallet, restore(stored));
     await completeLosingResponse(wallet, restore(stored), priv(2));
@@ -161,7 +161,7 @@ describe('swap preview replay', () => {
     const secret = createP2PKsecret(pub(2), [['sigflag', 'SIG_ALL']]);
     const { preview } = await wallet.prepareSwapToSend(1, [locked(secret)]);
 
-    const signed = await wallet.signSwapPreview(preview, priv(2));
+    const signed = await wallet.signSwapPreview(preview, { privkey: priv(2) });
     await completeLosingResponse(wallet, restore(persist(signed)));
     await completeLosingResponse(wallet, restore(persist(signed)));
 
@@ -204,7 +204,7 @@ describe('swap preview replay', () => {
     const { secret, spendInfo } = deriveReceiverKeyedSecret({ receiverKey: pub(2) });
     const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, spendInfo)]);
 
-    const signed = await wallet.signSwapPreview(preview, priv(2));
+    const signed = await wallet.signSwapPreview(preview, { privkey: priv(2) });
     await completeLosingResponse(wallet, restore(persist(signed)));
 
     expect(bodies).toHaveLength(1);
@@ -224,9 +224,9 @@ describe('swap preview replay', () => {
     );
     const options = { scriptPath: [{ secret, leafIndex: 0, cosign }] };
 
-    const signed = await wallet.signSwapPreview(preview, undefined, options);
-    await expect(wallet.completeSwap(signed, undefined, options)).rejects.toThrow('response lost');
-    await expect(wallet.completeSwap(signed, undefined, options)).rejects.toThrow('response lost');
+    const signed = await wallet.signSwapPreview(preview, options);
+    await expect(wallet.completeSwap(signed, options)).rejects.toThrow('response lost');
+    await expect(wallet.completeSwap(signed, options)).rejects.toThrow('response lost');
 
     expect(cosign).toHaveBeenCalledTimes(1);
     expect(witnessOnWire(bodies[0])).toBeDefined();
@@ -271,7 +271,7 @@ describe('swap preview replay', () => {
       [legacyId, htlc],
     ] as const) {
       const late = await witnesses(id, proof, async (w) =>
-        w.completeSwap(await w.prepareSwapToReceive([proof]), priv(2), { preimage }),
+        w.completeSwap(await w.prepareSwapToReceive([proof]), { privkey: priv(2), preimage }),
       );
       expect(late.preimage).toBe(preimage);
     }
@@ -375,7 +375,7 @@ describe('swap preview replay', () => {
   test('a P2PK witness survives into a new transaction, since it signs the secret', async () => {
     const { wallet } = walletCapturingSwaps(legacyId);
     const { preview } = await wallet.prepareSwapToSend(1, [locked(createP2PKsecret(pub(2)))]);
-    const signed = await wallet.signSwapPreview(preview, priv(2));
+    const signed = await wallet.signSwapPreview(preview, { privkey: priv(2) });
 
     const { preview: next } = await wallet.prepareSwapToSend(1, signed.inputs);
 
@@ -388,10 +388,10 @@ describe('swap preview replay', () => {
     const ac = new AbortController();
     ac.abort();
 
-    await expect(
-      wallet.signSwapPreview(preview, undefined, { signal: ac.signal }),
-    ).rejects.toBeInstanceOf(CallerAbortError);
-    await expect(wallet.completeSwap(preview, undefined, { signal: ac.signal })).rejects.toThrow(
+    await expect(wallet.signSwapPreview(preview, { signal: ac.signal })).rejects.toBeInstanceOf(
+      CallerAbortError,
+    );
+    await expect(wallet.completeSwap(preview, { signal: ac.signal })).rejects.toThrow(
       CallerAbortError,
     );
 
@@ -406,7 +406,7 @@ describe('swap preview replay', () => {
     ac.abort();
 
     await expect(
-      wallet.signSwapPreview(preview, priv(2), { signal: ac.signal }),
+      wallet.signSwapPreview(preview, { privkey: priv(2), signal: ac.signal }),
     ).rejects.toBeInstanceOf(CallerAbortError);
   });
 
@@ -435,7 +435,7 @@ describe('swap preview replay', () => {
     const { wallet, bodies } = walletCapturingSwaps(legacyId);
     const { preview } = await wallet.prepareSwapToSend(1, [locked(createP2PKsecret(pub(2)))]);
 
-    const signed = Object.freeze(await wallet.signSwapPreview(preview, priv(2)));
+    const signed = Object.freeze(await wallet.signSwapPreview(preview, { privkey: priv(2) }));
     await completeLosingResponse(wallet, signed, priv(2));
     await completeLosingResponse(wallet, signed, priv(2));
 

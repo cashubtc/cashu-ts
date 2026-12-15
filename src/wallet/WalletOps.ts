@@ -1138,7 +1138,8 @@ export class MeltBuilder<
 
     // Step 2, sign if needed and complete the melt
     // no abort
-    return this.wallet.completeMelt(preview, this.config.privkey, {
+    return this.wallet.completeMelt(preview, {
+      ...(this.config.privkey !== undefined && { privkey: this.config.privkey }),
       ...(this.config.scriptPath && { scriptPath: this.config.scriptPath }),
     });
   }

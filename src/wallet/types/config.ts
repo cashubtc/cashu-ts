@@ -374,6 +374,10 @@ export type MeltProofsConfig = {
 
 export type CompleteSwapOptions = {
   /**
+   * The private key(s) to sign locked inputs with.
+   */
+  privkey?: string | string[];
+  /**
    * Script path spends for v3 inputs, evaluated when each transaction input digest exists.
    */
   scriptPath?: ScriptPathPlan[];
@@ -389,6 +393,10 @@ export type CompleteSwapOptions = {
 };
 
 export type CompleteMeltOptions = {
+  /**
+   * The private key(s) to sign locked inputs with.
+   */
+  privkey?: string | string[];
   preferAsync?: boolean;
   /**
    * Method-specific fields merged into the melt request. Keys that collide with the prepared
