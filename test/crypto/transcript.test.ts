@@ -420,7 +420,7 @@ describe('transaction transcript (vectors)', () => {
     );
     expect(found.size).toBe(secrets.length);
     for (const output of vectors.nut13_v3.outputs) {
-      expect(bytesToHex(found.get(output.secret) as Uint8Array)).toBe(output.secret_key);
+      expect(found.get(output.secret)).toBe(output.secret_key);
     }
     expect(found.has('02'.padEnd(66, 'f'))).toBe(false);
   });

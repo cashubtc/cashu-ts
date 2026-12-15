@@ -582,10 +582,10 @@ export async function createQuoteLockKeyPair(
   mintPubkey: string | undefined,
   reserveQuoteCounter: () => Promise<number>,
 ): Promise<{ pubkey: string; privkey: string }> {
-  const privkey =
-    seed && mintPubkey
-      ? deriveQuoteLockKey(seed, mintPubkey, await reserveQuoteCounter())
-      : createRandomSecretKey();
+  if (seed && mintPubkey) {
+    return deriveQuoteLockKey(seed, mintPubkey, await reserveQuoteCounter());
+  }
+  const privkey = createRandomSecretKey();
   return { pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)), privkey: bytesToHex(privkey) };
 }
 
@@ -627,10 +627,7 @@ export async function scanQuoteLockKey(
   const seed = state.seed;
   const mintPubkey = quoteLockScanScope(publishedMintPubkey, options, state.logger);
   const derive = mintPubkey
-    ? (counter: number) => {
-        const privkey = deriveQuoteLockKey(seed, mintPubkey, counter);
-        return { pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)), privkey: bytesToHex(privkey) };
-      }
+    ? (counter: number) => deriveQuoteLockKey(seed, mintPubkey, counter)
     : createKeyPairDeriver(seed, 'QuoteLock');
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
   const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;

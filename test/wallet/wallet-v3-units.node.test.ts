@@ -49,11 +49,11 @@ describe('Wallet quote lock keys', () => {
     const wallet = new Wallet(mintUrl, { unit: 'sat', bip39seed: SEED });
     await wallet.loadMint();
     const first = await wallet.createQuoteLockKey();
-    expect(bytesToHex(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0))).toBe(first.privkey);
+    expect(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0).privkey).toBe(first.privkey);
     expect(bytesToHex(getPubKeyFromPrivKey(hexToBytes(first.privkey)))).toBe(first.pubkey);
     // The counter moved: the next key is a different derivation.
     const second = await wallet.createQuoteLockKey();
-    expect(bytesToHex(deriveQuoteLockKey(SEED, MINT_PUBKEY, 1))).toBe(second.privkey);
+    expect(deriveQuoteLockKey(SEED, MINT_PUBKEY, 1).privkey).toBe(second.privkey);
   });
 
   test('createQuoteLockKey is random without a seed', async () => {
@@ -85,12 +85,12 @@ describe('Wallet quote lock keys', () => {
     const seen: OperationCounters[] = [];
     wallet.on.countersReserved((p) => seen.push(p));
     const throwaway = await wallet.createQuoteLockKey({ random: true });
-    expect(throwaway.privkey).not.toBe(bytesToHex(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0)));
+    expect(throwaway.privkey).not.toBe(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0).privkey);
     expect(bytesToHex(getPubKeyFromPrivKey(hexToBytes(throwaway.privkey)))).toBe(throwaway.pubkey);
     expect(seen).toEqual([]);
     // The counter did not move: the next seeded key still derives at 0.
     const first = await wallet.createQuoteLockKey();
-    expect(bytesToHex(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0))).toBe(first.privkey);
+    expect(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0).privkey).toBe(first.privkey);
   });
 
   test('a seeded wallet refuses to derive at a mint with no NUT-06 pubkey unless random', async () => {
@@ -108,10 +108,8 @@ describe('Wallet quote lock keys', () => {
     const wallet = new Wallet(mintUrl, { unit: 'sat', bip39seed: SEED });
     await wallet.loadMint();
     const expected = deriveQuoteLockKey(SEED, MINT_PUBKEY, 3);
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(expected));
-    await expect(wallet.recoverQuoteLockKey(pubkey.toUpperCase())).resolves.toBe(
-      bytesToHex(expected),
-    );
+    const pubkey = expected.pubkey;
+    await expect(wallet.recoverQuoteLockKey(pubkey.toUpperCase())).resolves.toBe(expected.privkey);
     // A pubkey this seed never derived scans to nothing rather than guessing.
     const foreign = bytesToHex(getPubKeyFromPrivKey(hexToBytes('22'.repeat(32))));
     await expect(wallet.recoverQuoteLockKey(foreign)).resolves.toBeUndefined();
@@ -143,8 +141,7 @@ describe('Wallet quote lock keys', () => {
     await wallet.loadMint();
     const events: OperationCounters[] = [];
     wallet.on.countersReserved((e) => events.push(e));
-    const pubkeyAt = (counter: number) =>
-      bytesToHex(getPubKeyFromPrivKey(deriveQuoteLockKey(SEED, MINT_PUBKEY, counter)));
+    const pubkeyAt = (counter: number) => deriveQuoteLockKey(SEED, MINT_PUBKEY, counter).pubkey;
 
     // Below the counter: nothing moves and nothing is reported.
     await wallet.recoverQuoteLockKey(pubkeyAt(1));
@@ -167,12 +164,12 @@ describe('Wallet quote lock keys', () => {
     const events: OperationCounters[] = [];
     wallet.on.countersReserved((e) => events.push(e));
     const expected = deriveQuoteLockKey(SEED, former, 2);
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(expected));
+    const pubkey = expected.pubkey;
     // The current identity never derived it.
     await expect(wallet.recoverQuoteLockKey(pubkey)).resolves.toBeUndefined();
     await expect(
       wallet.recoverQuoteLockKey(pubkey, { mintPubkey: former.toUpperCase() }),
-    ).resolves.toBe(bytesToHex(expected));
+    ).resolves.toBe(expected.privkey);
     // The former identity's cursor moves; the current one is untouched.
     expect(events).toEqual([{ counterKey: quoteCounterKey(former), start: 0, count: 3, next: 3 }]);
     expect(await wallet.counters.peekNext(quoteCounterKey(MINT_PUBKEY))).toBe(0);
@@ -190,7 +187,7 @@ describe('Wallet quote lock keys', () => {
     await expect(wallet.recoverQuoteLockKey(lost.pubkey, { derivation: 'bip32' })).resolves.toBe(
       lost.privkey,
     );
-    const hmacKey = bytesToHex(getPubKeyFromPrivKey(deriveQuoteLockKey(SEED, MINT_PUBKEY, 0)));
+    const hmacKey = deriveQuoteLockKey(SEED, MINT_PUBKEY, 0).pubkey;
     await expect(
       wallet.recoverQuoteLockKey(hmacKey, { derivation: 'bip32' }),
     ).resolves.toBeUndefined();
@@ -212,21 +209,21 @@ describe('Wallet quote lock keys', () => {
     await expect(bip32({ minCounter: 1501, maxCounter: 1600 })).resolves.toBeUndefined();
 
     const hmac = deriveQuoteLockKey(SEED, MINT_PUBKEY, 1500);
-    const hmacPubkey = bytesToHex(getPubKeyFromPrivKey(hmac));
+    const hmacPubkey = hmac.pubkey;
     await expect(wallet.recoverQuoteLockKey(hmacPubkey)).resolves.toBeUndefined();
     await expect(
       wallet.recoverQuoteLockKey(hmacPubkey, { minCounter: 1500, maxCounter: 1500 }),
-    ).resolves.toBe(bytesToHex(hmac));
+    ).resolves.toBe(hmac.privkey);
     expect(await wallet.counters.peekNext(quoteCounterKey(MINT_PUBKEY))).toBe(1501);
 
     // With no maxCounter the scan runs 1024 counters from minCounter.
     const further = deriveQuoteLockKey(SEED, MINT_PUBKEY, 2100);
-    const furtherPubkey = bytesToHex(getPubKeyFromPrivKey(further));
+    const furtherPubkey = further.pubkey;
     await expect(
       wallet.recoverQuoteLockKey(furtherPubkey, { minCounter: 1000 }),
     ).resolves.toBeUndefined();
     await expect(wallet.recoverQuoteLockKey(furtherPubkey, { minCounter: 1100 })).resolves.toBe(
-      bytesToHex(further),
+      further.privkey,
     );
   });
 
