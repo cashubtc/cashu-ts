@@ -20,6 +20,7 @@ import {
   type MeltQuoteBolt11Response,
   type MintQuoteBolt11Response,
   type Proof,
+  type SerializedBatchMintPreview,
   type SerializedMintPreview,
   type SerializedOutputData,
   type SerializedProof,
@@ -188,8 +189,24 @@ describe('batch mint preview serde', () => {
       legacySignatures: [null, 'legacy'],
     });
     expect(() =>
-      deserializeBatchMintPreview({ ...serializeBatchMintPreview(preview), amounts: ['x'] }),
+      deserializeBatchMintPreview({ ...serializeBatchMintPreview(preview), amounts: ['x', '2'] }),
     ).toThrow(/^Invalid SerializedBatchMintPreview: /);
+  });
+
+  test('rejects a list that does not have one entry per quote', () => {
+    const stored: SerializedBatchMintPreview = {
+      method: 'bolt11',
+      quotes: ['a', 'b'],
+      amounts: ['1', '2'],
+      outputData: [],
+    };
+    expect(deserializeBatchMintPreview(stored).quotes).toHaveLength(2);
+    const short = { amounts: ['1'], signatures: [null], legacySignatures: ['x', null, null] };
+    for (const [field, list] of Object.entries(short)) {
+      expect(() => deserializeBatchMintPreview({ ...stored, [field]: list })).toThrow(
+        `Invalid SerializedBatchMintPreview: ${field} must have one entry per quote`,
+      );
+    }
   });
 });
 

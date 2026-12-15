@@ -994,8 +994,9 @@ function checkedNutrootRequest(option: NutrootRequestOption): NutrootRequestOpti
   const nutroot: NutrootRequestOption = {
     receiverKey: normalizeSecpPubkey(option.receiverKey),
     ...(option.leaves?.length && { leaves: [...option.leaves] }),
+    // A set: the reader bounds this list by the tree's distinct keys.
     ...(option.blindKeys?.length && {
-      blindKeys: option.blindKeys.map((k) => normalizeSecpPubkey(k)),
+      blindKeys: [...new Set(option.blindKeys.map((k) => normalizeSecpPubkey(k)))],
     }),
   };
   if ((nutroot.leaves?.length ?? 0) > NUTROOT_MAX_TREE_LEAVES) {
