@@ -78,7 +78,7 @@ export type CashuNip07Api = {
   /**
    * Whether the extension can sign a nutroot transaction at all.
    */
-  canSign(nostr: Nip07Like): boolean;
+  canSignTransaction(nostr: Nip07Like): boolean;
   /**
    * Whether the extension can sign a NUT-11 secret at all.
    */
@@ -116,7 +116,7 @@ export type CashuNip07Api = {
    * verbatim (matched by x-coordinate; a blinded slot never matches), it is not already held, and
    * one more signature meets `n`.
    */
-  completes(option: LeafSpendOption, pubkey: string): boolean;
+  completesLeaf(option: LeafSpendOption, pubkey: string): boolean;
   /**
    * The private keys and mints of a NIP-60 wallet event, decrypted by the extension.
    *
@@ -192,7 +192,7 @@ export const CashuNip07: CashuNip07Api = {
     return normalizeSecpPubkey(`02${pubkey}`);
   },
 
-  canSign(nostr) {
+  canSignTransaction(nostr) {
     return Boolean(nostr.nip60?.signTransaction ?? nostr.signSchnorr);
   },
 
@@ -285,7 +285,7 @@ export const CashuNip07: CashuNip07Api = {
       signDigest(nostr, digest, transactionMessage, inputContainer, 'a mint quote');
   },
 
-  completes(option, pubkey) {
+  completesLeaf(option, pubkey) {
     const x = xOnly(pubkey);
     const leaf = option.leaf;
     if (leaf.type === 'commit' || leaf.type === 'unknown') return false;

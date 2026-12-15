@@ -31,13 +31,13 @@ const signed = await CashuNip07.signP2PK(nostr, proofs);
 
 Adds the extension's signature to every `SIG_INPUTS` proof that lists its key and does not already carry its signature. `nip60.signSecret` (or its older name `signString`) is preferred, and its reply is checked against the secret's hash and the extension's key; `signSchnorr` over the hash is the fallback. `SIG_ALL` proofs are skipped (that message covers the transaction: use the SigAll package), blinded (P2BK) keys never match, and v3 proofs pass through untouched, so one call serves a mixed token.
 
-## Nutroot proofs (v3 keysets): `completes` and `cosign`
+## Nutroot proofs (v3 keysets): `completesLeaf` and `cosign`
 
 The extension signs with its own key only, so it can help only where that key appears verbatim in a leaf, eg an unblinded refund or multisig leaf. Blinded leaf keys and the key path (receiver-keyed or tweaked) never match. A lock to a single key takes the key path by default, so a sender locking to an extension's key builds the lock with [`scriptOnly()`](../wallet_ops/lock_builder.md).
 
 ```ts
 const [{ script }] = wallet.spendOptions([proof]);
-const leaf = script.find((o) => CashuNip07.completes(o, pubkey)); // one more signature satisfies it
+const leaf = script.find((o) => CashuNip07.completesLeaf(o, pubkey)); // one more signature satisfies it
 if (leaf) {
   await wallet.ops
     .receive([proof])

@@ -108,7 +108,8 @@ export class WalletOps {
     }
     // An unlocked request may use any keyset; a locked one is tied to this wallet's keyset.
     const send = (family?: LockFamily) => {
-      const builder = new SendBuilder(wallet, base.add(fee), proofs, family, true);
+      const builder = new SendBuilder(wallet, base.add(fee), proofs);
+      requestTerms.set(builder, { lockFamily: family });
       if (family) builder.keyset(wallet.keysetId);
       return builder.includeFees(true);
     };
@@ -170,6 +171,9 @@ export class WalletOps {
   }
 }
 
+// Terms a NUT-18 payment request fixed on its builder; set by `sendToRequest` only.
+const requestTerms = new WeakMap<SendBuilder, { lockFamily?: LockFamily }>();
+
 /**
  * Builder for composing a send or swap.
  *
@@ -202,18 +206,10 @@ export class SendBuilder {
   private offlineClose?: { requireDleq: boolean };
   private amount: Amount;
 
-  /**
-   * @param lockFamily Set by `sendToRequest`: the keyset family the request was negotiated for
-   *   (NUT-18). `keyset()` then refuses an id from the other family.
-   * @param fromRequest Set by `sendToRequest`: the request's own terms (its lock, and selection net
-   *   of input fees) are then fixed, and chaining cannot replace them.
-   */
   constructor(
     private wallet: Wallet,
     amount: AmountLike,
     private proofs: ProofLike[],
-    private lockFamily?: LockFamily,
-    private fromRequest = false,
   ) {
     this.amount = Amount.from(amount);
   }
@@ -222,7 +218,7 @@ export class SendBuilder {
    * Guards a send output the payment request itself asked for (NUT-18).
    */
   private assertSendOutputMutable(): void {
-    if (this.fromRequest && this.sendOT) {
+    if (requestTerms.has(this) && this.sendOT) {
       throw new CTSError(
         'the payment request mandates this send output; it cannot be replaced by chaining',
       );
@@ -350,7 +346,7 @@ export class SendBuilder {
    */
   includeFees(on = true) {
     // A payment request is settled net of input fees (NUT-18), so the payee nets the amount asked.
-    if (this.fromRequest && !on) {
+    if (requestTerms.has(this) && !on) {
       throw new CTSError(
         'a payment request is sent net of input fees; includeFees cannot be disabled',
       );
@@ -366,7 +362,8 @@ export class SendBuilder {
    */
   keyset(id: string) {
     // The lock encoding was negotiated for one family (NUT-18); the other would re-encode it.
-    if (this.lockFamily && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== this.lockFamily) {
+    const family = requestTerms.get(this)?.lockFamily;
+    if (family && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
       throw new CTSError(
         `keyset ${id} is not in the family this payment request was negotiated for`,
       );
