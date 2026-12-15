@@ -19,7 +19,7 @@ export {
   nutrootToLockOptions,
   p2pkToLockOptions,
   type CashuLockOptions,
-} from './wallet/lock';
+} from './model/lock';
 export { type SelectProofs, selectProofsRGLI, selectProofsRotating } from './wallet/SelectProofs';
 export {
   serializeSwapPreview,

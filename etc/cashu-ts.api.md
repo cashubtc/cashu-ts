@@ -1939,13 +1939,14 @@ export interface OutputConfig {
 
 // @public (undocumented)
 export class OutputData implements OutputDataLike {
-    constructor(blindedMessage: SerializedBlindedMessage, blindingFactor: bigint, secret: Uint8Array, ephemeralE?: string, secretKey?: Uint8Array, spendInfo?: SpendInfo);
+    constructor(blindedMessage: SerializedBlindedMessage, blindingFactor: bigint, secret: Uint8Array, ephemeralE?: string, spendInfo?: SpendInfo);
     // (undocumented)
     blindedMessage: SerializedBlindedMessage;
     // (undocumented)
     blindingFactor: bigint;
     // (undocumented)
     static createDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
+    static createLockedData(lock: CashuLockOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     static createNutrootData(options: NutrootOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createP2PKData(p2pk: P2PKOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
@@ -1963,7 +1964,6 @@ export class OutputData implements OutputDataLike {
     ephemeralE?: string;
     // (undocumented)
     secret: Uint8Array;
-    secretKey?: Uint8Array;
     static serialize(output: OutputDataLike): SerializedOutputData;
     spendInfo?: SpendInfo;
     static sumOutputAmounts(outputs: OutputDataLike[]): Amount;
@@ -1973,18 +1973,11 @@ export class OutputData implements OutputDataLike {
 
 // @public
 export interface OutputDataCreator {
-    // (undocumented)
     createDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
-    // (undocumented)
-    createP2PKData(p2pk: P2PKOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
-    // (undocumented)
+    createLockedData(lock: CashuLockOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
     createRandomData(amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
     // (undocumented)
     createSingleDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keysetId: string): OutputDataLike;
-    // (undocumented)
-    createSingleP2PKData(p2pk: P2PKOptions, amount: AmountLike, keysetId: string, eBytes?: Uint8Array): OutputDataLike;
-    // (undocumented)
-    createSingleRandomData(amount: AmountLike, keysetId: string): OutputDataLike;
 }
 
 // @public

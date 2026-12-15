@@ -8,9 +8,8 @@ import {
 } from '../crypto';
 import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from '../model/lock';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
-
-import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 
 /**
  * Runs the real encoder's normalization, tag encoding, and secret-length checks, without its key

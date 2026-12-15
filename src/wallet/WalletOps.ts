@@ -1,6 +1,7 @@
 import { attachHTLCPreimage, isBlsKeyset } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
+import { nutrootToLockOptions, p2pkToLockOptions, type CashuLockOptions } from '../model/lock';
 import { type OutputDataLike, type OutputDataFactory } from '../model/OutputData';
 import type { PaymentRequest } from '../model/PaymentRequest';
 import {
@@ -16,7 +17,6 @@ import type { ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 
 import { assertQuoteUnit } from './_internal';
-import { nutrootToLockOptions, p2pkToLockOptions, type CashuLockOptions } from './lock';
 import { LockBuilder, type LockFamily } from './LockBuilder';
 import {
   type OutputType,

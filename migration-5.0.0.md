@@ -471,6 +471,34 @@ calls reintroduces the window this closes.
 
 ---
 
+## `OutputDataCreator` builds locked outputs with `createLockedData`
+
+Only affects you if you implement `OutputDataCreator` or call one directly. Locked outputs now go through the creator on every keyset, so the interface takes the lock itself and the keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it. `createP2PKData`, `createSingleP2PKData` and `createSingleRandomData` leave the interface (the wallet never called the two singles); the `OutputData` statics of those names stay.
+
+### Migration
+
+```ts
+class MyCreator implements OutputDataCreator {
+  // New: replaces createP2PKData and createSingleP2PKData.
+  createLockedData(
+    lock: CashuLockOptions,
+    amount: AmountLike,
+    keyset: HasKeysetKeys,
+    customSplit?: AmountLike[],
+  ) {
+    return OutputData.createLockedData(lock, amount, keyset, customSplit);
+  }
+
+  // Delete createSingleRandomData; the other methods are unchanged.
+}
+```
+
+Code that called `creator.createP2PKData(p2pk, ...)` directly passes `p2pkToLockOptions(p2pk)` to `createLockedData`, which then also serves v3 keysets where the lock fits. `OutputData.createLockedData` refuses a lock the keyset cannot express; the mint checks (listed leaf types, NUT-11/14 support) are the wallet's, so run `wallet.validateLock` first when building outputs outside it.
+
+The wallet now checks what a creator returns and refuses outputs that are not what it asked for (see the `OutputDataCreator` TSDoc). On a v3 keyset every creator output must carry `spendInfo`, which is what makes the proof spendable: code that stores outputs between building and minting must keep it (`OutputData.serialize` does).
+
+---
+
 ## Counter keys are not always keyset ids: `OperationCounters.keysetId` is now `counterKey`
 
 Seeded wallets reserve mint quote lock counters (see the locked-quotes section above) under one key per mint, `quoteCounterKey(mintPubkey)` (`'mint-quote-lock:<NUT-06 pubkey>'`), flowing through the same `CounterSource` and `countersReserved` event as keyset counters. The payload field is renamed to say what it is.

@@ -28,12 +28,7 @@ import {
 } from '../crypto';
 // Internal transitional fallback — not part of crypto/index.ts
 import { getPubKeyFromPrivKey, isValidSecpPubkey, normalizeSecpPubkey } from '../crypto/curve_secp';
-import {
-  p2pkOptionsToPRNut10,
-  p2pkToSpendLeaves,
-  serializeWitnessForMint,
-  type P2PKOptions,
-} from '../crypto/NUT11';
+import { serializeWitnessForMint } from '../crypto/NUT11';
 import { mintQuoteDigest, signMintQuoteLegacy } from '../crypto/NUT20';
 import {
   NUTROOT_NUMS_KEY,
@@ -57,10 +52,11 @@ import {
   UnknownKeysetError,
   isMintOperationError,
 } from '../model/Errors';
+import { lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
-import { nut10ToP2PKOptions, type PaymentRequest } from '../model/PaymentRequest';
+import { type PaymentRequest } from '../model/PaymentRequest';
 import type {
   GetInfoResponse,
   MeltRequest,
@@ -79,7 +75,6 @@ import type {
   MintQuoteOnchainResponse,
   MintQuoteBolt11Request,
   MintQuoteBolt12Request,
-  SpendInfo,
   SwapRequest,
 } from '../model/types';
 import type { SerializedBlindedMessage, SerializedBlindedSignature } from '../model/types/blinded';
@@ -111,7 +106,7 @@ import {
   splitAmount,
   sumProofs,
 } from '../utils';
-import { hasLoneSurrogate } from '../utils/bytes';
+import { decodeUtf8Field, hasLoneSurrogate } from '../utils/bytes';
 import { mapInChunks, yieldToEventLoop, YIELD_BUDGET_MS, YIELD_CHUNK_SIZE } from '../utils/chunked';
 import type { ProofVerification, VerifyProofsOptions } from '../utils/verifyProofs';
 
@@ -134,7 +129,6 @@ import {
 } from './CounterSource';
 import { KeyChain } from './KeyChain';
 import { type Keyset } from './Keyset';
-import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import { LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
@@ -148,6 +142,13 @@ import {
   proofSpendOptions,
   scanQuoteLockKey,
 } from './nutroot';
+import {
+  assertCounterRange,
+  assertCreatorOutputs,
+  assertLockedOutputs,
+  assertSecretIsLock,
+  encodeLockFor,
+} from './outputChecks';
 import { selectProofsRotating, type SelectProofs } from './SelectProofs';
 import {
   type MeltPreview,
@@ -368,6 +369,17 @@ class Wallet {
     this._logger = options?.logger ?? NULL_LOGGER; // init early (seed can throw)
     this._selectProofs = options?.selectProofs ?? selectProofsRotating; // vital
     this._outputDataCreator = options?.outputDataCreator ?? new DefaultOutputDataCreator();
+    for (const method of [
+      'createLockedData',
+      'createRandomData',
+      'createDeterministicData',
+      'createSingleDeterministicData',
+    ] as const) {
+      this.failIf(
+        typeof this._outputDataCreator[method] !== 'function',
+        `outputDataCreator must implement ${method}; see the v5 migration guide`,
+      );
+    }
     this._hashToCurve = options?.hashToCurve ?? hashToCurveHex;
     this.mint =
       typeof mint === 'string'
@@ -1308,26 +1320,42 @@ class Wallet {
       );
     }
     let outputData: OutputDataLike[];
+    // What a creator is asked for, worked out before it runs, to check what it returns.
+    const split = () =>
+      splitAmount(
+        outputAmount,
+        keyset.keys,
+        'denominations' in outputType ? outputType.denominations : undefined,
+      );
     switch (outputType.type) {
-      case 'random':
+      case 'random': {
+        const amounts = split();
         outputData = this._outputDataCreator.createRandomData(
           outputAmount,
           keyset,
           outputType.denominations,
         );
+        assertCreatorOutputs('createRandomData', keyset.id, amounts, outputData, this._logger);
         break;
+      }
       case 'deterministic':
         this.failIfNullish(
           this._seed,
           'Deterministic outputs require a seed configured in the wallet',
         );
-        outputData = this._outputDataCreator.createDeterministicData(
-          outputAmount,
-          this._seed,
-          outputType.counter,
-          keyset,
-          outputType.denominations,
-        );
+        {
+          const amounts = split();
+          assertCounterRange(outputType.counter, amounts.length, this._logger);
+          outputData = this._outputDataCreator.createDeterministicData(
+            outputAmount,
+            this._seed,
+            outputType.counter,
+            keyset,
+            outputType.denominations,
+          );
+          const method = 'createDeterministicData';
+          assertCreatorOutputs(method, keyset.id, amounts, outputData, this._logger);
+        }
         break;
       case 'lock':
         // The one place the keyset version is known: semantic lock options encode here, so
@@ -1347,19 +1375,18 @@ class Wallet {
             locktime: outputType.options.locktime,
           });
         }
-        outputData = isBlsKeyset(keyset.id)
-          ? OutputData.createNutrootData(
-              lockToNutrootOptions(outputType.options),
-              outputAmount,
-              keyset,
-              outputType.denominations,
-            )
-          : this._outputDataCreator.createP2PKData(
-              lockToP2PKOptions(outputType.options),
-              outputAmount,
-              keyset,
-              outputType.denominations,
-            );
+        {
+          const expected = encodeLockFor(outputType.options, keyset.id);
+          const amounts = split();
+          outputData = this._outputDataCreator.createLockedData(
+            outputType.options,
+            outputAmount,
+            keyset,
+            outputType.denominations,
+          );
+          assertCreatorOutputs('createLockedData', keyset.id, amounts, outputData, this._logger);
+          assertLockedOutputs(expected, outputData, this._logger);
+        }
         break;
       case 'factory': {
         const factorySplit = splitAmount(outputAmount, keyset.keys, outputType.denominations);
@@ -1400,12 +1427,6 @@ class Wallet {
         `Output secret too long at index ${i} (${output.secret.length} bytes), maximum is ${MAX_SECRET_LENGTH}`,
         { index: i },
       );
-      // A random v3 output's key rides to the proof as spend info; mirror it for a custom
-      // factory that set only secretKey, so the proof still carries its own key.
-      const data = output as { secretKey?: Uint8Array; spendInfo?: SpendInfo };
-      if (data.secretKey && !data.spendInfo) {
-        data.spendInfo = { k: bytesToHex(data.secretKey) };
-      }
     }
     return outputData;
   }
@@ -2249,7 +2270,7 @@ class Wallet {
           continue;
         }
         this.failIfNullish(nut10Lock, 'legacy proof: the request is for v3 proofs only');
-        this.assertNut10Lock(nut10Lock, p.secret);
+        assertSecretIsLock(nut10Lock, p.secret, 'nut10 request', this._logger);
       }
     } else {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
@@ -2402,37 +2423,6 @@ class Wallet {
         recoverReceiverKeyedSecretKey(proof.secret, E, priv, tree, cache),
       ),
       'Nutroot request: proof is not keyed to the requested receiver key',
-    );
-  }
-
-  /**
-   * Asserts a legacy proof's secret is exactly the lock the request asked for.
-   *
-   * @remarks
-   * Both sides canonicalise through the same NUT-11 builder, so tag order and pubkey form do not
-   * matter but content does: an unrequested `refund`/`locktime` pair is a payer clawback, and an
-   * unlocked bearer secret is no lock at all. The held lock must first pass the spending verifier's
-   * rules, as the builder would otherwise repair a malformed one (eg drop a repeated key).
-   * @throws If the proof is unlocked, or carries a condition other than the requested one.
-   */
-  private assertNut10Lock(requested: P2PKOptions, secret: string): void {
-    let held: string | undefined;
-    try {
-      // Judge as the spending verifier would: canonicalising below repairs some malformed locks.
-      p2pkToSpendLeaves(secret);
-      const [kind, data] = parseSecret(secret);
-      const options = nut10ToP2PKOptions({ kind, data: data.data, tags: data.tags });
-      held = options && JSON.stringify(p2pkOptionsToPRNut10(options));
-    } catch {
-      held = undefined;
-    }
-    this.failIfNullish(
-      held,
-      'nut10 request: proof does not carry a valid NUT-10 lock of the requested kind',
-    );
-    this.failIf(
-      held !== JSON.stringify(p2pkOptionsToPRNut10(requested)),
-      'nut10 request: proof lock is not the requested spending condition',
     );
   }
 
@@ -2893,6 +2883,7 @@ class Wallet {
     config?: RestoreConfig,
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
     this.failIfNullish(this._seed, 'Cashu Wallet must be initialized with a seed to use restore');
+    assertCounterRange(start, count, this._logger);
     const { keysetId } = config || {};
 
     // Ensure we have keys - wallet only loads active keysets by default.
@@ -2912,16 +2903,17 @@ class Wallet {
       this.throwIfAborted(config?.signal);
       if (offset > 0) await yieldToEventLoop();
       this.throwIfAborted(config?.signal);
-      const zeros = Array(Math.min(YIELD_CHUNK_SIZE, count - offset)).fill(0);
-      for (const d of this._outputDataCreator.createDeterministicData(
+      const zeros = Array<number>(Math.min(YIELD_CHUNK_SIZE, count - offset)).fill(0);
+      const chunk = this._outputDataCreator.createDeterministicData(
         0,
         seed,
         start + offset,
         keyset,
         zeros,
-      )) {
-        outputData.push(d);
-      }
+      );
+      // One output per counter: the response is mapped back to counters by position.
+      assertCreatorOutputs('createDeterministicData', keyset.id, zeros, chunk, this._logger);
+      for (const d of chunk) outputData.push(d);
     }
 
     // One request per maxArrayLength outputs, merged so pairing by B_ still covers the whole range
@@ -3049,12 +3041,14 @@ class Wallet {
     // through the output creator, so a custom crypto backend is honoured here as it is in a swap.
     let lastIssued = -1;
     const outputCounters: number[] = [];
+    const secretOf = new Map<number, string>();
     states.forEach((state, i) => {
       if (state.state === CheckStateEnum.SPENT) {
         lastIssued = Math.max(lastIssued, counters[i]);
         return;
       }
       outputCounters.push(counters[i]);
+      secretOf.set(counters[i], secrets[i]);
     });
     // Every counter spent: the range is used but holds nothing, so skip the restore entirely.
     if (outputCounters.length === 0) {
@@ -3062,7 +3056,17 @@ class Wallet {
     }
     const outputs = await mapInChunks(
       outputCounters,
-      (c) => this._outputDataCreator.createSingleDeterministicData(0, seed, c, keyset.id),
+      (c) => {
+        const method = 'createSingleDeterministicData';
+        const output = this._outputDataCreator[method](0, seed, c, keyset.id);
+        assertCreatorOutputs(method, keyset.id, [0], [output], this._logger);
+        // The response maps back to counters by position, so each output must be its counter's.
+        this.failIf(
+          decodeUtf8Field(output.secret) !== secretOf.get(c),
+          `${method} output for counter ${c} does not carry that counter's secret`,
+        );
+        return output;
+      },
       opts,
     );
 

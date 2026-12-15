@@ -14,8 +14,9 @@ import {
   type NutrootLeaf,
   type NutrootOptions,
 } from '../crypto/nutroot';
-import { CTSError } from '../model/Errors';
 import { hexToBytes } from '../utils';
+
+import { CTSError } from './Errors';
 
 /**
  * Semantic spending conditions for locked outputs, independent of keyset version.

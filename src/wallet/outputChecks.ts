@@ -1,0 +1,206 @@
+import { isBlsKeyset } from '../crypto';
+import { isValidSecpPubkey } from '../crypto/curve_secp';
+import { parseSecret } from '../crypto/NUT10';
+import { type P2PKOptions, p2pkOptionsToPRNut10, p2pkToSpendLeaves } from '../crypto/NUT11';
+import {
+  type NutrootOptions,
+  verifyNutrootRequestTree,
+  verifyNutrootSpendInfo,
+} from '../crypto/nutroot';
+import { type Logger, fail, failIf, failIfNullish } from '../logger';
+import { Amount, type AmountLike } from '../model/Amount';
+import { type CashuLockOptions, lockToNutrootOptions, lockToP2PKOptions } from '../model/lock';
+import type { OutputDataLike } from '../model/OutputData';
+import type { OutputDataCreator } from '../model/OutputDataCreator';
+import { nut10ToP2PKOptions } from '../model/PaymentRequest';
+import { decodeUtf8Field } from '../utils/bytes';
+
+type CreatorMethod = keyof OutputDataCreator;
+
+/**
+ * Checks a counter range is usable before a creator derives from it.
+ *
+ * @remarks
+ * Past 2^53 - 1, `counter + i` stops being distinct, so two outputs would derive from one counter.
+ * The built-in creator rejects this itself; a custom one may not.
+ */
+export function assertCounterRange(counter: number, count: number, logger: Logger): void {
+  failIf(
+    !Number.isSafeInteger(counter) ||
+      counter < 0 ||
+      !Number.isSafeInteger(count) ||
+      count < 0 ||
+      !Number.isSafeInteger(counter + Math.max(count - 1, 0)),
+    'Counter must be an integer in the range 0 <= counter <= 2^53 - 1, for every output',
+    logger,
+    { counter, count },
+  );
+}
+
+/**
+ * Checks a creator returned the outputs asked for: the keyset, the amounts and, on a v3 keyset,
+ * spend info consistent with each secret.
+ *
+ * @remarks
+ * A nutroot secret is a key, so a proof without its spend info cannot be spent; a bearer output's
+ * spend info is its key `k`. Amounts match as a set: output order is not checked.
+ */
+export function assertCreatorOutputs(
+  method: CreatorMethod,
+  keysetId: string,
+  amounts: AmountLike[],
+  outputs: OutputDataLike[],
+  logger: Logger,
+): void {
+  failIf(
+    outputs.length !== amounts.length,
+    `${method} returned ${outputs.length} outputs for a split of ${amounts.length}`,
+    logger,
+  );
+  const sorted = (list: AmountLike[]) =>
+    list
+      .map((a) => Amount.from(a).toBigInt())
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join(',');
+  failIf(
+    sorted(outputs.map((o) => o.blindedMessage.amount)) !== sorted(amounts),
+    `${method} returned amounts other than the split asked for`,
+    logger,
+  );
+  const v3 = isBlsKeyset(keysetId);
+  for (const [i, o] of outputs.entries()) {
+    failIf(
+      o.blindedMessage.id !== keysetId,
+      `${method} output ${i} is for keyset ${o.blindedMessage.id}, not ${keysetId}`,
+      logger,
+      { index: i },
+    );
+    if (!v3) continue;
+    const spendInfo = o.spendInfo;
+    failIfNullish(spendInfo, `${method} output ${i} carries no spend info`, logger, { index: i });
+    failIf(
+      method !== 'createLockedData' && spendInfo.k === undefined,
+      `${method} output ${i} carries no key`,
+      logger,
+      { index: i },
+    );
+    checkOutput(method, i, logger, () =>
+      verifyNutrootSpendInfo(decodeUtf8Field(o.secret), spendInfo),
+    );
+  }
+}
+
+/**
+ * A lock as its keyset encodes it: what a creator's locked outputs are checked against.
+ */
+export type EncodedLock = { nutroot: NutrootOptions } | { p2pk: P2PKOptions };
+
+/**
+ * Encodes a lock for the keyset. Call before handing the lock to a creator, so the check does not
+ * depend on what the creator does with it.
+ */
+export function encodeLockFor(lock: CashuLockOptions, keysetId: string): EncodedLock {
+  return isBlsKeyset(keysetId)
+    ? { nutroot: lockToNutrootOptions(lock) }
+    : { p2pk: lockToP2PKOptions(lock) };
+}
+
+/**
+ * Checks a creator's locked outputs are the lock asked for.
+ *
+ * @remarks
+ * V3: the disclosed tree is the requested one. Pre-v3: an unblinded secret is the requested
+ * NUT-11/14 lock; a blinded one carries its ephemeral key, shared across a SIG_ALL split (NUT-28).
+ * Blinded keys cannot be tied to the payee without the ephemeral secret: deriving them is the
+ * creator's.
+ */
+export function assertLockedOutputs(
+  expected: EncodedLock,
+  outputs: OutputDataLike[],
+  logger: Logger,
+): void {
+  const method = 'createLockedData';
+  if ('nutroot' in expected) {
+    const option = expected.nutroot;
+    for (const [i, o] of outputs.entries()) {
+      // Without K the tree is not checked against the secret, and no leaf can be spent.
+      failIf(
+        o.spendInfo?.tree !== undefined && o.spendInfo.K === undefined,
+        `${method} output ${i} discloses a tree without its internal key`,
+        logger,
+        { index: i },
+      );
+      checkOutput(method, i, logger, () => verifyNutrootRequestTree(option, o.spendInfo));
+    }
+    return;
+  }
+  const { p2pk } = expected;
+  // A keyless HTLC has no key to blind, so it is built unblinded and carries no ephemeral.
+  const keys = (p2pk.pubkeys?.length ?? 0) + (p2pk.refundKeys?.length ?? 0);
+  if (!p2pk.blindKeys || (p2pk.kind === 'HTLC' && keys === 0)) {
+    const requested = { ...p2pk, blindKeys: undefined };
+    for (const [i, o] of outputs.entries()) {
+      assertSecretIsLock(requested, decodeUtf8Field(o.secret), `${method} output ${i}`, logger);
+    }
+    return;
+  }
+  const missing = outputs.findIndex((o) => !o.ephemeralE || !isValidSecpPubkey(o.ephemeralE));
+  failIf(missing !== -1, `${method} output ${missing} lacks its ephemeral key`, logger, {
+    index: missing,
+  });
+  failIf(
+    p2pk.sigFlag === 'SIG_ALL' && new Set(outputs.map((o) => o.ephemeralE)).size > 1,
+    `${method} must share one ephemeral key across a blinded SIG_ALL split`,
+    logger,
+  );
+}
+
+/**
+ * Asserts a pre-v3 secret is exactly the requested NUT-11/14 lock.
+ *
+ * @remarks
+ * Both sides canonicalise through the same NUT-11 builder, so tag order and pubkey form do not
+ * matter but content does: an unrequested `refund`/`locktime` pair is a payer clawback, and an
+ * unlocked bearer secret is no lock at all. The held lock must first pass the spending verifier's
+ * rules, as the builder would otherwise repair a malformed one (eg drop a repeated key).
+ * @throws If the secret is unlocked, or carries a condition other than the requested one.
+ */
+export function assertSecretIsLock(
+  requested: P2PKOptions,
+  secret: string,
+  label: string,
+  logger: Logger,
+): void {
+  let held: string | undefined;
+  try {
+    // Judge as the spending verifier would: canonicalising below repairs some malformed locks.
+    p2pkToSpendLeaves(secret);
+    const [kind, data] = parseSecret(secret);
+    const options = nut10ToP2PKOptions({ kind, data: data.data, tags: data.tags });
+    held = options && JSON.stringify(p2pkOptionsToPRNut10(options));
+  } catch {
+    held = undefined;
+  }
+  failIfNullish(
+    held,
+    `${label}: proof does not carry a valid NUT-10 lock of the requested kind`,
+    logger,
+  );
+  failIf(
+    held !== JSON.stringify(p2pkOptionsToPRNut10(requested)),
+    `${label}: proof lock is not the requested spending condition`,
+    logger,
+  );
+}
+
+/**
+ * Runs a check on one creator output, naming the method and index when it fails.
+ */
+function checkOutput(method: CreatorMethod, index: number, logger: Logger, check: () => void) {
+  try {
+    check();
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    fail(`${method} output ${index}: ${reason}`, logger, { index });
+  }
+}

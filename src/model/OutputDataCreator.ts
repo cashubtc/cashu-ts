@@ -1,8 +1,5 @@
-import { createRandomSecretKey, type P2PKOptions } from '../crypto';
-import { splitAmount } from '../utils';
-
 import { type AmountLike } from './Amount';
-import { CTSError } from './Errors';
+import type { CashuLockOptions } from './lock';
 import { OutputData, type OutputDataLike } from './OutputData';
 import type { HasKeysetKeys } from './types';
 
@@ -16,29 +13,37 @@ import type { HasKeysetKeys } from './types';
  * implementation are the integrator's responsibility.
  */
 export interface OutputDataCreator {
-  createP2PKData(
-    p2pk: P2PKOptions,
+  /**
+   * Outputs for a lock, encoded for the keyset; see `OutputData.createLockedData`, which an
+   * implementation can delegate to.
+   *
+   * @remarks
+   * Encode through `lockToNutrootOptions` / `lockToP2PKOptions` rather than reading the lock's
+   * fields. The wallet refuses an output whose disclosed lock is not the one asked for, and a
+   * blinded pre-v3 output without its ephemeral key, shared across a `sigAll` split (NUT-28). It
+   * cannot check that blinded keys derive from the payee's: that is the implementation's.
+   */
+  createLockedData(
+    lock: CashuLockOptions,
     amount: AmountLike,
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputDataLike[];
   /**
-   * @param eBytes Shared P2BK ephemeral key for a SIG_ALL batch (NUT-28). Batch callers pass the
-   *   same key to every output in the split; an override must forward it as-is, not derive a fresh
-   *   one, or the split's outputs stop sharing locking data.
+   * Bearer outputs with fresh secrets.
+   *
+   * @remarks
+   * On a v3 keyset the secret is a public key: carry its private key as `spendInfo.k`, or the
+   * wallet refuses the output. The same holds for both deterministic methods.
    */
-  createSingleP2PKData(
-    p2pk: P2PKOptions,
-    amount: AmountLike,
-    keysetId: string,
-    eBytes?: Uint8Array,
-  ): OutputDataLike;
   createRandomData(
     amount: AmountLike,
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputDataLike[];
-  createSingleRandomData(amount: AmountLike, keysetId: string): OutputDataLike;
+  /**
+   * Outputs for consecutive counters, in counter order: output `i` derives from `counter + i`.
+   */
   createDeterministicData(
     amount: AmountLike,
     seed: Uint8Array,
@@ -61,40 +66,13 @@ export interface OutputDataCreator {
  * @internal
  */
 export class DefaultOutputDataCreator implements OutputDataCreator {
-  createP2PKData(
-    p2pk: P2PKOptions,
+  createLockedData(
+    lock: CashuLockOptions,
     amount: AmountLike,
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputDataLike[] {
-    if (this.createSingleP2PKData === DefaultOutputDataCreator.prototype.createSingleP2PKData) {
-      // Preserve subclasses that customize only the single-output hook. The default
-      // hook can use the batch path, which shares one P2BK ephemeral key for SIG_ALL.
-      return OutputData.createP2PKData(p2pk, amount, keyset, customSplit);
-    }
-    const amounts = splitAmount(amount, keyset.keys, customSplit);
-    // Mirrors OutputData.createP2PKData's shared key, so a subclassed hook's SIG_ALL
-    // split still carries identical data/tags across every output (NUT-28).
-    const eBytes =
-      p2pk.blindKeys && p2pk.sigFlag === 'SIG_ALL' ? createRandomSecretKey() : undefined;
-    const outputs = amounts.map((a) => this.createSingleP2PKData(p2pk, a, keyset.id, eBytes));
-    // An override that ignores eBytes silently reverts to a fresh key per output, which
-    // defeats the point of sharing one: catch that here rather than at the mint.
-    if (eBytes && new Set(outputs.map((o) => o.ephemeralE)).size > 1) {
-      throw new CTSError(
-        'createSingleP2PKData override must reuse the shared eBytes ephemeral key for a SIG_ALL split',
-      );
-    }
-    return outputs;
-  }
-
-  createSingleP2PKData(
-    p2pk: P2PKOptions,
-    amount: AmountLike,
-    keysetId: string,
-    eBytes?: Uint8Array,
-  ): OutputDataLike {
-    return OutputData.createSingleP2PKData(p2pk, amount, keysetId, eBytes);
+    return OutputData.createLockedData(lock, amount, keyset, customSplit);
   }
 
   createRandomData(
@@ -102,12 +80,7 @@ export class DefaultOutputDataCreator implements OutputDataCreator {
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputDataLike[] {
-    const amounts = splitAmount(amount, keyset.keys, customSplit);
-    return amounts.map((a) => this.createSingleRandomData(a, keyset.id));
-  }
-
-  createSingleRandomData(amount: AmountLike, keysetId: string): OutputDataLike {
-    return OutputData.createSingleRandomData(amount, keysetId);
+    return OutputData.createRandomData(amount, keyset, customSplit);
   }
 
   createDeterministicData(
@@ -117,28 +90,7 @@ export class DefaultOutputDataCreator implements OutputDataCreator {
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputDataLike[] {
-    if (
-      this.createSingleDeterministicData ===
-      DefaultOutputDataCreator.prototype.createSingleDeterministicData
-    ) {
-      // Preserve subclasses that customize only the single-output hook.
-      // The default hook can use the optimized batch path.
-      return OutputData.createDeterministicData(amount, seed, counter, keyset, customSplit);
-    }
-    const amounts = splitAmount(amount, keyset.keys, customSplit);
-    // The canonical batch path rejects an unsafe counter itself; a custom hook may not, so
-    // the whole range is checked before it aliases two outputs onto the same counter.
-    const lastCounter = counter + (amounts.length - 1);
-    if (
-      !Number.isSafeInteger(counter) ||
-      counter < 0 ||
-      (amounts.length > 0 && !Number.isSafeInteger(lastCounter))
-    ) {
-      throw new CTSError('Counter must be an integer in the range 0 <= counter <= 2^53 - 1');
-    }
-    return amounts.map((a, i) =>
-      this.createSingleDeterministicData(a, seed, counter + i, keyset.id),
-    );
+    return OutputData.createDeterministicData(amount, seed, counter, keyset, customSplit);
   }
 
   /**

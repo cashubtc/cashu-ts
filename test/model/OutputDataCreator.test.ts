@@ -8,13 +8,12 @@ import {
   getPubKeyFromPrivKey,
   hashToCurve,
   pointFromHex,
-  type P2PKOptions,
 } from '../../src/crypto';
-import { Amount, type AmountLike } from '../../src/model/Amount';
+import { Amount } from '../../src/model/Amount';
 import { OutputData, isOutputDataFactory } from '../../src/model/OutputData';
-import type { OutputDataFactory, OutputDataLike } from '../../src/model/OutputData';
+import type { OutputDataFactory } from '../../src/model/OutputData';
 import { DefaultOutputDataCreator } from '../../src/model/OutputDataCreator';
-import type { HasKeysetKeys, SerializedBlindedSignature, Proof } from '../../src/model/types';
+import type { HasKeysetKeys, SerializedBlindedSignature } from '../../src/model/types';
 
 describe('DefaultOutputDataCreator', () => {
   test('delegates single deterministic output creation to OutputData', () => {
@@ -27,7 +26,7 @@ describe('DefaultOutputDataCreator', () => {
     );
   });
 
-  test('uses the batch path when the single-output hook is not overridden', () => {
+  test('delegates deterministic batch creation to OutputData', () => {
     const keyset: HasKeysetKeys = {
       id: '012e23479a0029432eaad0d2040c09be53bab592d5cbf1d55e0dd26c9495951b30',
       keys: { '1': 'unused', '2': 'unused' },
@@ -38,13 +37,12 @@ describe('DefaultOutputDataCreator', () => {
 
     const outputs = creator.createDeterministicData(3, seed, 7, keyset, [1, 2]);
 
-    // Default hook must delegate to the optimized batch method, not the per-output loop.
     expect(batchSpy).toHaveBeenCalledWith(3, seed, 7, keyset, [1, 2]);
     batchSpy.mockRestore();
     expect(outputs).toEqual(OutputData.createDeterministicData(3, seed, 7, keyset, [1, 2]));
   });
 
-  test('default P2PK batch shares one ephemeral key for a blinded SIG_ALL split', () => {
+  test('default locked batch shares one ephemeral key for a blinded SIG_ALL split', () => {
     const privkey = hexToBytes('01'.repeat(32));
     const pubkey = bytesToHex(getPubKeyFromPrivKey(privkey));
     const keyset: HasKeysetKeys = {
@@ -52,106 +50,14 @@ describe('DefaultOutputDataCreator', () => {
       keys: { '1': 'unused', '2': 'unused', '4': 'unused' },
     };
 
-    const outputs = new DefaultOutputDataCreator().createP2PKData(
-      { kind: 'P2PK', data: pubkey, blindKeys: true, sigFlag: 'SIG_ALL' },
+    const outputs = new DefaultOutputDataCreator().createLockedData(
+      { mainKeys: [pubkey], blindKeys: true, sigAll: true },
       7,
       keyset,
     );
 
     expect(outputs).toHaveLength(3);
     expect(new Set(outputs.map((o) => o.ephemeralE)).size).toBe(1);
-  });
-
-  test('a subclassed single-output P2PK hook is still called once per split amount', () => {
-    const privkey = hexToBytes('01'.repeat(32));
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(privkey));
-    const keyset: HasKeysetKeys = {
-      id: '009a1f293253e41e',
-      keys: { '1': 'unused', '2': 'unused', '4': 'unused' },
-    };
-    const seen: AmountLike[] = [];
-    class CustomCreator extends DefaultOutputDataCreator {
-      createSingleP2PKData(p2pk: P2PKOptions, amount: AmountLike, keysetId: string): OutputData {
-        seen.push(amount);
-        return OutputData.createSingleP2PKData(p2pk, amount, keysetId);
-      }
-    }
-
-    const outputs = new CustomCreator().createP2PKData({ kind: 'P2PK', data: pubkey }, 7, keyset);
-
-    expect(outputs).toHaveLength(3);
-    expect(seen).toHaveLength(3);
-  });
-
-  test('a subclassed single-output P2PK hook shares one ephemeral key for a SIG_ALL split', () => {
-    const privkey = hexToBytes('01'.repeat(32));
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(privkey));
-    const keyset: HasKeysetKeys = {
-      id: '009a1f293253e41e',
-      keys: { '1': 'unused', '2': 'unused', '4': 'unused' },
-    };
-
-    class CustomCreator extends DefaultOutputDataCreator {
-      override createSingleP2PKData(
-        p2pk: P2PKOptions,
-        amount: AmountLike,
-        keysetId: string,
-        eBytes?: Uint8Array,
-      ): OutputData {
-        return OutputData.createSingleP2PKData(p2pk, amount, keysetId, eBytes);
-      }
-    }
-
-    const outputs = new CustomCreator().createP2PKData(
-      { kind: 'P2PK', data: pubkey, blindKeys: true, sigFlag: 'SIG_ALL' },
-      7,
-      keyset,
-    );
-
-    expect(outputs).toHaveLength(3);
-    expect(new Set(outputs.map((o) => o.ephemeralE)).size).toBe(1);
-  });
-
-  test('the default single-output P2PK hook forwards eBytes to OutputData', () => {
-    const privkey = hexToBytes('01'.repeat(32));
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(privkey));
-    const eBytes = hexToBytes('02'.repeat(32));
-    const expectedE = bytesToHex(getPubKeyFromPrivKey(eBytes));
-
-    const output = new DefaultOutputDataCreator().createSingleP2PKData(
-      { kind: 'P2PK', data: pubkey, blindKeys: true, sigFlag: 'SIG_ALL' },
-      1,
-      '009a1f293253e41e',
-      eBytes,
-    );
-    expect(output.ephemeralE).toBe(expectedE);
-  });
-
-  test('a subclassed single-output P2PK hook that drops eBytes is rejected for a SIG_ALL split', () => {
-    const privkey = hexToBytes('01'.repeat(32));
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(privkey));
-    const keyset: HasKeysetKeys = {
-      id: '009a1f293253e41e',
-      keys: { '1': 'unused', '2': 'unused', '4': 'unused' },
-    };
-
-    class ForgetfulCreator extends DefaultOutputDataCreator {
-      override createSingleP2PKData(
-        p2pk: P2PKOptions,
-        amount: AmountLike,
-        keysetId: string,
-      ): OutputData {
-        return OutputData.createSingleP2PKData(p2pk, amount, keysetId);
-      }
-    }
-
-    expect(() =>
-      new ForgetfulCreator().createP2PKData(
-        { kind: 'P2PK', data: pubkey, blindKeys: true, sigFlag: 'SIG_ALL' },
-        7,
-        keyset,
-      ),
-    ).toThrow(/shared eBytes/);
   });
 
   test('a batch whose counters run past the safe range is rejected, not silently aliased', () => {
@@ -167,136 +73,6 @@ describe('DefaultOutputDataCreator', () => {
     expect(() =>
       creator.createDeterministicData(3, seed, Number.MAX_SAFE_INTEGER, keyset, [1, 2]),
     ).toThrow(/counter/i);
-  });
-
-  test('a subclassed single-output hook also rejects counter ranges that would alias', () => {
-    const keyset: HasKeysetKeys = {
-      id: '012e23479a0029432eaad0d2040c09be53bab592d5cbf1d55e0dd26c9495951b30',
-      keys: { '1': 'unused', '2': 'unused' },
-    };
-    const seen: number[] = [];
-
-    class CustomOutputDataCreator extends DefaultOutputDataCreator {
-      override createSingleDeterministicData(
-        _amount: AmountLike,
-        _seed: Uint8Array,
-        counter: number,
-        _keysetId: string,
-      ): OutputDataLike {
-        seen.push(counter);
-        throw new Error('not used');
-      }
-    }
-
-    const creator = new CustomOutputDataCreator();
-
-    expect(() =>
-      creator.createDeterministicData(
-        3,
-        new Uint8Array(64).fill(1),
-        Number.MAX_SAFE_INTEGER,
-        keyset,
-        [1, 2],
-      ),
-    ).toThrow(/counter/i);
-    // Rejected before the hook is ever called, so no aliased counter is derived.
-    expect(seen).toEqual([]);
-
-    for (const counter of [-1, 1.5]) {
-      expect(() =>
-        creator.createDeterministicData(3, new Uint8Array(64).fill(1), counter, keyset, [1, 2]),
-      ).toThrow(/counter/i);
-    }
-    expect(seen).toEqual([]);
-
-    // An empty split has no counter range to check and calls nothing.
-    expect(
-      creator.createDeterministicData(
-        0,
-        new Uint8Array(64).fill(1),
-        Number.MAX_SAFE_INTEGER,
-        keyset,
-      ),
-    ).toEqual([]);
-    expect(seen).toEqual([]);
-  });
-
-  test('a subclassed single-output hook is called once per counter within a safe range', () => {
-    const keyset: HasKeysetKeys = {
-      id: '012e23479a0029432eaad0d2040c09be53bab592d5cbf1d55e0dd26c9495951b30',
-      keys: { '1': 'unused', '2': 'unused' },
-    };
-    const seen: number[] = [];
-
-    class CustomOutputDataCreator extends DefaultOutputDataCreator {
-      override createSingleDeterministicData(
-        amount: AmountLike,
-        seed: Uint8Array,
-        counter: number,
-        keysetId: string,
-      ): OutputDataLike {
-        seen.push(counter);
-        return OutputData.createSingleDeterministicData(amount, seed, counter, keysetId);
-      }
-    }
-
-    const creator = new CustomOutputDataCreator();
-    const outputs = creator.createDeterministicData(
-      3,
-      new Uint8Array(64).fill(1),
-      7,
-      keyset,
-      [1, 2],
-    );
-
-    expect(outputs).toHaveLength(2);
-    expect(seen).toEqual([7, 8]);
-  });
-
-  test('delegates deterministic batch creation to subclassed single-output override', () => {
-    const calls: Array<{ amount: string; counter: number; keysetId: string }> = [];
-    const keyset: HasKeysetKeys = {
-      id: '012e23479a0029432eaad0d2040c09be53bab592d5cbf1d55e0dd26c9495951b30',
-      keys: { '1': 'unused', '2': 'unused' },
-    };
-
-    class CustomOutputDataCreator extends DefaultOutputDataCreator {
-      override createSingleDeterministicData(
-        amount: AmountLike,
-        _seed: Uint8Array,
-        counter: number,
-        keysetId: string,
-      ): OutputDataLike {
-        calls.push({ amount: String(amount), counter, keysetId });
-        return {
-          blindedMessage: {
-            amount: Amount.from(amount),
-            B_: `blind-${counter}`,
-            id: keysetId,
-          },
-          blindingFactor: BigInt(counter),
-          secret: new Uint8Array([counter]),
-          toProof: (_signature: SerializedBlindedSignature): Proof => {
-            throw new Error('not used');
-          },
-        };
-      }
-    }
-
-    const creator = new CustomOutputDataCreator();
-    const outputs = creator.createDeterministicData(
-      3,
-      new Uint8Array(64).fill(1),
-      7,
-      keyset,
-      [1, 2],
-    );
-
-    expect(outputs.map((output) => output.blindedMessage.B_)).toEqual(['blind-7', 'blind-8']);
-    expect(calls).toEqual([
-      { amount: '1', counter: 7, keysetId: keyset.id },
-      { amount: '2', counter: 8, keysetId: keyset.id },
-    ]);
   });
 
   test('rejects an exact custom split above the output cap before generating any output', () => {

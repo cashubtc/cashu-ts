@@ -7,15 +7,15 @@ import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
 import { NUTROOT_NUMS_KEY, parseNutrootLeaf, serializeNutrootLeaf } from '../../src/crypto/nutroot';
 import { NULL_LOGGER } from '../../src/logger';
 import { Amount } from '../../src/model/Amount';
-import type { OutputData } from '../../src/model/OutputData';
-import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 import {
   lockToNutrootOptions,
   lockToP2PKOptions,
   nutrootToLockOptions,
   p2pkToLockOptions,
   type CashuLockOptions,
-} from '../../src/wallet/lock';
+} from '../../src/model/lock';
+import type { OutputData } from '../../src/model/OutputData';
+import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 import type { OutputType } from '../../src/wallet/types';
 
 const PUB_A = bytesToHex(getPubKeyFromPrivKey(hexToBytes('11'.repeat(32))));
