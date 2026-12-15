@@ -554,7 +554,10 @@ export type DeriveKeysetIdOptions = {
 };
 
 // @public
-export function deriveLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): Uint8Array;
+export function deriveLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): {
+    pubkey: string;
+    privkey: string;
+};
 
 // @public
 export function deriveMintBackupKeys(seed: Uint8Array): {
@@ -563,7 +566,7 @@ export function deriveMintBackupKeys(seed: Uint8Array): {
 };
 
 // @public
-export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): Uint8Array;
+export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string;
 
 // @public
 export function deriveP2BKBlindedPubkeyAtSlot(pubkeyHex: string, eBytes: Uint8Array, slotIndex: number): string;
@@ -584,7 +587,10 @@ export function deriveP2BKSecretKeys(Ehex: string, privateKey: string | string[]
 export function deriveP2BKSlotSecretKeyCandidates(Ehex: string, privkeyHex: string, slotIndex?: number): [string, string];
 
 // @public
-export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter: number): Uint8Array;
+export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter: number): {
+    pubkey: string;
+    privkey: string;
+};
 
 // @public
 export function deriveReceiverKeyedSecret(options: NutrootOptions, eBytes?: Uint8Array): {
@@ -2384,10 +2390,10 @@ export type ReceiveConfig = {
 };
 
 // @public
-export function recoverNutrootLeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, Uint8Array>;
+export function recoverNutrootLeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, string>;
 
 // @public
-export function recoverNutrootSecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, Uint8Array>>;
+export function recoverNutrootSecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, string>>;
 
 // @public (undocumented)
 export type RequestArgs = {
