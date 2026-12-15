@@ -13,6 +13,7 @@ import {
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
 import {
+  buildNutrootSecret,
   parseNutrootLeaf,
   recoverLeafKeySecretKeys,
   recoverReceiverKeyedSecretKey,
@@ -98,6 +99,15 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
     expect(() => OutputData.createSingleNutrootData(`02${'ff'.repeat(32)}`, 1, keyset.id)).toThrow(
       /nutroot secrets/,
     );
+  });
+
+  test('createSingleNutrootData carries the spend info it is given', () => {
+    const key = bytesToHex(secp256k1.getPublicKey(randomBytes(32), true));
+    const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [key] }];
+    const { secret, spendInfo } = buildNutrootSecret(key, leaves);
+    const output = OutputData.createSingleNutrootData(secret, 1, keyset.id, spendInfo);
+    expect(output.spendInfo).toEqual(spendInfo);
+    expect(OutputData.createSingleNutrootData(secret, 1, keyset.id).spendInfo).toBeUndefined();
   });
 
   test('createSingleRandomData gives a v3 output a real keypair', () => {

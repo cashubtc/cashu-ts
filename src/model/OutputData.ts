@@ -439,13 +439,15 @@ export class OutputData implements OutputDataLike {
    * Output data for a nutroot (v3) secret chosen by the caller: a bare `K` or a tweaked `P`.
    *
    * @remarks
-   * Pair with `buildNutrootSecret` for locked outputs; the caller keeps the tree (spend_info) and
-   * any keys. The secret travels as its 66-char hex; hashing uses the raw 33 bytes.
+   * Pair with `buildNutrootSecret` for locked outputs, passing its `spendInfo`: a proof sent
+   * without it cannot be spent by its leaves. The secret travels as its 66-char hex; hashing uses
+   * the raw 33 bytes.
    */
   static createSingleNutrootData(
     secretHex: string,
     amount: AmountLike,
     keysetId: string,
+    spendInfo?: SpendInfo,
   ): OutputData {
     if (!isBlsKeyset(keysetId)) {
       throw new CTSError('Nutroot outputs require a v3 keyset');
@@ -458,6 +460,8 @@ export class OutputData implements OutputDataLike {
       new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),
       r,
       secretBytes,
+      undefined, // no p2pk_e on a v3 output: its ephemeral is spendInfo.E
+      spendInfo,
     );
   }
 
@@ -485,9 +489,7 @@ export class OutputData implements OutputDataLike {
     }
     return splitAmount(amount, keyset.keys, customSplit).map((a) => {
       const { secret, spendInfo } = deriveReceiverKeyedSecret(options);
-      const data = OutputData.createSingleNutrootData(secret, a, keyset.id);
-      data.spendInfo = spendInfo;
-      return data;
+      return OutputData.createSingleNutrootData(secret, a, keyset.id, spendInfo);
     });
   }
 

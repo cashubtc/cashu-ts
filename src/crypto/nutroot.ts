@@ -665,14 +665,14 @@ export function numsOffsetKey(u: Uint8Array): Uint8Array {
  * NUMS key repeats the secret whenever the tree does.
  * @param opts.u - The NUMS offset (32-byte hex) to use rather than a random one, for a seed-derived
  *   proof (NUT-13 type `0x02`). Only meaningful for a NUMS internal key.
- * @returns The 33-byte secret hex, the serialized tree (spend_info order), the internal key `K`,
+ * @returns The 33-byte secret hex and its spend info: the serialized tree, the internal key `K`,
  *   and `u` when `K` is a NUMS offset.
  */
 export function buildNutrootSecret(
   internalKeyHex: string,
   leaves: NutrootLeaf[],
   opts?: { u?: string },
-): { secret: string; tree: string[]; K: string; u?: string } {
+): { secret: string; spendInfo: { K: string; tree: string[]; u?: string } } {
   if (leaves.length === 0) {
     throw new CTSError('A locked secret requires at least one leaf');
   }
@@ -691,9 +691,11 @@ export function buildNutrootSecret(
   const secret = nutrootTweakPubkey(internalKey, root);
   return {
     secret: bytesToHex(secret),
-    tree: tree.map((leaf) => bytesToHex(leaf)),
-    K: bytesToHex(internalKey),
-    ...(u && { u: bytesToHex(u) }),
+    spendInfo: {
+      tree: tree.map((leaf) => bytesToHex(leaf)),
+      K: bytesToHex(internalKey),
+      ...(u && { u: bytesToHex(u) }),
+    },
   };
 }
 
@@ -1006,9 +1008,9 @@ export function deriveReceiverKeyedSecret(
       );
     }
     const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
-    const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
+    const { secret, spendInfo } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
     const E = blindKeys?.length ? bytesToHex(getPubKeyFromPrivKey(eBytes)) : undefined;
-    return { secret, spendInfo: { ...(E && { E }), tree, K, u } };
+    return { secret, spendInfo: { ...(E && { E }), ...spendInfo } };
   }
   const { blinded, Ehex } = deriveP2BKBlindedPubkeys([receiverKey], eBytes, true);
   const internalKey = blinded[0];
@@ -1016,11 +1018,11 @@ export function deriveReceiverKeyedSecret(
     return { secret: internalKey, spendInfo: { E: Ehex } };
   }
   const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
-  const { secret, tree } = buildNutrootSecret(internalKey, leaves);
+  const { secret, spendInfo } = buildNutrootSecret(internalKey, leaves);
   // K travels with a disclosed tree (NUT-10): a script-path control block needs it, and it is
   // not recoverable from the secret and the tree, so without it every leaf key that is not the
   // receiver's own is a key its owner cannot spend with.
-  return { secret, spendInfo: { E: Ehex, tree, K: internalKey } };
+  return { secret, spendInfo: { E: Ehex, ...spendInfo } };
 }
 
 /**

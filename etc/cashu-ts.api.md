@@ -277,9 +277,11 @@ export function buildNutrootSecret(internalKeyHex: string, leaves: NutrootLeaf[]
     u?: string;
 }): {
     secret: string;
-    tree: string[];
-    K: string;
-    u?: string;
+    spendInfo: {
+        K: string;
+        tree: string[];
+        u?: string;
+    };
 };
 
 // @public
@@ -1968,7 +1970,7 @@ export class OutputData implements OutputDataLike {
     static createRandomData(amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createSingleDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keysetId: string): OutputData;
-    static createSingleNutrootData(secretHex: string, amount: AmountLike, keysetId: string): OutputData;
+    static createSingleNutrootData(secretHex: string, amount: AmountLike, keysetId: string, spendInfo?: SpendInfo): OutputData;
     // (undocumented)
     static createSingleP2PKData(p2pk: P2PKOptions, amount: AmountLike, keysetId: string, eBytes?: Uint8Array): OutputData;
     // (undocumented)

@@ -240,7 +240,7 @@ describe('ScriptPath signing packages', () => {
         amount: Amount.from(1),
         secret: built.secret,
         C: '11'.repeat(48),
-        spend_info: { K: pub(4), tree: built.tree },
+        spend_info: { K: pub(4), tree: built.spendInfo.tree },
       };
     };
     const inputs = [lock(pub(3)), lock(pub(5))];
@@ -329,7 +329,7 @@ describe('ScriptPath signing packages', () => {
       amount: Amount.from(1),
       secret: built.secret,
       C: '11'.repeat(48),
-      spend_info: { k: bytesToHex(sk(4)), tree: built.tree },
+      spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),
@@ -423,7 +423,7 @@ describe('ScriptPath signing packages', () => {
       amount: Amount.from(1),
       secret: built.secret,
       C: '11'.repeat(48),
-      spend_info: { k: bytesToHex(sk(4)), tree: built.tree },
+      spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
       amount: Amount.from(1),

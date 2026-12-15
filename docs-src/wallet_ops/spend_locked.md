@@ -22,7 +22,7 @@ type SpendInfo = {
 
 Two stateless helpers dispatch on this without a wallet: `isBlsProof(proof)` gates on the keyset id (nutroot rules apply), and `classifyNutrootSpendInfo(proof)` reads `spend_info` to `'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none'`, eg to route a pasted token to the right UI before asking for keys. `script-only` is a NUMS claim (`u` present): only the leaves spend. `disclosed` is `K` without a key for you: the key path is held elsewhere (eg an aggregated key's cosigners), so treat it as theirs to sweep unless a leaf is yours. The classifier reads the claimed shape only; `verifyNutrootSpendInfo(proof.secret, proof.spend_info)` checks that the spend info reconstructs the secret, and throws when it does not.
 
-To lock to an internal key of your own choosing (eg an aggregated key), `buildNutrootSecret(K, leaves)` returns the secret with its `tree` and `K`, and `OutputData.createSingleNutrootData(secret, amount, keysetId)` makes the output. The caller keeps the spend info.
+To lock to an internal key of your own choosing (eg an aggregated key), `buildNutrootSecret(K, leaves)` returns the secret with its `spendInfo` (the tree and `K`), and `OutputData.createSingleNutrootData(secret, amount, keysetId, spendInfo)` makes the output. Pass the spend info: a proof sent without it cannot be spent by its leaves.
 
 `classifyNutrootSpendInfo` needs no keys. `spendOptions` checks the same proof against your keys and reports the result as `keyPathHeldBy`. The two line up like this:
 

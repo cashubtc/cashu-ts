@@ -62,7 +62,8 @@ const lock = buildNutrootSecret(pubkey, [{ type: 'threshold', n: 2, keys: [myPub
 const lockedQuote = await wallet.createMintQuoteBolt11(64, lock.secret);
 // ...pay the invoice...
 const preview = await wallet.prepareMint('bolt11', 64, lockedQuote, { deferQuoteSignatures: true });
-const plans = [{ quote: lockedQuote.quote, tree: lock.tree, K: lock.K, leafIndex: 0 }];
+const { tree, K } = lock.spendInfo;
+const plans = [{ quote: lockedQuote.quote, tree, K, leafIndex: 0 }];
 const pkg = ScriptPath.createMintPackage(preview, plans);
 // ...signers sign...
 const merged = ScriptPath.mergeMintPackage(pkg, preview, plans);
