@@ -221,17 +221,20 @@ export function decodeTLV(data: Uint8Array): DecodedTLVPaymentRequest {
 }
 
 /**
- * Yields the TLV parts of the data one at a time, so a long run of records is never held at once.
+ * Decodes all TLV parts from the data.
  */
-function* decodeAllParts(data: Uint8Array): Generator<TLVPart> {
+function decodeAllParts(data: Uint8Array): TLVPart[] {
+  const parts: TLVPart[] = [];
   let offset = 0;
 
   while (offset < data.length) {
     const part = decodeNextPart(data.subarray(offset));
-    yield part;
+    parts.push(part);
     // Tag (1 byte) + Length (2 bytes) + Value
     offset += 1 + 2 + part.length;
   }
+
+  return parts;
 }
 
 /**
