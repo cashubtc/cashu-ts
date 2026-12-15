@@ -3,6 +3,7 @@ import { test, describe, expect } from 'vitest';
 import {
   LockBuilder,
   type CashuLockOptions,
+  type LockFamily,
   lockToP2PKOptions,
   parseNutrootLeafHex,
   PaymentRequest,
@@ -150,7 +151,7 @@ describe('PaymentRequestBuilder', () => {
     expect(viaOptions.nutroot?.leaves).toHaveLength(1);
   });
 
-  test('lock() writes both options by default, and one with the legacy flag', () => {
+  test('lock() writes both options by default, and one with only', () => {
     const lock = { mainKeys: [PUBKEY], locktime: 2085000000, refundKeys: [PUBKEY2] };
     const both = new PaymentRequestBuilder().lock(lock).build();
     expect(both.nutroot?.receiverKey).toBe(PUBKEY);
@@ -164,11 +165,11 @@ describe('PaymentRequestBuilder', () => {
     expect(both.nut10?.tags).toContainEqual(['locktime', '2085000000']);
     expect(both.nut10?.tags).toContainEqual(['refund', PUBKEY2]);
 
-    const modern = new PaymentRequestBuilder().lock(lock, { legacy: false }).build();
+    const modern = new PaymentRequestBuilder().lock(lock, { only: 'nutroot' }).build();
     expect(modern.nutroot).toEqual(both.nutroot);
     expect(modern.nut10).toBeUndefined();
 
-    const legacy = new PaymentRequestBuilder().lock(lock, { legacy: true }).build();
+    const legacy = new PaymentRequestBuilder().lock(lock, { only: 'p2pk' }).build();
     expect(legacy.nut10).toEqual(both.nut10);
     expect(legacy.nutroot).toBeUndefined();
   });
@@ -183,9 +184,9 @@ describe('PaymentRequestBuilder', () => {
     const before = b.build();
     // Extra tags are pre-v3 only; a tree is v3 only. The default needs both to fit.
     expect(() => b.lock(tagged)).toThrow(/does not fit a nutroot request: Extra tags/);
-    expect(() => b.lock(tagged, { legacy: false })).toThrow(/does not fit a nutroot request/);
+    expect(() => b.lock(tagged, { only: 'nutroot' })).toThrow(/does not fit a nutroot request/);
     expect(() => b.lock(treed)).toThrow(/does not fit a nut10 request: Leaf locks/);
-    expect(() => b.lock(treed, { legacy: true })).toThrow(/does not fit a nut10 request/);
+    expect(() => b.lock(treed, { only: 'p2pk' })).toThrow(/does not fit a nut10 request/);
     // The other one-family locks named in the docs.
     expect(() => b.lock({ mainKeys: [PUBKEY], blindKeys: true })).toThrow(/fit a nut10 request/);
     expect(() => b.lock({ mainKeys: [PUBKEY], locktime: 2085000000 })).toThrow(
@@ -193,29 +194,29 @@ describe('PaymentRequestBuilder', () => {
     );
     expect(() => b.lock({ hashlock: 'ab'.repeat(32) })).toThrow(/fit a nutroot request/);
     // Plain JS: a stray value must not pick an option.
-    for (const legacy of ['false', null, 1]) {
-      expect(() => b.lock(treed, { legacy: legacy as unknown as boolean })).toThrow(
-        /legacy must be a boolean/,
+    for (const only of ['nut10', null, true]) {
+      expect(() => b.lock(treed, { only: only as unknown as LockFamily })).toThrow(
+        /only must be 'nutroot' or 'p2pk'/,
       );
     }
-    for (const opts of [false, 'legacy', null]) {
-      expect(() => b.lock(treed, opts as unknown as { legacy?: boolean })).toThrow(
+    for (const opts of [false, 'p2pk', null]) {
+      expect(() => b.lock(treed, opts as unknown as { only?: LockFamily })).toThrow(
         /options must be an object/,
       );
     }
     expect(b.build()).toEqual(before);
 
     // Named for the family that takes it, each builds, and replaces the other option.
-    const legacyOnly = b.lock(tagged, { legacy: true }).build();
+    const legacyOnly = b.lock(tagged, { only: 'p2pk' }).build();
     expect(legacyOnly.nut10?.tags).toContainEqual(['e', 'abc']);
     expect(legacyOnly.nutroot).toBeUndefined();
-    const modernOnly = b.lock(treed, { legacy: false }).build();
+    const modernOnly = b.lock(treed, { only: 'nutroot' }).build();
     expect(modernOnly.nutroot?.leaves).toHaveLength(1);
     expect(modernOnly.nut10).toBeUndefined();
   });
 
   test('wire P2PKOptions write nut10 alone, replacing an older lock', () => {
-    for (const opts of [undefined, { legacy: true }]) {
+    for (const opts of [undefined, { only: 'p2pk' as const }]) {
       const pr = new PaymentRequestBuilder()
         .nutroot({ receiverKey: PUBKEY })
         .lock({ kind: 'P2PK', data: PUBKEY2 }, opts)
@@ -227,9 +228,9 @@ describe('PaymentRequestBuilder', () => {
     const b = new PaymentRequestBuilder().nutroot({ receiverKey: PUBKEY });
     const before = b.build();
     const wire: P2PKOptions = { kind: 'P2PK', data: PUBKEY2 };
-    expect(() => b.lock(wire, { legacy: false })).toThrow(/legacy: false does not apply/);
-    expect(() => b.lock(wire, { legacy: 'no' as unknown as boolean })).toThrow(
-      /legacy must be a boolean/,
+    expect(() => b.lock(wire, { only: 'nutroot' })).toThrow(/only: 'nutroot' does not apply/);
+    expect(() => b.lock(wire, { only: 'no' as unknown as LockFamily })).toThrow(
+      /only must be 'nutroot' or 'p2pk'/,
     );
     expect(() => b.lock({ kind: 'P2PK', data: 'garbage' })).toThrow();
     expect(() => b.nutroot({ receiverKey: 'garbage' })).toThrow();
