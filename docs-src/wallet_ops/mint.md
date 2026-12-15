@@ -7,13 +7,18 @@
 ```ts
 const newProofs = await wallet.ops
   .mintBolt11(100, quote) // quote: string | MintQuoteBolt11Response
+  .privkey(privkey) // the key the quote is locked to, see 4)
   .run();
 ```
 
 ## 2) Two-step BOLT11 mint with `prepare()`
 
 ```ts
-const preview = await wallet.ops.mintBolt11(100, quote).asDeterministic(0).prepare();
+const preview = await wallet.ops
+  .mintBolt11(100, quote)
+  .privkey(privkey)
+  .asDeterministic(0)
+  .prepare();
 
 // Persist serializeMintPreview(preview) if you want to retry safely later.
 const newProofs = await wallet.completeMint(preview);
@@ -27,6 +32,7 @@ const newProofs = await wallet.completeMint(preview);
 ```ts
 const newProofs = await wallet.ops
   .mintBolt11(250, quote)
+  .privkey(privkey)
   .asDeterministic(0, [128, 64]) // counter=0 => auto-reserve; denoms is a partial split, filled to 250
   .keyset('0123456')
   .onCountersReserved((info) => console.log(info))
