@@ -975,7 +975,8 @@ export function enumerateLeafKeySlots(
 }
 
 /**
- * Build a receiver-keyed nutroot secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked.
+ * Build a receiver-keyed nutroot secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked. A
+ * NUMS `receiverKey` builds a script-only secret.
  *
  * @remarks
  * NUT-28 one layer down: fresh ephemeral per output, slot 0 is the internal key `K` and always
@@ -988,7 +989,8 @@ export function enumerateLeafKeySlots(
  * `E` travels iff it blinded something (NUT-18): a NUMS proof with no blind-me keys takes its
  * uniqueness from the offset and carries no ephemeral, since an `E` would tell the payee "derive
  * your key" when nobody can.
- * @param eBytes - The ephemeral scalar to use rather than a random one, for test vectors.
+ * @param eBytes - The ephemeral scalar to use rather than a random one, eg for test vectors. Use a
+ *   fresh one per output: a repeated scalar repeats the secret.
  * @returns The 33-byte secret hex and the spend info that travels with the proof.
  */
 export function deriveReceiverKeyedSecret(
