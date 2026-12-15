@@ -125,8 +125,8 @@ const stored = JSON.stringify(serializeMintPreview(mintPreview));
 const proofs = await wallet.completeMint(deserializeMintPreview(JSON.parse(stored)));
 ```
 
-The serialized form keeps only the quote id, which is all `completeMint` needs; keep the quote
-itself in your own storage. `serializeBatchMintPreview` / `deserializeBatchMintPreview` do the same
+The serialized form keeps the quote's id, lock key and issued amount, which covers `completeMint`
+and a deferred `ScriptPath` signing; keep the quote itself in your own storage. `serializeBatchMintPreview` / `deserializeBatchMintPreview` do the same
 for `prepareBatchMint`.
 
 ### Melt
