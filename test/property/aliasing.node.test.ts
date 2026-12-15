@@ -10,13 +10,13 @@ import {
   Wallet,
   bytesToHex,
   createKeyPairDeriver,
-  createSecretAndBlindingFactorDeriver,
   getPubKeyFromPrivKey,
-  isP2PKKnownTagKey,
   type CashuLockOptions,
   type P2PKTag,
   type PaymentRequestTransport,
 } from '../../src';
+import { isP2PKKnownTagKey } from '../../src/crypto/NUT11';
+import { createSecretAndBlindingFactorDeriver } from '../../src/crypto/NUT13';
 import { DUMMY_TEST_KEYS, DUMMY_TEST_KEYSET } from '../consts';
 import { mintInfoResp, mintUrl } from '../wallet/_setup';
 

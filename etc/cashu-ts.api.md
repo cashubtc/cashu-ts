@@ -868,6 +868,9 @@ export function hasTag(secret: Secret | string, key: string): boolean;
 export function hexToBytes(hex: string): Uint8Array;
 
 // @public
+export function hexToNumber(hex: string): bigint;
+
+// @public
 export type HTLCWitness = {
     preimage: string;
     signatures?: string[];
@@ -1778,6 +1781,9 @@ export function normalizeSecpPubkey(pk: string): string;
 
 // @public
 export function normalizeXOnlySecretKey(privKey: Uint8Array): Uint8Array<ArrayBufferLike>;
+
+// @public
+export function numberToHexPadded64(scalar: bigint): string;
 
 // @public
 export type NUT10Option = {

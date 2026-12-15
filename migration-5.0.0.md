@@ -393,6 +393,8 @@ import { blindMessage, hashToCurve } from '@cashu/cashu-ts';
 
 If you were relying on a symbol that is not exported by the package entry point in v5, treat it as internal implementation detail and open an issue before depending on it.
 
+The entry point now exports only the names in its type definitions. Helpers tagged `@internal` in v4 (eg `isValidHex`, `joinUrls`, `bigIntStringify`) were still importable at runtime and no longer are. `hexToNumber` and `numberToHexPadded64` are public again; `numberToHexPadded64` throws for a scalar outside 32 bytes.
+
 ---
 
 ## P2PK and HTLC signing functions take a digest, not a message string
@@ -409,8 +411,8 @@ const message = buildP2PKSigAllMessageV0(inputs, outputs, quoteId);
 signP2PKProofs(proofs, privkey, logger, message);
 isP2PKSpendAuthorised(proof, logger, message);
 
-// After
-const digest = computeMessageDigest(buildP2PKSigAllMessageV0(inputs, outputs, quoteId));
+// After: `outputs` are the blinded messages
+const { v0: digest } = SigAll.computeDigests(inputs, outputs, quoteId);
 signP2PKProofs(proofs, privkey, logger, digest);
 isP2PKSpendAuthorised(proof, logger, digest);
 ```
