@@ -94,7 +94,8 @@ export function assertCreatorOutputs(
  *
  * @remarks
  * An output with no spend info passes: the caller may keep its key elsewhere, or derive it on
- * demand.
+ * demand. Receiver-keyed spend info (`E`) without both `K` and a tree is checked for shape only:
+ * binding it needs the receiver's key.
  */
 export function assertSuppliedOutputs(
   source: Exclude<OutputSource, CreatorMethod>,
