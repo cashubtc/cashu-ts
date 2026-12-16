@@ -26,7 +26,7 @@ import {
 } from '../utils';
 import { decodeBech32m, encodeBech32m } from '../utils/bech32m';
 import { JSONInt } from '../utils/JSONInt';
-import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_P2PK_PUBKEYS } from '../utils/limits';
+import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_MINT_INFO_LIST, MAX_P2PK_PUBKEYS } from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
 import type { LockBuilder, LockFamily } from '../wallet/LockBuilder';
@@ -180,6 +180,12 @@ export class PaymentRequest {
     // v4 took positional arguments; reading them as options would build an empty request.
     if (!isRecord(options) || arguments.length > 1) {
       throw new CTSError('PaymentRequest takes one options object (see the v5 migration guide)');
+    }
+    // Real requests list a handful of mints.
+    if (options.mints && options.mints.length > MAX_MINT_INFO_LIST) {
+      throw new CTSError(
+        `invalid payment request: too many mints: ${options.mints.length}, maximum is ${MAX_MINT_INFO_LIST}`,
+      );
     }
     this.id = options.id;
     this.nutroot = options.nutroot;
