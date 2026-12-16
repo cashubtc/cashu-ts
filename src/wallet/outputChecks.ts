@@ -76,18 +76,50 @@ export function assertCreatorOutputs(
       { index: i },
     );
     if (!v3) continue;
-    const spendInfo = o.spendInfo;
-    failIfNullish(spendInfo, `${method} output ${i} carries no spend info`, logger, { index: i });
+    assertOutputSpendInfo(method, i, o, logger);
     failIf(
-      method !== 'createLockedData' && spendInfo.k === undefined,
+      method !== 'createLockedData' && o.spendInfo?.k === undefined,
       `${method} output ${i} carries no key`,
       logger,
       { index: i },
     );
-    checkOutput(method, i, logger, () =>
-      verifyNutrootSpendInfo(decodeUtf8Field(o.secret), spendInfo),
-    );
   }
+}
+
+/**
+ * Checks the spend info on outputs the caller built (a factory's, or custom data) commits to each
+ * secret on a v3 keyset.
+ *
+ * @remarks
+ * An output with no spend info passes: the caller may keep its key elsewhere, or derive it on
+ * demand.
+ */
+export function assertSuppliedOutputs(
+  source: 'factory' | 'custom',
+  outputs: OutputDataLike[],
+  logger: Logger,
+): void {
+  for (const [i, o] of outputs.entries()) {
+    if (o.spendInfo !== undefined && isBlsKeyset(o.blindedMessage.id)) {
+      assertOutputSpendInfo(source, i, o, logger);
+    }
+  }
+}
+
+/**
+ * NUT-10: a nutroot secret is a key, so an output needs spend info that commits to its secret.
+ */
+function assertOutputSpendInfo(
+  source: string,
+  index: number,
+  output: OutputDataLike,
+  logger: Logger,
+): void {
+  const spendInfo = output.spendInfo;
+  failIfNullish(spendInfo, `${source} output ${index} carries no spend info`, logger, { index });
+  checkOutput(source, index, logger, () =>
+    verifyNutrootSpendInfo(decodeUtf8Field(output.secret), spendInfo),
+  );
 }
 
 /**
@@ -208,9 +240,9 @@ export function assertSecretIsLock(
 }
 
 /**
- * Runs a check on one creator output, naming the method and index when it fails.
+ * Runs a check on one output, naming its source and index when it fails.
  */
-function checkOutput(method: CreatorMethod, index: number, logger: Logger, check: () => void) {
+function checkOutput(method: string, index: number, logger: Logger, check: () => void) {
   try {
     check();
   } catch (e) {

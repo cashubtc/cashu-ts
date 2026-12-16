@@ -147,6 +147,7 @@ import {
   assertCounterRange,
   assertCreatorOutputs,
   assertLockedOutputs,
+  assertSuppliedOutputs,
   assertSecretIsLock,
   encodeLockFor,
 } from './outputChecks';
@@ -1410,6 +1411,7 @@ class Wallet {
       case 'factory': {
         const factorySplit = splitAmount(outputAmount, keyset.keys, outputType.denominations);
         outputData = factorySplit.map((a) => outputType.factory(a, keyset));
+        assertSuppliedOutputs('factory', outputData, this._logger);
         break;
       }
       case 'custom': {
@@ -1423,7 +1425,7 @@ class Wallet {
           !customTotal.equals(outputAmount),
           `Custom output data total (${customTotal.toString()}) does not match amount (${outputAmount.toString()})`,
         );
-
+        assertSuppliedOutputs('custom', outputData, this._logger);
         break;
       }
       default: {
@@ -4873,6 +4875,7 @@ class Wallet {
     if (outputType.type === 'custom') {
       outputData = outputType.data;
       outputsForWire(outputData); // refuse a bad B_ before the preview exists, as createOutputData does
+      assertSuppliedOutputs('custom', outputData, this._logger);
     }
 
     // Create NUT-08 blanks for return of melt change (if supported)
