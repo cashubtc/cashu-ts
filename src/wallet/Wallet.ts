@@ -1631,7 +1631,7 @@ class Wallet {
     // `requireDleq: true` opts into the stricter "DLEQ must also be present" policy.
     // For v3 (BLS) proofs the single multi-pairing replaces per-proof DLEQ verification.
     const verified = await verifyReceivedProofs(proofs, (id) => this._keyChain.getKeyset(id), {
-      require: requireDleq,
+      requireDleq,
       signal: config?.signal,
     });
     if (verified.invalid.length > 0) throw verified.invalid[0].error;

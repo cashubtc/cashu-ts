@@ -55,7 +55,9 @@ describe('proof identity', () => {
     ['same-secret', 'same-secret', /duplicate proof at index 1/i],
   ])('rejects repeated value for %j and %j', async (first, second, error) => {
     const proofs = [signedProof(first), signedProof(second)];
-    const verified = await verifyReceivedProofs(proofs, () => ({ id, keys }), { require: true });
+    const verified = await verifyReceivedProofs(proofs, () => ({ id, keys }), {
+      requireDleq: true,
+    });
     expect(verified.invalid).toEqual([]);
     expect(verified.valid).toEqual(proofs);
     expect(proofs[0].C).toBe(proofs[1].C);

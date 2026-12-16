@@ -1161,7 +1161,7 @@ describe('test zero-knowledge utilities', () => {
   const firstError = async (
     proof: Proof,
     keyset: { id: string; unit: string; keys: Record<string, string> },
-    opts?: { require?: boolean },
+    opts?: { requireDleq?: boolean },
   ) => {
     const r = await verifyMintSignatures([proof], () => keyset, opts);
     expect(r.valid.length + r.invalid.length).toBe(1);
@@ -1217,7 +1217,7 @@ describe('test zero-knowledge utilities', () => {
       const tampered = v3C.slice(0, v3C.length - 2) + (v3C.slice(-2) === 'aa' ? 'bb' : 'aa');
       const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
       expect((await firstError({ ...v3Proof, C: tampered }, keyset))?.message).toMatch(
-        /invalid DLEQ/,
+        /invalid mint signature/,
       );
     });
 
@@ -1253,7 +1253,7 @@ describe('test zero-knowledge utilities', () => {
     test('invalid when v3 keyset key is malformed (mirrors secp behaviour)', async () => {
       // Wrong length (66 hex would be a secp point); pointFromHexG2 throws inside try/catch.
       const keyset = { id: v3Id, unit: 'sat', keys: { [1]: '00'.repeat(33) } };
-      expect((await firstError(v3Proof, keyset))?.message).toMatch(/invalid DLEQ/);
+      expect((await firstError(v3Proof, keyset))?.message).toMatch(/invalid mint signature/);
     });
 
     test('verifyReceivedProofs rejects a v3 proof with an uncompressed G1 C', async () => {
@@ -1326,19 +1326,26 @@ describe('test zero-knowledge utilities', () => {
     });
   });
 
-  describe('require: true (opt-in strict)', () => {
+  describe('requireDleq: true (opt-in strict)', () => {
     const keyset = { id: '00', unit: 'sat', keys: { [1]: pubkey.toHex(true) } };
+
+    test('the old option name is refused, not ignored', async () => {
+      const old = { require: true } as { requireDleq?: boolean };
+      await expect(verifyMintSignatures([serializedProof], () => keyset, old)).rejects.toThrow(
+        'now requireDleq',
+      );
+    });
 
     test('invalid when no DLEQ is present (above-spec strict policy)', async () => {
       const { dleq, ...proofNoDleq } = serializedProof;
       void dleq;
-      expect((await firstError(proofNoDleq, keyset, { require: true }))?.message).toMatch(
+      expect((await firstError(proofNoDleq, keyset, { requireDleq: true }))?.message).toMatch(
         /invalid or missing DLEQ/,
       );
     });
 
     test('valid for a valid DLEQ (same as default)', async () => {
-      expect(await firstError(serializedProof, keyset, { require: true })).toBeUndefined();
+      expect(await firstError(serializedProof, keyset, { requireDleq: true })).toBeUndefined();
     });
 
     test('chunks and reports progress over a large batch', async () => {
@@ -1442,7 +1449,7 @@ describe('test zero-knowledge utilities', () => {
     test('accepts a single valid v0/v1/v2 proof (requireDleq=true)', async () => {
       const getKeyset = () => secpKeyset;
       await expect(
-        receiveError([serializedProof], getKeyset, { require: true }),
+        receiveError([serializedProof], getKeyset, { requireDleq: true }),
       ).resolves.toBeUndefined();
     });
 
@@ -1450,9 +1457,11 @@ describe('test zero-knowledge utilities', () => {
       const { dleq, ...noDleq } = serializedProof;
       void dleq;
       const getKeyset = () => secpKeyset;
-      await expect(receiveError([noDleq], getKeyset, { require: true })).resolves.toMatchObject({
-        message: expect.stringMatching(/invalid or missing DLEQ.*keyset 00/),
-      });
+      await expect(receiveError([noDleq], getKeyset, { requireDleq: true })).resolves.toMatchObject(
+        {
+          message: expect.stringMatching(/invalid or missing DLEQ.*keyset 00/),
+        },
+      );
     });
 
     test('rejects a v0/v1/v2 proof whose amount is not in the keyset, even with no DLEQ', async () => {
@@ -1558,7 +1567,7 @@ describe('test zero-knowledge utilities', () => {
         // (so parseHex doesn't throw) but breaks pairing equality for that secret.
         const tampered = good.map((p, i) => (i === 2 ? { ...p, C: good[0].C } : p));
         await expect(receiveError(tampered, () => keyset)).resolves.toMatchObject({
-          message: expect.stringMatching(/invalid DLEQ.*amount 4/),
+          message: expect.stringMatching(/invalid mint signature.*amount 4/),
         });
       });
 
@@ -1570,7 +1579,7 @@ describe('test zero-knowledge utilities', () => {
       test('v3 proof with malformed C surfaces offender id in error', async () => {
         const bad: Proof = { ...v3Proof, C: 'gg'.repeat(48) };
         await expect(receiveError([bad], () => v3Keyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid DLEQ.*keyset ${v3Id}`)),
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
         });
       });
 
@@ -1582,7 +1591,7 @@ describe('test zero-knowledge utilities', () => {
           C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(2n).toHex(true),
         };
         await expect(receiveError([bad], () => v3Keyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid DLEQ.*keyset ${v3Id}`)),
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
         });
       });
 
@@ -1592,7 +1601,7 @@ describe('test zero-knowledge utilities', () => {
         const secpPubHex = pubkey.toHex(true); // 33-byte / 66-hex secp key
         const hostileKeyset = { id: v3Id, unit: 'sat', keys: { [1]: secpPubHex } };
         await expect(receiveError([v3Proof], () => hostileKeyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid DLEQ.*keyset ${v3Id}`)),
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
         });
         await expect(receiveError([v3Proof], () => hostileKeyset)).resolves.toBeInstanceOf(
           CTSError,
@@ -1610,14 +1619,14 @@ describe('test zero-knowledge utilities', () => {
         );
       });
 
-      test('requireDleq=true uses the strict error message for v3 failures', async () => {
+      test('requireDleq does not change the wording of a v3 failure', async () => {
         const tampered: Proof = {
           ...v3Proof,
           C: v3C.slice(0, -2) + (v3C.endsWith('aa') ? 'bb' : 'aa'),
         };
         await expect(
-          receiveError([tampered], () => v3Keyset, { require: true }),
-        ).resolves.toMatchObject({ message: expect.stringMatching(/invalid or missing DLEQ/) });
+          receiveError([tampered], () => v3Keyset, { requireDleq: true }),
+        ).resolves.toMatchObject({ message: expect.stringMatching(/invalid mint signature/) });
       });
     });
   });

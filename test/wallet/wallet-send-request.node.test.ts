@@ -78,7 +78,7 @@ describe('sendToRequest with legacy inputs', () => {
     expect(send).toHaveLength(1);
     expect(send[0].secret).not.toBe(input.secret);
     expect(wallet.isPaymentRequestSatisfied(request, send)).toBe(true);
-    const verified = await verifyReceivedProofs(send, () => ({ id, keys }), { require: true });
+    const verified = await verifyReceivedProofs(send, () => ({ id, keys }), { requireDleq: true });
     expect(verified.invalid).toEqual([]);
     expect(verified.valid).toEqual(send);
   });
