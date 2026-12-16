@@ -293,6 +293,14 @@ describe('Mint normalization', () => {
     await expect(mint.getKeySets()).rejects.toThrow('keyset.input_fee_ppk');
   });
 
+  it('getKeys() refuses an options object in the mintUrl slot', async () => {
+    const mint = new Mint(mintUrl);
+    const options = { signal: new AbortController().signal } as unknown as string;
+    await expect(mint.getKeys('00ad268c4d1f5826', options)).rejects.toThrow(
+      'options are the third argument',
+    );
+  });
+
   it('normalizes bigint fields in getKeys()', async () => {
     const mint = new Mint(mintUrl, {
       customRequest: makeRequest({
