@@ -4381,21 +4381,36 @@ class Wallet {
   }
 
   /**
+   * Refuses the v4 call shape, where the millisat amount was the second argument.
+   *
+   * @remarks
+   * An `Amount`, or a structured clone of one, is an object with a `value`.
+   */
+  private requireMeltQuoteOptions(options: unknown): void {
+    this.failIf(
+      options != null && (typeof options !== 'object' || 'value' in options),
+      'amountMsat is now passed in options: { amountMsat } (see the v5 migration guide)',
+    );
+  }
+
+  /**
    * Requests a melt quote from the mint. Response returns amount and fees for a given unit in order
    * to pay a Lightning invoice.
    *
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param amountMsat Optional amount in millisatoshis to attach for amountless invoices, must not
-   *   be provided for invoices that already encode an amount.
+   * @param options.amountMsat Amount in millisatoshis for an amountless invoice. Must be omitted
+   *   for an invoice that already encodes an amount.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
    */
   async createMeltQuoteBolt11(
     invoice: string,
-    amountMsat?: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions & { amountMsat?: AmountLike },
   ): Promise<MeltQuoteBolt11Response> {
     this.requireSupport('melt', 'bolt11');
+    this.requireMeltQuoteOptions(options);
+    const amountMsat = options?.amountMsat;
     const normalizedAmountMsat =
       amountMsat !== undefined ? this.parseAmount(amountMsat, 'createMeltQuoteBolt11') : undefined;
 
@@ -4422,7 +4437,7 @@ class Wallet {
           }
         : {}),
     };
-    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, opts);
+    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, options);
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     let expectedMsat: AmountLike | null = null;
     try {
@@ -4442,17 +4457,19 @@ class Wallet {
    * to pay a BOLT12 offer.
    *
    * @param offer BOLT12 offer that needs to get a fee estimate.
-   * @param amountMsat Amount in millisatoshis for amount-less offers. If this is defined and the
-   *   offer has an amount, they **MUST** be equal.
+   * @param options.amountMsat Amount in millisatoshis for amount-less offers. If this is defined
+   *   and the offer has an amount, they **MUST** be equal.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the offer with an amount and fee
    *   reserve.
    */
   async createMeltQuoteBolt12(
     offer: string,
-    amountMsat?: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions & { amountMsat?: AmountLike },
   ): Promise<MeltQuoteBolt12Response> {
     this.requireSupport('melt', 'bolt12');
+    this.requireMeltQuoteOptions(options);
+    const amountMsat = options?.amountMsat;
     const normalizedAmountMsat =
       amountMsat !== undefined ? this.parseAmount(amountMsat, 'createMeltQuoteBolt12') : undefined;
     const meltQuote = await this.mint.createMeltQuoteBolt12(
@@ -4467,7 +4484,7 @@ class Wallet {
             }
           : undefined,
       },
-      opts,
+      options,
     );
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     // The offer itself is opaque here, so only an explicit caller amount bounds the quote.
@@ -4480,13 +4497,14 @@ class Wallet {
    *
    * @param address Bitcoin address to send to.
    * @param amount Amount to melt.
+   * @param options.signal Aborts the request.
    * @returns Melt quote with fee options.
    * @experimental Onchain support follows NUT-30 semantics and may change.
    */
   async createMeltQuoteOnchain(
     address: string,
     amount: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MeltQuoteOnchainResponse> {
     this.requireSupport('melt', 'onchain');
     const normalizedAmount = this.parseAmount(amount, 'createMeltQuoteOnchain');
@@ -4496,7 +4514,7 @@ class Wallet {
         request: address,
         amount: normalizedAmount,
       },
-      opts,
+      options,
     );
     assertQuoteUnit(quote, this.unit, this._logger);
     // Onchain amounts are already in the wallet unit, so the quote must match exactly.
@@ -4513,7 +4531,9 @@ class Wallet {
    * @remarks
    * Uses NUT-15 Partial multi-path payments for BOLT11.
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param partialAmount The partial amount of the invoice's total to be paid by this instance.
+   * @param millisatPartialAmount The partial amount of the invoice's total to be paid by this
+   *   instance, in millisatoshis.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
    * @see https://github.com/cashubtc/nuts/blob/main/15.md
@@ -4521,7 +4541,7 @@ class Wallet {
   async createMultiPathMeltQuote(
     invoice: string,
     millisatPartialAmount: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MeltQuoteBolt11Response> {
     const normalizedMillisatPartialAmount = this.parseAmount(
       millisatPartialAmount,
@@ -4538,7 +4558,7 @@ class Wallet {
       request: invoice,
       options: { mpp: { amount: normalizedMillisatPartialAmount } },
     };
-    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, opts);
+    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, options);
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     // A partial quote is bounded by the caller's own millisat share, not the invoice total.
     this.assertBolt11MeltQuoteAmount(meltQuote, normalizedMillisatPartialAmount);

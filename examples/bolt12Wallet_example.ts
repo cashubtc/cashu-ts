@@ -119,7 +119,7 @@ const payBolt12Offer = async (
   proofs: Proof[],
 ): Promise<{ remainingProofs: Proof[]; sentAmount: Amount }> => {
   // Create melt quote
-  const meltQuote = await wallet.createMeltQuoteBolt12(offer, amount * 1000);
+  const meltQuote = await wallet.createMeltQuoteBolt12(offer, { amountMsat: amount * 1000 });
   const totalNeeded = meltQuote.amount.add(meltQuote.fee_reserve);
 
   if (sumProofs(proofs).lessThan(totalNeeded)) {

@@ -3099,9 +3099,13 @@ export class Wallet {
     createMeltQuote<TRes extends MeltQuoteBaseResponse = MeltQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
         normalize?: (raw: Record<string, unknown>) => TRes;
     }): Promise<TRes>;
-    createMeltQuoteBolt11(invoice: string, amountMsat?: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt11Response>;
-    createMeltQuoteBolt12(offer: string, amountMsat?: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt12Response>;
-    createMeltQuoteOnchain(address: string, amount: AmountLike, opts?: AbortOptions): Promise<MeltQuoteOnchainResponse>;
+    createMeltQuoteBolt11(invoice: string, options?: AbortOptions & {
+        amountMsat?: AmountLike;
+    }): Promise<MeltQuoteBolt11Response>;
+    createMeltQuoteBolt12(offer: string, options?: AbortOptions & {
+        amountMsat?: AmountLike;
+    }): Promise<MeltQuoteBolt12Response>;
+    createMeltQuoteOnchain(address: string, amount: AmountLike, options?: AbortOptions): Promise<MeltQuoteOnchainResponse>;
     createMintQuote<TRes extends MintQuoteBaseResponse = MintQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
         normalize?: (raw: Record<string, unknown>) => TRes;
     }): Promise<TRes>;
@@ -3113,7 +3117,7 @@ export class Wallet {
         description?: string;
     }): Promise<MintQuoteBolt12Response>;
     createMintQuoteOnchain(pubkey: string, options?: AbortOptions): Promise<MintQuoteOnchainResponse>;
-    createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt11Response>;
+    createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, options?: AbortOptions): Promise<MeltQuoteBolt11Response>;
     createQuoteLockKey(opts?: {
         random?: boolean;
     }): Promise<{

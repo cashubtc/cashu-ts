@@ -247,7 +247,7 @@ test.each(['bolt11', 'bolt12', 'bolt11-check'])(
     const wallet = await loadWallet('msat');
     const create = () =>
       method === 'bolt12'
-        ? wallet.createMeltQuoteBolt12(request, 1500)
+        ? wallet.createMeltQuoteBolt12(request, { amountMsat: 1500 })
         : method === 'bolt11-check'
           ? wallet.checkMeltQuoteBolt11('stored')
           : wallet.createMeltQuoteBolt11(request);
