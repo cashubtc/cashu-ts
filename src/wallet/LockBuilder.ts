@@ -309,22 +309,17 @@ export class LockBuilder {
   }
 
   /**
-   * Lists why this lock will not encode for the target lock family; empty means it encodes.
+   * Throws if this lock will not encode for the target lock family.
    *
    * @remarks
-   * Runs the target family's own encoder checks, so a limit of the other family does not count.
-   * Reports the first refusal. It knows no mint: {@link Wallet.validateLock} picks the family from
-   * the keyset and adds what the mint rules out.
+   * Runs the target family's own encoder checks, so a limit of the other family does not count. It
+   * knows no mint: {@link Wallet.validateLock} picks the family from the keyset and adds what the
+   * mint rules out.
+   * @throws {@link CTSError} The first refusal.
    */
-  validate(target: LockFamily): CTSError[] {
-    let lock: CashuLockOptions;
-    try {
-      lock = this.build();
-    } catch (e) {
-      return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
-    }
-    const issue = lockEncodeIssue(lock, target);
-    return issue ? [issue] : [];
+  validate(target: LockFamily): void {
+    const issue = lockEncodeIssue(this.build(), target);
+    if (issue) throw issue;
   }
 
   /**

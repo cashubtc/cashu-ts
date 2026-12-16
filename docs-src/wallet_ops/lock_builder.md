@@ -18,7 +18,7 @@ new LockBuilder()
   .blindKeys(keys?: string | string[]) // blind every key, or exactly the listed keys (list is v3 only)
   .sigAll() // NUT-11 SIG_ALL; on v3 this is the default and only behavior
   .scriptOnly() // keep the main keys in a leaf and not the key path; no effect on pre-v3
-  .validate(target: 'nutroot' | 'p2pk'): CTSError[] // encoder checks for one lock family; see wallet.validateLock
+  .validate(target: 'nutroot' | 'p2pk'): void // throws if one lock family's encoder refuses; see wallet.validateLock
   .toOptions(): CashuLockOptions;
 
 LockBuilder.fromOptions(lock: CashuLockOptions): LockBuilder
@@ -46,9 +46,9 @@ On a pre-v3 keyset a lock also refuses unless the mint advertises NUT-11 (and NU
 
 On a v3 keyset a single main key with no threshold and no hashlock uses the key path: the secret is derived from that key under a fresh ephemeral, so the key appears nowhere and the witness is one signature. This is the most private shape and the default. Any other main keys go in a leaf under an unspendable internal key. `scriptOnly()` puts a single key in a 1-of-1 leaf too, verbatim unless `blindKeys` names it. Like any lock with a leaf, it needs a mint that lists the `threshold` leaf type (`wallet.getMintInfo().supportsNutrootLeaf('threshold')`). Use it when the key must be visible or signed for from outside the wallet: an external signer such as a [NIP-07 extension](../usage/nip07_signers.md) or a signing package, a Nutzap whose recipient key third parties check, or a lock an auditor should be able to read.
 
-To surface these refusals before building a transaction (eg to gate a form), call `wallet.validateLock(lock)` with a builder or its options. It picks the lock family from the wallet's keyset (or a `keysetId` you pass) and runs the checks a build runs, in the same order: the keyset can take new outputs, the mint lists every leaf type (or NUT-11, and NUT-14 for a hashlock, on a pre-v3 keyset), and the lock encodes. It returns a `CTSError` array, empty when the wallet would build the lock; the first entry is the error a build would throw.
+To surface these refusals before building a transaction (eg to gate a form), call `wallet.validateLock(lock)` with a builder or its options. It picks the lock family from the wallet's keyset (or a `keysetId` you pass) and runs the checks a build runs, in the same order: the keyset can take new outputs, the mint lists every leaf type (or NUT-11, and NUT-14 for a hashlock, on a pre-v3 keyset), and the lock encodes. It throws the `CTSError` a build would throw, and returns nothing when the wallet would build the lock.
 
-Without a wallet, `validate(target)` on the builder runs one family's encoder checks alone and reports the first refusal. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a nutroot leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
+Without a wallet, `validate(target)` on the builder runs one family's encoder checks alone and throws the first refusal. Each family has its own limits (eg NUT-11 caps a lock at 11 keys, where a nutroot leaf holds 512 bytes, about 15 keys), and `toOptions()` throws only when neither family can encode the lock. The spending side (inspecting, receiving, and script-path spends of locked proofs) is covered in [Spending Locked Proofs](./spend_locked.md).
 
 Example usage:
 
@@ -61,8 +61,7 @@ const builder = new LockBuilder()
   .addRefundPubkey('02def...');
 
 // optional pre-flight, eg before enabling a form's submit button
-const issues = wallet.validateLock(builder);
-if (issues.length) throw issues[0]; // or show issues[0].message in the UI
+wallet.validateLock(builder); // throws a CTSError; catch it to show its message in the UI
 
 const lock = builder.toOptions();
 
