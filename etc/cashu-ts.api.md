@@ -3133,7 +3133,7 @@ export class Wallet {
         pending: T[];
         spent: T[];
     }>;
-    isPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, expectedAmount?: AmountLike, opts?: {
+    isPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, expectedAmount?: AmountLike, opts?: {
         privkey?: string | string[];
     }): boolean;
     get keyChain(): KeyChain;
@@ -3154,7 +3154,7 @@ export class Wallet {
     mintProofsOnchain(amount: AmountLike, quote: MintQuoteOnchainResponse, config: MintProofsConfig, outputType?: OutputType): Promise<Proof[]>;
     readonly on: WalletEvents;
     readonly ops: WalletOps;
-    planScriptPaths(proofs: Proof[], opts?: {
+    planScriptPaths(proofs: ProofLike[], opts?: {
         privkey?: string | string[];
         now?: number;
         preimage?: string;
@@ -3191,7 +3191,7 @@ export class Wallet {
     sendOffline(amount: AmountLike, proofs: ProofLike[], config?: SendOfflineConfig): SendResponse;
     signP2PKProofs(proofs: ProofLike[], privkey: string | string[], outputData?: OutputDataLike[], quoteId?: string): Proof[];
     signSwapPreview(swapPreview: SwapPreview, options?: CompleteSwapOptions): Promise<SwapPreview>;
-    spendOptions(proofs: Proof[], opts?: {
+    spendOptions(proofs: ProofLike[], opts?: {
         privkey?: string | string[];
         now?: number;
         preimage?: string;
