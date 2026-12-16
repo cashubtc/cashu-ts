@@ -995,6 +995,20 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
     expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(bare!.secretKey), true))).toBe(
       vRefund.internal_key,
     );
+    // So does the empty tweak of the internal key (NUT-10), with the tweaked scalar returned.
+    const tweakedSecret = bytesToHex(nutrootTweakPubkey(hexToBytes(vRefund.internal_key)));
+    const tweaked = recoverReceiverKeyedSecretKey(
+      tweakedSecret,
+      vRefund.ephemeral_pub,
+      vRefund.carol_priv,
+    );
+    expect(tweaked?.internalKey).toBe(vRefund.internal_key);
+    expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(tweaked!.secretKey), true))).toBe(
+      tweakedSecret,
+    );
+    expect(
+      recoverReceiverKeyedSecretKey(tweakedSecret, vRefund.ephemeral_pub, vRefund.ephemeral_priv),
+    ).toBeUndefined();
   });
 
   test('an odd-parity import of the static key still trial-matches (NUT-28)', () => {
