@@ -203,7 +203,7 @@ export type ScriptPathPlan = {
  * A quote's lock key is a nutroot secret (NUT-04), but a quote carries no spend info, so the wallet
  * that chose the key supplies it. `buildNutrootSecret(K, leaves)` makes both: its `secret` is the
  * quote's lock key and its `spendInfo` goes here.
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathQuotePlan = {
   /**
@@ -330,7 +330,7 @@ export type MintProofsConfig = {
    * cosigners can sign through a signing package (`ScriptPath.createMintPackage`) before you
    * complete.
    *
-   * @experimental Follows the draft signing package NUT; may change before GA.
+   * @experimental Follows the draft signing package NUT; may change in a minor release.
    */
   deferQuoteSignatures?: boolean;
   proofsWeHave?: Array<Pick<ProofLike, 'amount'>>;

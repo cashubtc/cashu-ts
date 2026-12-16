@@ -462,7 +462,7 @@ export class PaymentRequest {
   /**
    * Encodes the payment request to creqA format (CBOR).
    *
-   * @returns A base64 encoded payment request string with 'creqA' prefix.
+   * @returns A base64url encoded payment request string with 'creqA' prefix.
    */
   toEncodedCreqA(): string {
     return this.toEncodedRequest();

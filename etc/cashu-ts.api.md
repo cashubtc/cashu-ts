@@ -3207,9 +3207,9 @@ export class Wallet {
 // @public
 export class WalletCounters {
     constructor(src: CounterSource);
-    advanceToAtLeast(keysetId: string, minNext: number): Promise<void>;
-    peekNext(keysetId: string): Promise<number>;
-    setNext(keysetId: string, next: number): Promise<void>;
+    advanceToAtLeast(counterKey: string, minNext: number): Promise<void>;
+    peekNext(counterKey: string): Promise<number>;
+    setNext(counterKey: string, next: number): Promise<void>;
     snapshot(): Promise<Record<string, number>>;
 }
 

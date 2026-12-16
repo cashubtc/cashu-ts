@@ -46,7 +46,7 @@ Number(a); // throws AmountError
 
 ### Persisting amounts
 
-`Amount` is a class. `JSON.stringify` throws on it (bigint), and `structuredClone`, which IndexedDB, `postMessage` and most KV stores use under the hood, strips its prototype and hands back a plain `{ value }` object. You should therefore use the serialization helpers provided by the library.
+`Amount` is a class. `JSON.stringify` writes it as a quoted decimal string, which `JSON.parse` returns as a plain string, and `structuredClone`, which IndexedDB, `postMessage` and most KV stores use under the hood, strips its prototype and hands back a plain `{ value }` object. You should therefore use the serialization helpers provided by the library.
 
 Persist `serializeProofs(proofs)` and rehydrate with `deserializeProofs(rows)`; for previews use `serializeSwapPreview` / `serializeMintPreview`.
 
