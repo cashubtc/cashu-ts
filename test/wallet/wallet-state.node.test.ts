@@ -294,6 +294,10 @@ describe('groupProofsByState', () => {
     expect(result.spent[1].amount.equals(128n)).toBeTruthy();
     expect(result.spent[2].amount.equals(16n)).toBeTruthy();
     expect(result.pending[0].amount.equals(1n)).toBeTruthy();
+    // A reference with only the fields the check reads is enough, as for checkProofsStates.
+    const refs = proofs.map(({ id, secret }) => ({ id, secret }));
+    const byRef = await wallet.groupProofsByState(refs);
+    expect(byRef.unspent).toEqual([refs[1], refs[3]]);
   });
 });
 

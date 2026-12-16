@@ -2283,7 +2283,7 @@ export type ProofState = {
 };
 
 // @public
-export type ProofStatesStreamOpts<P extends ProofLike = Proof> = WatchOpts & {
+export type ProofStatesStreamOpts<P extends Pick<ProofLike, 'secret' | 'id'> = Proof> = WatchOpts & {
     maxBuffer?: number;
     drop?: 'oldest' | 'newest';
     onDrop?: (payload: ProofState & {
@@ -3128,7 +3128,7 @@ export class Wallet {
     }): Amount;
     getKeyset(id?: string): Keyset;
     getMintInfo(): MintInfo;
-    groupProofsByState<T extends ProofLike = Proof>(proofs: T[]): Promise<{
+    groupProofsByState<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: T[]): Promise<{
         unspent: T[];
         pending: T[];
         spent: T[];
@@ -3241,10 +3241,10 @@ export class WalletEvents {
     onceMintPaid<TRes extends MintQuoteBaseResponse = MintQuoteBolt11Response>(id: string, opts?: WatchOpts & {
         timeoutMs?: number;
     }): Promise<TRes>;
-    proofStatesStream<P extends ProofLike = Proof>(proofs: P[], opts?: ProofStatesStreamOpts<P>): AsyncIterable<ProofState & {
+    proofStatesStream<P extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: P[], opts?: ProofStatesStreamOpts<P>): AsyncIterable<ProofState & {
         proof: P;
     }>;
-    proofStateUpdates<T extends ProofLike = Proof>(proofs: T[], cb: (payload: ProofState & {
+    proofStateUpdates<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: T[], cb: (payload: ProofState & {
         proof: T;
     }) => void, err: (e: Error) => void, opts?: WatchOpts): Promise<SubscriptionCanceller>;
 }

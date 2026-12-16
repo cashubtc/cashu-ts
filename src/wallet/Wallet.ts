@@ -5254,11 +5254,11 @@ class Wallet {
    *
    * @remarks
    * Returns the same type you supply, eg: pass `MyProof[]` in, get `MyProof[]` back.
-   * @param proofs Accepts {@link ProofLike} so proofs from storage work without conversion. Only the
-   *   `secret` field is used for the state check; amounts are passed through as-is.
+   * @param proofs Proofs from storage work without conversion: only `secret` and `id` are used for
+   *   the state check, and everything else is passed through as-is.
    * @returns An object with arrays of proofs grouped by CheckStateEnum state.
    */
-  async groupProofsByState<T extends ProofLike = Proof>(
+  async groupProofsByState<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(
     proofs: T[],
   ): Promise<{ unspent: T[]; pending: T[]; spent: T[] }> {
     const states: ProofState[] = await this.checkProofsStates(proofs);
