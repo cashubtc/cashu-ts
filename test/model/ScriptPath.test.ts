@@ -32,6 +32,14 @@ import { ScriptPath } from '../../src/model/ScriptPath';
 import type { ScriptPathSigningPackage } from '../../src/model/ScriptPath';
 import type { MintQuoteBaseResponse, Proof } from '../../src/model/types';
 import { bytesToUtf8, decodeBase64UrlToUint8, encodeUint8ToBase64Url } from '../../src/utils';
+import {
+  deserializeBatchMintPreview,
+  deserializeMintPreview,
+  serializeBatchMintPreview,
+  serializeMintPreview,
+  type SerializedBatchMintPreview,
+  type SerializedMintPreview,
+} from '../../src/wallet/previews';
 import type {
   BatchMintPreview,
   MeltPreview,
@@ -821,6 +829,30 @@ describe('ScriptPath mint packages', () => {
     method: 'bolt11',
     quote: quote('q-1'),
     outputData: [OutputData.createSingleRandomData(2, keysetId)],
+  });
+
+  test('a preview revived from storage resumes the ceremony', () => {
+    const preview = mintPreview();
+    const stored = JSON.stringify(serializeMintPreview(preview));
+    const pkg = ScriptPath.createMintPackage(preview, [plan]);
+    const revived = deserializeMintPreview(JSON.parse(stored) as SerializedMintPreview);
+    expect(ScriptPath.createMintPackage(revived, [plan])).toEqual(pkg);
+    const signed = [2, 3].reduce((p, k) => ScriptPath.signPackage(p, bytesToHex(sk(k))), pkg);
+    const merged = ScriptPath.mergeMintPackage(signed, revived);
+    expect(JSON.parse(merged.signature as string)).toHaveProperty('signatures');
+
+    const batch: BatchMintPreview = {
+      method: 'bolt11',
+      quotes: [quote('q-1'), quote('q-2')],
+      amounts: [Amount.from(1), Amount.from(1)],
+      outputData: preview.outputData,
+    };
+    const revivedBatch = deserializeBatchMintPreview(
+      JSON.parse(JSON.stringify(serializeBatchMintPreview(batch))) as SerializedBatchMintPreview,
+    );
+    expect(ScriptPath.createMintPackage(revivedBatch, [plan])).toEqual(
+      ScriptPath.createMintPackage(batch, [plan]),
+    );
   });
 
   test('a co-signed quote witness lands in the preview signature', () => {

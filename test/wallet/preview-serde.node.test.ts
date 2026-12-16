@@ -85,7 +85,7 @@ describe('mint preview serde', () => {
     const preview = await wallet.prepareMint('bolt11', 3, mintQuote('mint-q', 3));
 
     const revived = deserializeMintPreview(roundTrip(serializeMintPreview(preview)));
-    expect(revived.quote).toEqual({ quote: 'mint-q' });
+    expect(revived.quote).toEqual({ quote: 'mint-q', amount_issued: Amount.from(0) });
     expect(revived).not.toHaveProperty('signature');
     expect(revived.outputData[0].secret).toEqual(preview.outputData[0].secret);
 
@@ -96,10 +96,16 @@ describe('mint preview serde', () => {
     expect(replayed.map((p) => p.secret)).toEqual(first.map((p) => p.secret));
   });
 
-  test('keeps the signatures and only the quote id', () => {
+  test('keeps the signatures, and of the quote its id, lock key and issued amount', () => {
     const preview = {
       method: 'bolt12',
-      quote: { quote: 'q', amount: null, pubkey: '02ab', localRef: 'keep' },
+      quote: {
+        quote: 'q',
+        amount: null,
+        pubkey: '02ab',
+        amount_issued: Amount.from(5),
+        localRef: 'keep',
+      },
       outputData: [OutputData.createSingleRandomData(2, KEYSET)],
       signature: 'sig',
       legacySignature: 'legacy',
@@ -107,11 +113,10 @@ describe('mint preview serde', () => {
     const revived = deserializeMintPreview(roundTrip(serializeMintPreview(preview)));
     expect(revived).toMatchObject({
       method: 'bolt12',
-      quote: { quote: 'q' },
       signature: 'sig',
       legacySignature: 'legacy',
     });
-    expect(revived.quote).not.toHaveProperty('pubkey');
+    expect(revived.quote).toEqual({ quote: 'q', pubkey: '02ab', amount_issued: Amount.from(5) });
     expect(revived.outputData.map((o) => o.blindedMessage.B_)).toEqual(
       preview.outputData.map((o) => o.blindedMessage.B_),
     );
@@ -148,6 +153,33 @@ describe('mint preview serde', () => {
   });
 });
 
+describe('mint preview quotes stored by earlier versions', () => {
+  test('a bare quote id still deserializes', () => {
+    const single = deserializeMintPreview({ method: 'bolt11', quote: 'q', outputData: [] });
+    expect(single.quote).toEqual({ quote: 'q' });
+    const batch = deserializeBatchMintPreview({
+      method: 'bolt11',
+      quotes: ['a', { quote: 'b', amountIssued: '7' }],
+      amounts: ['1', '2'],
+      outputData: [],
+    });
+    expect(batch.quotes).toEqual([{ quote: 'a' }, { quote: 'b', amount_issued: Amount.from(7) }]);
+  });
+
+  test('rejects a malformed quote with a prefixed CTSError', () => {
+    const bad = [null, { quote: 1 }, { quote: 'q', pubkey: 2 }, { quote: 'q', amountIssued: 'x' }];
+    for (const quote of bad) {
+      expect(() =>
+        deserializeMintPreview({
+          method: 'bolt11',
+          quote: quote as unknown as SerializedMintPreview['quote'],
+          outputData: [],
+        }),
+      ).toThrow(/^Invalid SerializedMintPreview: /);
+    }
+  });
+});
+
 describe('batch mint preview serde', () => {
   test('replays a byte-identical batch request', async () => {
     const bodies: string[] = [];
@@ -160,7 +192,10 @@ describe('batch mint preview serde', () => {
 
     const revived = deserializeBatchMintPreview(roundTrip(serializeBatchMintPreview(preview)));
     expect(revived.amounts.map((a) => a.toString())).toEqual(['1', '2']);
-    expect(revived.quotes).toEqual([{ quote: 'batch-a' }, { quote: 'batch-b' }]);
+    expect(revived.quotes).toEqual([
+      { quote: 'batch-a', amount_issued: Amount.from(0) },
+      { quote: 'batch-b', amount_issued: Amount.from(0) },
+    ]);
     expect(revived).not.toHaveProperty('signatures');
 
     await wallet.completeBatchMint(preview);
@@ -183,10 +218,10 @@ describe('batch mint preview serde', () => {
     };
     const revived = deserializeBatchMintPreview(roundTrip(serializeBatchMintPreview(preview)));
     expect(revived).toMatchObject({
-      quotes: [{ quote: 'a' }, { quote: 'b' }],
       signatures: [null, 'sig'],
       legacySignatures: [null, 'legacy'],
     });
+    expect(revived.quotes).toEqual([{ quote: 'a' }, { quote: 'b', pubkey: '02ab' }]);
     expect(() =>
       deserializeBatchMintPreview({ ...serializeBatchMintPreview(preview), amounts: ['x'] }),
     ).toThrow(/^Invalid SerializedBatchMintPreview: /);

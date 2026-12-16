@@ -4,6 +4,13 @@ import { type MeltQuoteBaseResponse, type MintQuoteBaseResponse } from '../../mo
 import { type Proof } from '../../model/types/proof';
 
 /**
+ * The quote fields a mint preview keeps when serialized: the id, plus the lock key and issued
+ * amount a `ScriptPath` mint package signs over.
+ */
+export type MintPreviewQuote = Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> &
+  Partial<Pick<MintQuoteBaseResponse, 'amount_issued'>>;
+
+/**
  * Preview of a mint transaction created by prepareMint.
  *
  * @remarks

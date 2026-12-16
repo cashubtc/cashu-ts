@@ -47,6 +47,7 @@ import type {
   BatchMintPreview,
   MeltPreview,
   MintPreview,
+  MintPreviewQuote,
   ScriptPathPlan,
   ScriptPathQuotePlan,
   SwapPreview,
@@ -55,13 +56,7 @@ import type {
 import { Amount } from './Amount';
 import { CTSError } from './Errors';
 import { outputsForWire } from './OutputData';
-import type {
-  MeltQuoteBaseResponse,
-  MintQuoteBaseResponse,
-  Proof,
-  SerializedBlindedMessage,
-  SpendInfo,
-} from './types';
+import type { MeltQuoteBaseResponse, Proof, SerializedBlindedMessage, SpendInfo } from './types';
 
 /**
  * Transport prefix for a serialized script path signing package.
@@ -242,7 +237,7 @@ function openLeaf(
   return { leaf: tree[leafIndex], control: { K: K(), path } };
 }
 
-type AnyMintPreview = MintPreview | BatchMintPreview;
+type AnyMintPreview = MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>;
 
 /**
  * A mint preview's quote inputs in transcript order, each with the amount it issues.
@@ -257,7 +252,7 @@ function mintQuoteInputs(preview: AnyMintPreview) {
             amount: Amount.sum(preview.outputData.map((d) => Amount.from(d.blindedMessage.amount))),
           },
         ];
-  return entries.map(({ quote, amount }: { quote: MintQuoteBaseResponse; amount: Amount }, i) => {
+  return entries.map(({ quote, amount }: { quote: MintPreviewQuote; amount: Amount }, i) => {
     if (!quote.pubkey || quote.amount_issued == null) {
       throw new CTSError(`Mint quote #${i + 1} needs its lock key and amount_issued`);
     }
@@ -710,7 +705,7 @@ export type ScriptPathApi = {
    * unset, and `prepareBatchMint` leaves `null` for each quote it holds no key for.
    */
   createMintPackage(
-    preview: MintPreview | BatchMintPreview,
+    preview: MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>,
     plans: ScriptPathQuotePlan[],
   ): ScriptPathSigningPackage;
   /**
@@ -721,7 +716,7 @@ export type ScriptPathApi = {
    * Refuses if the preview moved since the package was created, as
    * {@link ScriptPathApi.mergeSwapPackage} does. `plans` supply any hashlock preimage.
    */
-  mergeMintPackage<T extends MintPreview | BatchMintPreview>(
+  mergeMintPackage<T extends MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>>(
     pkg: ScriptPathSigningPackage,
     preview: T,
     plans?: ScriptPathQuotePlan[],

@@ -71,6 +71,8 @@ const minted = await wallet.completeMint(merged);
 
 `prepareBatchMint` works the same, leaving `null` for each quote it has no key for.
 
+Signing can outlive the process. Store `serializeMintPreview(preview)` (or `serializeBatchMintPreview`) with the plans: the revived preview keeps each quote's lock key and issued amount, so `createMintPackage` and `mergeMintPackage` take it as they take the original.
+
 ## Rules
 
 - **The preview must not change.** Signatures cover the whole transaction, outputs and their order included. A merge into any other preview throws, and so does a package whose transcript was edited.

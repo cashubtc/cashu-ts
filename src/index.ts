@@ -33,6 +33,7 @@ export {
   type SerializedProof,
   type SerializedSwapPreview,
   type SerializedMintPreview,
+  type SerializedMintQuote,
   type SerializedBatchMintPreview,
   type SerializedMeltPreview,
 } from './wallet/previews';

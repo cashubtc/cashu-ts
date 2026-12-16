@@ -604,9 +604,7 @@ export function deriveReceiverKeyedSecret(options: NutrootOptions, eBytes?: Uint
 export function deriveSecretAndBlindingFactor(seed: Uint8Array, keysetId: string, counter: number): DerivedSecretAndBlindingFactor;
 
 // @public
-export function deserializeBatchMintPreview(serialized: SerializedBatchMintPreview): BatchMintPreview<{
-    quote: string;
-}>;
+export function deserializeBatchMintPreview(serialized: SerializedBatchMintPreview): BatchMintPreview<MintPreviewQuote>;
 
 // @public
 export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltPreview<{
@@ -624,9 +622,7 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
 export function deserializeMintKeys(serializedMintKeys: SerializedMintKeys): RawMintKeys;
 
 // @public
-export function deserializeMintPreview(serialized: SerializedMintPreview): MintPreview<{
-    quote: string;
-}>;
+export function deserializeMintPreview(serialized: SerializedMintPreview): MintPreview<MintPreviewQuote>;
 
 // @public
 export function deserializeProofs(json: string | string[] | ProofLike[]): Proof[];
@@ -1631,6 +1627,9 @@ export interface MintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote'>
 }
 
 // @public
+export type MintPreviewQuote = Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> & Partial<Pick<MintQuoteBaseResponse, 'amount_issued'>>;
+
+// @public
 export type MintProofsConfig = {
     keysetId?: string;
     privkey?: string | string[];
@@ -2492,8 +2491,8 @@ export const ScriptPath: ScriptPathApi;
 export type ScriptPathApi = {
     createSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
     createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
-    createMintPackage(preview: MintPreview | BatchMintPreview, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
-    mergeMintPackage<T extends MintPreview | BatchMintPreview>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
+    createMintPackage(preview: MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
+    mergeMintPackage<T extends MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
     serializePackage(pkg: ScriptPathSigningPackage): string;
     deserializePackage(input: string): ScriptPathSigningPackage;
     combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
@@ -2652,14 +2651,12 @@ export type SendResponse = {
 };
 
 // @public
-export function serializeBatchMintPreview(preview: BatchMintPreview<{
-    quote: string;
-}>): SerializedBatchMintPreview;
+export function serializeBatchMintPreview(preview: BatchMintPreview<MintPreviewQuote>): SerializedBatchMintPreview;
 
 // @public
 export type SerializedBatchMintPreview = {
     method: string;
-    quotes: string[];
+    quotes: Array<string | SerializedMintQuote>;
     amounts: string[];
     outputData: SerializedOutputData[];
     signatures?: Array<string | null>;
@@ -2713,11 +2710,18 @@ export type SerializedMintKeys = {
 // @public
 export type SerializedMintPreview = {
     method: string;
-    quote: string;
+    quote: string | SerializedMintQuote;
     outputData: SerializedOutputData[];
     signature?: string;
     legacySignature?: string;
     mintPubkey?: string;
+};
+
+// @public
+export type SerializedMintQuote = {
+    quote: string;
+    pubkey?: string;
+    amountIssued?: string;
 };
 
 // @public
@@ -2769,9 +2773,7 @@ export function serializeMeltPreview(preview: MeltPreview<{
 export function serializeMintKeys(mintKeys: RawMintKeys): SerializedMintKeys;
 
 // @public
-export function serializeMintPreview(preview: MintPreview<{
-    quote: string;
-}>): SerializedMintPreview;
+export function serializeMintPreview(preview: MintPreview<MintPreviewQuote>): SerializedMintPreview;
 
 // @public
 export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array;
