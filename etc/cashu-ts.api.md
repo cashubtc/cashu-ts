@@ -3103,13 +3103,14 @@ export class Wallet {
     createMintQuote<TRes extends MintQuoteBaseResponse = MintQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
         normalize?: (raw: Record<string, unknown>) => TRes;
     }): Promise<TRes>;
-    createMintQuoteBolt11(amount: AmountLike, pubkey: string, description?: string, opts?: AbortOptions): Promise<MintQuoteBolt11Response>;
-    createMintQuoteBolt12(pubkey: string, options?: {
+    createMintQuoteBolt11(amount: AmountLike, pubkey: string, options?: AbortOptions & {
+        description?: string;
+    }): Promise<MintQuoteBolt11Response>;
+    createMintQuoteBolt12(pubkey: string, options?: AbortOptions & {
         amount?: AmountLike;
         description?: string;
-        signal?: AbortSignal;
     }): Promise<MintQuoteBolt12Response>;
-    createMintQuoteOnchain(pubkey: string, opts?: AbortOptions): Promise<MintQuoteOnchainResponse>;
+    createMintQuoteOnchain(pubkey: string, options?: AbortOptions): Promise<MintQuoteOnchainResponse>;
     createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt11Response>;
     createQuoteLockKey(opts?: {
         random?: boolean;

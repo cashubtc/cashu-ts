@@ -554,7 +554,7 @@ describe('test info', () => {
       wallet.createMintQuoteBolt11(
         1000,
         '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
-        'sat description',
+        { description: 'sat description' },
       ),
     ).resolves.toHaveProperty('quote', 'sat-quote');
 
@@ -578,7 +578,7 @@ describe('test info', () => {
       usdWallet.createMintQuoteBolt11(
         1000,
         '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
-        'usd description',
+        { description: 'usd description' },
       ),
     ).resolves.toBeDefined();
   });

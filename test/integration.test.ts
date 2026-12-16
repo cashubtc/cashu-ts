@@ -171,7 +171,7 @@ async function lockedMintQuote(
   description?: string,
 ): Promise<LockedQuote> {
   const { pubkey, privkey } = await wallet.createQuoteLockKey();
-  return { ...(await wallet.createMintQuoteBolt11(amount, pubkey, description)), privkey };
+  return { ...(await wallet.createMintQuoteBolt11(amount, pubkey, { description })), privkey };
 }
 
 describe('mint api', () => {
