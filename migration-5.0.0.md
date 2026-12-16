@@ -601,7 +601,7 @@ Both are removed. One async engine replaces them, chunked so a large batch yield
 - `verifyMintSignatures(proofs, getKeyset, opts?)`: did the mint sign each proof. For signatures the mint just returned, or a store audit. `Wallet.verifyMintSignatures(proofs, opts?)` is the same with the wallet's keysets loaded on demand.
 - `verifyReceivedProofs(proofs, getKeyset, opts?)`: the same plus the nutroot spend-info cascade on v3 proofs. What `receive` runs.
 
-Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ require, chunkSize, budgetMs, signal, onProgress }`; `require: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
+Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ requireDleq, chunkSize, budgetMs, signal, onProgress }`; `requireDleq: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
 
 ### Migration
 
@@ -618,8 +618,8 @@ import { verifyMintSignatures, verifyReceivedProofs } from '@cashu/cashu-ts';
 
 const { invalid } = await verifyMintSignatures([proof], () => keyset);
 if (invalid.length > 0) throw invalid[0].error;
-const strict = await verifyMintSignatures([proof], () => keyset, { require: true });
-const received = await verifyReceivedProofs(proofs, getKeyset, { require: true });
+const strict = await verifyMintSignatures([proof], () => keyset, { requireDleq: true });
+const received = await verifyReceivedProofs(proofs, getKeyset, { requireDleq: true });
 if (received.invalid.length > 0) throw received.invalid[0].error;
 ```
 

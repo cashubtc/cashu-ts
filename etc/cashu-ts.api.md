@@ -3026,7 +3026,7 @@ export function verifyP2PKSpendingConditions(proof: Proof, logger?: Logger, dige
 
 // @public (undocumented)
 export type VerifyProofsOptions = {
-    require?: boolean;
+    requireDleq?: boolean;
     chunkSize?: number;
     budgetMs?: number;
     signal?: AbortSignal;

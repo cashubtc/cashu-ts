@@ -543,7 +543,7 @@ export class AuthManager implements AuthProvider {
       // v3 BATs: redundant with the pairing check inside toProof (~1 extra pairing per BAT,
       // only on top-up). Kept for the secp branch where it enforces DLEQ-must-be-present —
       // toProof's DLEQ check is conditional on the field being sent.
-      const { invalid } = await verifyReceivedProofs(proofs, () => keys, { require: true });
+      const { invalid } = await verifyReceivedProofs(proofs, () => keys, { requireDleq: true });
       if (invalid.length > 0) throw invalid[0].error;
     } catch (err) {
       throw new CTSError('AuthManager: mint returned BAT that failed verification', {
