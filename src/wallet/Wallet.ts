@@ -4825,9 +4825,9 @@ class Wallet {
     }
 
     // Rotation evidence check: repair the snapshot so the output binding is current.
-    // bolt11/bolt12 melts never consult the input keyset (no keys, no fee metadata), so an
-    // id the mint delisted but still honors must not block the withdrawal: proceed and let
-    // the mint judge. Strict mode still refuses; so do non-keyset errors.
+    // Whatever the method, nothing here consults the input keyset (no keys, no fee metadata),
+    // so an id the mint delisted but still honors must not block the withdrawal: proceed and
+    // let the mint judge. Strict mode still refuses; so do non-keyset errors.
     try {
       await this._ensureOperableKeysets(
         proofsToSend.map((p) => p.id),
