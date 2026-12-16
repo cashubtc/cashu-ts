@@ -1416,9 +1416,9 @@ export function recoverReceiverKeyedSecretKey(
   return cache.receiverTrial(trial, () => {
     for (const internalSeckey of candidates) {
       const internalKey = bytesToHex(getPubKeyFromPrivKey(hexToBytes(internalSeckey)));
-      if (root === undefined) {
-        if (internalKey === secretHex) return { secretKey: internalSeckey, internalKey };
-        continue;
+      // NUT-10: with no tree, the secret is the internal key or its empty tweak.
+      if (root === undefined && internalKey === secretHex) {
+        return { secretKey: internalSeckey, internalKey };
       }
       const tweaked = nutrootTweakSeckey(hexToBytes(internalSeckey), root);
       if (bytesToHex(getPubKeyFromPrivKey(tweaked)) === secretHex) {
