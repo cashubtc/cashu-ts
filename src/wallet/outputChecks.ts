@@ -16,6 +16,8 @@ import { nut10ToP2PKOptions } from '../model/PaymentRequest';
 import { decodeUtf8Field } from '../utils/bytes';
 
 type CreatorMethod = keyof OutputDataCreator;
+// Where an output came from, for error messages: a creator method, or the caller's own outputs.
+type OutputSource = CreatorMethod | 'factory' | 'custom';
 
 /**
  * Checks a counter range is usable before a creator derives from it.
@@ -76,18 +78,51 @@ export function assertCreatorOutputs(
       { index: i },
     );
     if (!v3) continue;
-    const spendInfo = o.spendInfo;
-    failIfNullish(spendInfo, `${method} output ${i} carries no spend info`, logger, { index: i });
+    assertOutputSpendInfo(method, i, o, logger);
     failIf(
-      method !== 'createLockedData' && spendInfo.k === undefined,
+      method !== 'createLockedData' && o.spendInfo?.k === undefined,
       `${method} output ${i} carries no key`,
       logger,
       { index: i },
     );
-    checkOutput(method, i, logger, () =>
-      verifyNutrootSpendInfo(decodeUtf8Field(o.secret), spendInfo),
-    );
   }
+}
+
+/**
+ * Checks the spend info on outputs the caller built (a factory's, or custom data) commits to each
+ * secret on a v3 keyset.
+ *
+ * @remarks
+ * An output with no spend info passes: the caller may keep its key elsewhere, or derive it on
+ * demand. Receiver-keyed spend info (`E`) without both `K` and a tree is checked for shape only:
+ * binding it needs the receiver's key.
+ */
+export function assertSuppliedOutputs(
+  source: Exclude<OutputSource, CreatorMethod>,
+  outputs: OutputDataLike[],
+  logger: Logger,
+): void {
+  for (const [i, o] of outputs.entries()) {
+    if (o.spendInfo !== undefined && isBlsKeyset(o.blindedMessage.id)) {
+      assertOutputSpendInfo(source, i, o, logger);
+    }
+  }
+}
+
+/**
+ * NUT-10: a nutroot secret is a key, so an output needs spend info that commits to its secret.
+ */
+function assertOutputSpendInfo(
+  source: OutputSource,
+  index: number,
+  output: OutputDataLike,
+  logger: Logger,
+): void {
+  const spendInfo = output.spendInfo;
+  failIfNullish(spendInfo, `${source} output ${index} carries no spend info`, logger, { index });
+  checkOutput(source, index, logger, () =>
+    verifyNutrootSpendInfo(decodeUtf8Field(output.secret), spendInfo),
+  );
 }
 
 /**
@@ -119,7 +154,7 @@ export function assertLockedOutputs(
   outputs: OutputDataLike[],
   logger: Logger,
 ): void {
-  const method = 'createLockedData';
+  const method: CreatorMethod = 'createLockedData';
   if ('nutroot' in expected) {
     const option = expected.nutroot;
     for (const [i, o] of outputs.entries()) {
@@ -208,13 +243,13 @@ export function assertSecretIsLock(
 }
 
 /**
- * Runs a check on one creator output, naming the method and index when it fails.
+ * Runs a check on one output, naming its source and index when it fails.
  */
-function checkOutput(method: CreatorMethod, index: number, logger: Logger, check: () => void) {
+function checkOutput(source: OutputSource, index: number, logger: Logger, check: () => void) {
   try {
     check();
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    fail(`${method} output ${index}: ${reason}`, logger, { index });
+    fail(`${source} output ${index}: ${reason}`, logger, { index });
   }
 }

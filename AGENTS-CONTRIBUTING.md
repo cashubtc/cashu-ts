@@ -93,6 +93,7 @@ DEV=1 make nutshell-stable-down
 - Make invalid states unrepresentable (model with types).
 - Public API is called from plain JS, not only TypeScript: guard public method arguments at runtime; types are erased at the boundary.
 - Treat mint responses as untrusted: bound any loop or allocation they drive, and sanity-check numeric metadata (fees, counters) before use.
+- cashu-ts keeps no state, so it can only vouch for outputs it builds itself (built-in, or an `OutputDataCreator`): check those strictly. Outputs the consumer builds (`factory`, `custom`) get sanity checks only. The consumer owns their correctness, and can bypass `Wallet` through `Mint` anyway.
 - Optimize for readability over micro-performance.
 - Prefer early exits and flatter structures to avoid deep if/else nesting.
 - Do not add one-off helpers, new type aliases, exported types, or wider public API signatures unless they are clearly justified.

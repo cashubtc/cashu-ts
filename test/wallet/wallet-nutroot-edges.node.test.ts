@@ -257,6 +257,41 @@ describe('nutroot edge cases', () => {
     },
   );
 
+  test('spend info on a factory or custom v3 output must commit to its secret', async () => {
+    const w = wallet();
+    const build = (outputType: object) =>
+      (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
+        Amount.from(1),
+        w.keyChain.getKeyset(id),
+        outputType,
+      );
+    const lock = buildNutrootSecret(pub(4), [{ type: 'threshold', n: 1, keys: [pub(1)] }]);
+    const other = buildNutrootSecret(pub(5), [{ type: 'threshold', n: 1, keys: [pub(1)] }]);
+    const good = (a = 1) => OutputData.createSingleNutrootData(lock.secret, a, id, lock.spendInfo);
+    const wrong = (a = 1) =>
+      OutputData.createSingleNutrootData(lock.secret, a, id, other.spendInfo);
+    // No spend info is the caller's choice: the key may live elsewhere or be derived on demand.
+    const bare = (a = 1) => OutputData.createSingleNutrootData(pub(4), a, id);
+    for (const make of [good, bare]) {
+      expect(() => build({ type: 'custom', data: [make()] })).not.toThrow();
+      expect(() => build({ type: 'factory', factory: () => make() })).not.toThrow();
+    }
+    expect(() => build({ type: 'custom', data: [wrong()] })).toThrow(/custom output 0: /);
+    expect(() => build({ type: 'factory', factory: () => wrong() })).toThrow(/factory output 0: /);
+    // Custom melt change takes the same check.
+    const input: Proof = { id: legacyId, amount: Amount.from(4), secret: 'input', C: pub(5) };
+    const quote = {
+      quote: 'test',
+      amount: Amount.from(1),
+      unit: 'sat',
+      state: MeltQuoteState.UNPAID,
+    };
+    const melt = (data: OutputData[]) =>
+      w.prepareMelt('bolt11', quote, [input], { keysetId: id }, { type: 'custom', data });
+    await expect(melt([wrong(0)])).rejects.toThrow(/custom output 0: /);
+    await expect(melt([bare(0)])).resolves.toBeDefined();
+  });
+
   test('a melt with fee options signs the selected fee index', async () => {
     const w = wallet();
     const proof = { ...proofFor({ secret: pub(4) }), spend_info: { k: priv(4) } };
