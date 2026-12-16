@@ -756,9 +756,9 @@ describe('payment requests', () => {
 
       const decoded = PaymentRequest.fromEncodedRequest(pr.toEncodedCreqB());
 
-      // Empty tags decode to undefined and fall back to [] on construction.
+      // No tags reads as absent, in creqB as in creqA.
       expect(decoded.nut10?.kind).toBe('P2PK');
-      expect(decoded.nut10?.tags).toStrictEqual([]);
+      expect(decoded.nut10?.tags).toBeUndefined();
     });
 
     test('a creqB without a single_use tag decodes singleUse as undefined (tri-state)', () => {

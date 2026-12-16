@@ -140,7 +140,7 @@ describe('PaymentRequestBuilder', () => {
       .lock(new LockBuilder().addMainPubkey(PUBKEY))
       .build();
     expect(viaBuilder.nutroot).toEqual({ receiverKey: PUBKEY });
-    expect(viaBuilder.nut10).toEqual({ kind: 'P2PK', data: PUBKEY, tags: [] });
+    expect(viaBuilder.nut10).toEqual({ kind: 'P2PK', data: PUBKEY });
 
     const viaOptions = new PaymentRequestBuilder()
       .lock({ mainKeys: [PUBKEY, PUBKEY2], requiredMainSignatures: 2 })
@@ -308,7 +308,11 @@ describe('PaymentRequestBuilder', () => {
 
   test('lock() accepts raw P2PKOptions and validates them', () => {
     const pr = new PaymentRequestBuilder().lock({ kind: 'P2PK', data: PUBKEY }).build();
-    expect(pr.nut10).toEqual({ kind: 'P2PK', data: PUBKEY, tags: [] });
+    expect(pr.nut10).toEqual({ kind: 'P2PK', data: PUBKEY });
+    // A lock with no tags is written without `t`, and reads back as the same lock.
+    expect(pr.toRawRequest().nut10).toEqual({ k: 'P2PK', d: PUBKEY });
+    const read = PaymentRequest.fromEncodedRequest(pr.toEncodedRequest());
+    expect(read.toP2PKOptions()).toEqual(pr.toP2PKOptions());
 
     expect(() =>
       new PaymentRequestBuilder().lock({ kind: 'P2PK', data: 'garbage' }),

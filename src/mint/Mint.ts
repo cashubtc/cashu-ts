@@ -1129,12 +1129,16 @@ class Mint {
    * @param mintUrl Optional alternative mint URL to use for this request.
    * @param opts Per-call `customRequest` override, `signal` and `requestTimeout`.
    * @returns The mint's public keys.
+   * @throws If `mintUrl` is not a string.
    */
   async getKeys(
     keysetId?: string,
     mintUrl?: string,
     opts?: MintCallOptions,
   ): Promise<GetKeysResponse> {
+    if (mintUrl != null && typeof mintUrl !== 'string') {
+      throw new CTSError('getKeys: mintUrl must be a string; options are the third argument');
+    }
     const targetUrl = mintUrl || this._mintUrl;
     // backwards compatibility for base64 encoded keyset ids
     if (keysetId) {

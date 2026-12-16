@@ -134,9 +134,10 @@ const copyTransport = (t: PaymentRequestTransport): PaymentRequestTransport => (
   ...t,
   ...(t.tags && { tags: copyTags(t.tags) }),
 });
-const copyNut10 = (n: NUT10Option): NUT10Option => ({
-  ...n,
-  ...(n.tags && { tags: copyTags(n.tags) }),
+// An empty tag list is the same lock as none (NUT-10), so it is dropped rather than encoded.
+const copyNut10 = ({ tags, ...rest }: NUT10Option): NUT10Option => ({
+  ...rest,
+  ...(tags?.length && { tags: copyTags(tags) }),
 });
 const copyNutroot = (n: NutrootRequestOption): NutrootRequestOption => ({
   ...n,
@@ -186,7 +187,7 @@ export class PaymentRequest {
     this.mints = options.mints;
     this.description = options.description;
     this.transport = options.transport;
-    this.nut10 = options.nut10;
+    this.nut10 = options.nut10 && copyNut10(options.nut10);
     this.amount = options.amount !== undefined ? Amount.from(options.amount) : undefined;
     // An empty list restricts nothing, so it reads as absent (as cdk, Nutshell and creqB do).
     this.supportedMethods = options.supportedMethods?.length
@@ -439,7 +440,7 @@ export class PaymentRequest {
       rawRequest.nut10 = {
         k: this.nut10.kind,
         d: this.nut10.data,
-        ...(this.nut10.tags !== undefined && { t: copyTags(this.nut10.tags) }),
+        ...(this.nut10.tags?.length && { t: copyTags(this.nut10.tags) }),
       };
     }
     if (this.nutroot) {
@@ -670,7 +671,7 @@ export class PaymentRequest {
         ? {
             kind: decoded.nut10.kind,
             data: decoded.nut10.data,
-            tags: decoded.nut10.tags ?? [],
+            tags: decoded.nut10.tags,
           }
         : undefined;
       return new PaymentRequest({
