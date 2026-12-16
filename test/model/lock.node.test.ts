@@ -2,7 +2,7 @@ import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, test, vi } from 'vitest';
 
-import { LockBuilder, type Logger, Wallet } from '../../src';
+import { CTSError, LockBuilder, type Logger, Wallet } from '../../src';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
 import { NUTROOT_NUMS_KEY, parseNutrootLeaf, serializeNutrootLeaf } from '../../src/crypto/nutroot';
 import { NULL_LOGGER } from '../../src/logger';
@@ -647,8 +647,16 @@ describe('wallet.validateLock', () => {
     '11': { supported: true },
     '14': { supported: true },
   };
-  const messages = (w: Wallet, lock: CashuLockOptions | LockBuilder, id?: string) =>
-    w.validateLock(lock, id).map((e) => e.message);
+  // What validateLock throws, as a list so a pass reads as empty.
+  const messages = (w: Wallet, lock: CashuLockOptions | LockBuilder, id?: string): string[] => {
+    try {
+      w.validateLock(lock, id);
+      return [];
+    } catch (e) {
+      expect(e).toBeInstanceOf(CTSError);
+      return [(e as Error).message];
+    }
+  };
   /**
    * The error a real build of the lock on that keyset throws, if any: the builder's `toOptions`,
    * the output keyset policy, then the output build.
@@ -667,18 +675,17 @@ describe('wallet.validateLock', () => {
     }
   };
 
-  test('lists every mint refusal, and none once the mint lists the lock', () => {
+  test('throws the first mint refusal, and nothing once the mint lists the lock', () => {
     const htlc = new LockBuilder().addMainPubkey(PUB_A).addHashlock(HASH);
     const refundable = { mainKeys: [PUB_A, PUB_B], locktime: TIME, refundKeys: [PUB_R] };
     const bare = walletFor({});
     expect(messages(bare, htlc)).toEqual([expect.stringMatching(/hashlock leaf type/)]);
-    expect(messages(bare, refundable, V3)).toEqual([
-      expect.stringMatching(/threshold leaf type/),
-      expect.stringMatching(/after leaf type/),
-    ]);
+    expect(messages(bare, refundable, V3)).toEqual([expect.stringMatching(/threshold leaf type/)]);
     expect(messages(bare, { mainKeys: [PUB_A] })).toEqual([]);
     expect(messages(walletFor({ '10': { supported: true } }), htlc, LEGACY)).toEqual([
       expect.stringMatching(/NUT-11/),
+    ]);
+    expect(messages(walletFor({ '11': { supported: true } }), htlc, LEGACY)).toEqual([
       expect.stringMatching(/NUT-14/),
     ]);
     const full = walletFor(ALL);

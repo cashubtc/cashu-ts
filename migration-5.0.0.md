@@ -1209,7 +1209,7 @@ const oidc = OIDCAuth.fromMintInfo(await mint.fetchMintInfo(), opts);
 
 ## Lock families are named by encoding, not version
 
-`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`. Nothing else changes: `nutroot` runs the BLS keyset encoder, `p2pk` the NUT-10 one.
+`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`: `nutroot` runs the BLS keyset encoder, `p2pk` the NUT-10 one. It also throws the first refusal instead of returning a `CTSError[]`, as `wallet.validateLock` does.
 
 ```ts
 // Before

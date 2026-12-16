@@ -1076,7 +1076,7 @@ export class LockBuilder {
     scriptOnly(): this;
     sigAll(): this;
     toOptions(): CashuLockOptions;
-    validate(target: LockFamily): CTSError[];
+    validate(target: LockFamily): void;
 }
 
 // @public
@@ -3197,7 +3197,7 @@ export class Wallet {
         preimage?: string;
     }): ProofSpendOptions[];
     get unit(): string;
-    validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): CTSError[];
+    validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): void;
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {
         counterSource?: CounterSource;

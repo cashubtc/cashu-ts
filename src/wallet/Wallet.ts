@@ -2357,27 +2357,23 @@ class Wallet {
   }
 
   /**
-   * Lists why this wallet would refuse to build a lock; empty means it builds.
+   * Throws if this wallet would refuse to build a lock.
    *
    * @remarks
-   * Offline. Runs the build's own checks in the build's order, so the first issue is the error a
-   * build would throw: the builder's own checks, the keyset, the mint's info (an unlisted leaf
-   * type, or NUT-11 or NUT-14 missing on a pre-v3 keyset), then the keyset's lock encoder.
+   * Offline. Runs the build's own checks in the build's order, so it throws the error a build
+   * would: the builder's own checks, the keyset, the mint's info (an unlisted leaf type, or NUT-11
+   * or NUT-14 missing on a pre-v3 keyset), then the keyset's lock encoder.
    * @param keysetId Defaults to the wallet's keyset.
-   * @throws If the wallet has no mint info.
+   * @throws {@link CTSError} The first refusal, or if the wallet has no mint info.
    */
-  validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): CTSError[] {
+  validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): void {
     this.getMintInfo();
-    try {
-      const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
-      const { id } = this.getOutputKeyset(keysetId);
-      const refusals = this.lockMintRefusals(options, id);
-      if (refusals.length) return refusals.map((message) => new CTSError(message));
-      const issue = lockEncodeIssue(options, isBlsKeyset(id) ? 'nutroot' : 'p2pk');
-      return issue ? [issue] : [];
-    } catch (e) {
-      return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
-    }
+    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const { id } = this.getOutputKeyset(keysetId);
+    const [refusal] = this.lockMintRefusals(options, id);
+    if (refusal) throw new CTSError(refusal);
+    const issue = lockEncodeIssue(options, isBlsKeyset(id) ? 'nutroot' : 'p2pk');
+    if (issue) throw issue;
   }
 
   /**

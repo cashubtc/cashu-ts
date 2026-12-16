@@ -3,6 +3,7 @@ import { bytesToHex } from '@noble/curves/utils.js';
 import { describe, it, expect } from 'vitest';
 
 import {
+  CTSError,
   LockBuilder,
   lockToP2PKOptions,
   p2pkToLockOptions,
@@ -17,8 +18,7 @@ import { NUTROOT_MAX_SLOTS } from '../../src/utils/limits';
 // wire converters: build semantically, assert on the NUT-11 encoding exactly as before.
 class P2PKBuilder extends LockBuilder {
   toOptions(): P2PKOptions {
-    const [issue] = this.validate('p2pk');
-    if (issue) throw issue;
+    this.validate('p2pk');
     return lockToP2PKOptions(super.toOptions());
   }
   static fromOptions(p2pk: P2PKOptions): P2PKBuilder {
@@ -608,7 +608,7 @@ describe('LockBuilder tree size', () => {
 
   it('fromOptions takes a full tree and refuses one leaf more', () => {
     const full = LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES) });
-    expect(full.validate('nutroot')).toEqual([]);
+    expect(() => full.validate('nutroot')).not.toThrow();
     expect(() =>
       LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES + 1) }),
     ).toThrow(/exceeds 8 leaves/);
@@ -625,37 +625,33 @@ describe('LockBuilder tree size', () => {
     const b = LockBuilder.fromOptions({ leaves: afterLeaves(NUTROOT_MAX_TREE_LEAVES - 1) })
       .addMainPubkey([comp('b'), comp('c')])
       .requireMainSignatures(2);
-    expect(b.validate('nutroot')).toEqual([]);
+    expect(() => b.validate('nutroot')).not.toThrow();
     b.lockUntil(4_102_444_800).addRefundPubkey(comp('d'));
-    const issues = b.validate('nutroot');
-    expect(issues).toHaveLength(1);
-    expect(issues[0].message).toMatch(/exceeds 8 leaves/);
+    expect(() => b.validate('nutroot')).toThrow(/exceeds 8 leaves/);
     expect(() => b.toOptions()).toThrow(/exceeds 8 leaves/);
   });
 });
 
 describe('LockBuilder.validate()', () => {
-  it('returns no issues for a lock both versions encode', () => {
+  it('passes a lock both versions encode', () => {
     const b = new LockBuilder()
       .addMainPubkey(comp('a', '02'))
       .lockUntil(4102444800)
       .addRefundPubkey(comp('b', '02'));
-    expect(b.validate('nutroot')).toEqual([]);
-    expect(b.validate('p2pk')).toEqual([]);
+    expect(() => b.validate('nutroot')).not.toThrow();
+    expect(() => b.validate('p2pk')).not.toThrow();
   });
 
-  it('returns no issues for a bare single-key lock', () => {
+  it('passes a bare single-key lock', () => {
     const b = new LockBuilder().addMainPubkey(comp('a', '02'));
-    expect(b.validate('nutroot')).toEqual([]);
-    expect(b.validate('p2pk')).toEqual([]);
+    expect(() => b.validate('nutroot')).not.toThrow();
+    expect(() => b.validate('p2pk')).not.toThrow();
   });
 
   it('flags anyone-after-locktime on v3 only', () => {
     const b = new LockBuilder().addMainPubkey(comp('a', '02')).lockUntil(4102444800);
-    expect(b.validate('p2pk')).toEqual([]);
-    const issues = b.validate('nutroot');
-    expect(issues).toHaveLength(1);
-    expect(issues[0].message).toMatch(/anyone-after-locktime/i);
+    expect(() => b.validate('p2pk')).not.toThrow();
+    expect(() => b.validate('nutroot')).toThrow(/anyone-after-locktime/i);
   });
 
   it('flags leaf locks on pre-v3 only', () => {
@@ -665,10 +661,8 @@ describe('LockBuilder.validate()', () => {
       time: 4102444800,
       keys: [comp('a', '02')],
     });
-    expect(b.validate('nutroot')).toEqual([]);
-    const issues = b.validate('p2pk');
-    expect(issues).toHaveLength(1);
-    expect(issues[0].message).toMatch(/need a v3 keyset/i);
+    expect(() => b.validate('nutroot')).not.toThrow();
+    expect(() => b.validate('p2pk')).toThrow(/need a v3 keyset/i);
   });
 
   it('applies each family its own key limit', () => {
@@ -678,20 +672,20 @@ describe('LockBuilder.validate()', () => {
         (_, i) => `02${bytesToHex(schnorr.getPublicKey(new Uint8Array(32).fill(i + 1)))}`,
       );
     const b = new LockBuilder().addMainPubkey(keys(15)).requireMainSignatures(8);
-    expect(b.validate('nutroot')).toEqual([]);
-    expect(b.validate('p2pk')[0].message).toMatch(/Too many pubkeys, 15 slots/);
+    expect(() => b.validate('nutroot')).not.toThrow();
+    expect(() => b.validate('p2pk')).toThrow(/Too many pubkeys, 15 slots/);
     expect(b.toOptions().mainKeys).toHaveLength(15);
     // One key more overflows a v3 leaf as well, so no family encodes it.
     const over = new LockBuilder().addMainPubkey(keys(16)).requireMainSignatures(8);
-    expect(over.validate('nutroot')).toHaveLength(1);
-    expect(over.validate('p2pk')).toHaveLength(1);
+    expect(() => over.validate('nutroot')).toThrow(CTSError);
+    expect(() => over.validate('p2pk')).toThrow(CTSError);
     expect(() => over.toOptions()).toThrow(/Too many pubkeys, 16 slots/);
   });
 
   it('toOptions passes a lock only one family encodes', () => {
     // Anyone-after-locktime is NUT-11 only; a leaf is v3 only.
     const p2pkOnly = new LockBuilder().addMainPubkey(comp('a')).lockUntil(4102444800);
-    expect(p2pkOnly.validate('nutroot')).toHaveLength(1);
+    expect(() => p2pkOnly.validate('nutroot')).toThrow(CTSError);
     expect(() => p2pkOnly.toOptions()).not.toThrow();
     const impossible = new LockBuilder().addMainPubkey(comp('a')).requireMainSignatures(2);
     expect(() => impossible.toOptions()).toThrow();
@@ -699,12 +693,10 @@ describe('LockBuilder.validate()', () => {
     expect(() => noRefundKeys.toOptions()).toThrow(/requires refund keys/);
   });
 
-  it('reports builder-level refusals for both targets instead of throwing', () => {
+  it('throws builder-level refusals for both targets', () => {
     const b = new LockBuilder().addMainPubkey(comp('a', '02')).addRefundPubkey(comp('b', '02'));
     for (const target of ['nutroot', 'p2pk'] as const) {
-      const issues = b.validate(target);
-      expect(issues).toHaveLength(1);
-      expect(issues[0].message).toMatch(/refund keys require a locktime/i);
+      expect(() => b.validate(target)).toThrow(/refund keys require a locktime/i);
     }
   });
 });
