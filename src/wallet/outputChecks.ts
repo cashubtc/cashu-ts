@@ -109,10 +109,10 @@ export function encodeLockFor(lock: CashuLockOptions, keysetId: string): Encoded
  * Checks a creator's locked outputs are the lock asked for.
  *
  * @remarks
- * V3: the disclosed tree is the requested one. Pre-v3: an unblinded secret is the requested
- * NUT-11/14 lock; a blinded one carries its ephemeral key, shared across a SIG_ALL split (NUT-28).
- * Blinded keys cannot be tied to the payee without the ephemeral secret: deriving them is the
- * creator's.
+ * V3: the disclosed tree is the requested one. Pre-v3: the secret is the requested NUT-11/14 lock;
+ * a blinded one is compared with its key slots emptied and carries its ephemeral key, shared across
+ * a SIG_ALL split (NUT-28). Blinded keys cannot be tied to the payee without the ephemeral secret:
+ * deriving them is the creator's.
  */
 export function assertLockedOutputs(
   expected: EncodedLock,
@@ -137,13 +137,13 @@ export function assertLockedOutputs(
   const { p2pk } = expected;
   // A keyless HTLC has no key to blind, so it is built unblinded and carries no ephemeral.
   const keys = (p2pk.pubkeys?.length ?? 0) + (p2pk.refundKeys?.length ?? 0);
-  if (!p2pk.blindKeys || (p2pk.kind === 'HTLC' && keys === 0)) {
-    const requested = { ...p2pk, blindKeys: undefined };
-    for (const [i, o] of outputs.entries()) {
-      assertSecretIsLock(requested, decodeUtf8Field(o.secret), `${method} output ${i}`, logger);
-    }
-    return;
+  const blinded = !!p2pk.blindKeys && !(p2pk.kind === 'HTLC' && keys === 0);
+  const requested = { ...p2pk, blindKeys: undefined };
+  for (const [i, o] of outputs.entries()) {
+    const label = `${method} output ${i}`;
+    assertSecretIsLock(requested, decodeUtf8Field(o.secret), label, logger, blinded);
   }
+  if (!blinded) return;
   const missing = outputs.findIndex((o) => !o.ephemeralE || !isValidSecpPubkey(o.ephemeralE));
   failIf(missing !== -1, `${method} output ${missing} lacks its ephemeral key`, logger, {
     index: missing,
@@ -163,6 +163,7 @@ export function assertLockedOutputs(
  * matter but content does: an unrequested `refund`/`locktime` pair is a payer clawback, and an
  * unlocked bearer secret is no lock at all. The held lock must first pass the spending verifier's
  * rules, as the builder would otherwise repair a malformed one (eg drop a repeated key).
+ * @param blindedKeys The held lock's keys are blinded (NUT-28): compare all but the key values.
  * @throws If the secret is unlocked, or carries a condition other than the requested one.
  */
 export function assertSecretIsLock(
@@ -170,14 +171,27 @@ export function assertSecretIsLock(
   secret: string,
   label: string,
   logger: Logger,
+  blindedKeys = false,
 ): void {
+  // NUT-28 blinds every key, so a blinded lock is compared with each key slot emptied.
+  const canonical = (options: P2PKOptions) => {
+    const lock = p2pkOptionsToPRNut10(options);
+    if (!blindedKeys) return JSON.stringify(lock);
+    return JSON.stringify({
+      ...lock,
+      ...(lock.kind === 'P2PK' && { data: '' }),
+      tags: lock.tags?.map(([key, ...values]) =>
+        key === 'pubkeys' || key === 'refund' ? [key, ...values.map(() => '')] : [key, ...values],
+      ),
+    });
+  };
   let held: string | undefined;
   try {
     // Judge as the spending verifier would: canonicalising below repairs some malformed locks.
     p2pkToSpendLeaves(secret);
     const [kind, data] = parseSecret(secret);
     const options = nut10ToP2PKOptions({ kind, data: data.data, tags: data.tags });
-    held = options && JSON.stringify(p2pkOptionsToPRNut10(options));
+    held = options && canonical(options);
   } catch {
     held = undefined;
   }
@@ -187,7 +201,7 @@ export function assertSecretIsLock(
     logger,
   );
   failIf(
-    held !== JSON.stringify(p2pkOptionsToPRNut10(requested)),
+    held !== canonical(requested),
     `${label}: proof lock is not the requested spending condition`,
     logger,
   );

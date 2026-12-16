@@ -532,13 +532,19 @@ describe('nutroot edge cases', () => {
     }
     const w = new Wallet(mintUrl, { outputDataCreator: new WrongLockCreator() });
     w.loadMintFromCache(mintInfo, cache());
-    const build = () =>
+    const build = (blindKeys = false) =>
       (w as unknown as { createOutputData: (...a: unknown[]) => OutputData[] }).createOutputData(
         Amount.from(1),
         w.keyChain.getKeyset(legacyId),
-        { type: 'lock', options: { mainKeys: [pub(1)] } },
+        { type: 'lock', options: { mainKeys: [pub(1)], ...(blindKeys && { blindKeys }) } },
       );
     expect(() => build()).not.toThrow();
+    // A blinded lock is held to the same conditions and key counts; only the key values differ.
+    expect(() => build(true)).not.toThrow();
+    swap = (lock) => ({ ...lock, refundKeys: [pub(3)], locktime: 4_000_000_000 });
+    expect(() => build(true)).toThrow(/not the requested spending condition/);
+    swap = (lock) => ({ ...lock, mainKeys: [pub(1), pub(2)] });
+    expect(() => build(true)).toThrow(/not the requested spending condition/);
     swap = () => ({ mainKeys: [pub(2)] });
     expect(() => build()).toThrow(/output 0: proof lock is not the requested spending condition/);
     // A refund path the caller never asked for.
