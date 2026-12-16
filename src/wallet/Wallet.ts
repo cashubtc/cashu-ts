@@ -2246,7 +2246,7 @@ class Wallet {
    */
   isPaymentRequestSatisfied(
     pr: PaymentRequest,
-    proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
+    proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
     expectedAmount?: AmountLike,
     opts?: { privkey?: string | string[] },
   ): boolean {
@@ -2298,7 +2298,7 @@ class Wallet {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
       // to the amount and transfer nothing, while proofs locked to a key the payee holds still pay.
       // `spendOptions` reads only the fields the Pick carries; the cast keeps its signature.
-      for (const { spendable, blockedBy } of this.spendOptions(proofs as Proof[], opts)) {
+      for (const { spendable, blockedBy } of this.spendOptions(proofs as ProofLike[], opts)) {
         this.failIf(!spendable, `unlocked request: the payee cannot spend a proof (${blockedBy})`);
       }
     }
@@ -2628,7 +2628,7 @@ class Wallet {
    *   disclosed leaf cannot be read.
    */
   spendOptions(
-    proofs: Proof[],
+    proofs: ProofLike[],
     opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ProofSpendOptions[] {
     this.failIf(!Array.isArray(proofs), 'spendOptions takes an array of proofs');
@@ -2636,7 +2636,7 @@ class Wallet {
       opts?.preimage !== undefined && !/^[0-9a-f]{64}$/i.test(opts.preimage),
       'spendOptions: preimage must be 64 hex characters',
     );
-    return proofSpendOptions(proofs, opts, this._nutrootState());
+    return proofSpendOptions(normalizeProofAmounts(proofs), opts, this._nutrootState());
   }
 
   /**
@@ -2654,7 +2654,7 @@ class Wallet {
    * @throws If `opts.preimage` is not 64 hex characters.
    */
   planScriptPaths(
-    proofs: Proof[],
+    proofs: ProofLike[],
     opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ScriptPathPlan[] {
     const preimage = opts?.preimage;
@@ -2669,9 +2669,11 @@ class Wallet {
     // Lower is better: a hashlock reveals its preimage; a just-opened leaf may still be shut at the mint
     const cost = (o: LeafSpendOption) =>
       o.leaf.type === 'hashlock' ? 2 : justOpened(o.leaf) ? 1 : 0;
-    const v3 = proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
-    const spends = proofSpendOptions(v3, opts, this._nutrootState());
-    for (const [i, proof] of v3.entries()) {
+    const blsProofs = normalizeProofAmounts(
+      proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret)),
+    );
+    const spends = proofSpendOptions(blsProofs, opts, this._nutrootState());
+    for (const [i, proof] of blsProofs.entries()) {
       const spend = spends[i];
       if (spend.keyPath) continue;
       const open = spend.script.filter((o) => o.satisfiable).sort((a, b) => cost(a) - cost(b))[0];

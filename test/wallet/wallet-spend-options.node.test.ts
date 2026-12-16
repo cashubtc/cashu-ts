@@ -723,6 +723,12 @@ describe('wallet.planScriptPaths', () => {
     // plain (not v3) and bearer (key path) are skipped without throwing; the
     // stuck proof yields no plan; the claimable one names its second leaf.
     expect(plans).toEqual([{ secret: claimable.secret, leafIndex: 1 }]);
+    // Proofs straight from storage, with plain-number amounts, triage the same way.
+    const stored = [plain, bearer, claimable, stuck].map((p) => ({ ...p, amount: 1 }));
+    expect(wallet().planScriptPaths(stored, { privkey: priv(ALICE) })).toEqual(plans);
+    expect(wallet().spendOptions(stored, { privkey: priv(ALICE) })).toEqual(
+      wallet().spendOptions([plain, bearer, claimable, stuck], { privkey: priv(ALICE) }),
+    );
   });
 
   test('skips an after leaf that opened within the last minute while another leaf is open', async () => {
