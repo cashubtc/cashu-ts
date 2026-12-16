@@ -315,7 +315,7 @@ class Wallet {
    *
    * Deterministic secrets, pass `bip39seed` and optionally `secretsPolicy`. Deterministic outputs
    * reserve counters from `counterSource`, or an ephemeral in memory source if not supplied.
-   * `initialCounter` applies only with a supplied `keysetId` and the ephemeral source.
+   * `counterInit` seeds that ephemeral source and is ignored when `counterSource` is supplied.
    *
    * Splitting, `denominationTarget` guides proof splits, default is 3. Override coin selection with
    * `selectProofs` if needed. Logging defaults to a null logger.
@@ -1870,7 +1870,7 @@ class Wallet {
    * @param config Optional parameters for the swap.
    * @returns The swap preview, and the proofs it did not select. `unselected` take no part in the
    *   swap: return them to storage, they are not in `completeSwap`'s `keep`.
-   * @throws Throws if the send cannot be completed offline or if funds are insufficient.
+   * @throws If funds are insufficient.
    */
   async prepareSwapToSend(
     amount: AmountLike,

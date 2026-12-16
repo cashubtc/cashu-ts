@@ -79,7 +79,7 @@ const CONTAINER_MELT_QUOTE_OUTPUT = 0x22;
  *
  * @remarks
  * Outputs are blinded, so a `proof` output shows its amount and keyset but not who it pays.
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathPackageSummary = {
   inputs: Array<
@@ -95,7 +95,7 @@ export type ScriptPathPackageSummary = {
 /**
  * One input's script path spend, awaiting signatures.
  *
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathSpendRequest = {
   /**
@@ -136,7 +136,7 @@ export type ScriptPathSpendRequest = {
  * @remarks
  * The transaction travels as its TLV transcript, and each spend opens its leaf to the input it
  * names. Hashlock preimages stay with the wallet that built the package until merge.
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathSigningPackage = {
   version: 'nutspA';
@@ -688,7 +688,7 @@ function applyWitnesses(
 /**
  * The {@link ScriptPath} surface.
  *
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathApi = {
   /**
@@ -792,7 +792,7 @@ export type ScriptPathApi = {
  * then complete. The transaction is not in flight while signing happens, so the ceremony can
  * outlive the process: use this where a co-signer is a person or another device, and the `cosign`
  * hook on {@link ScriptPathPlan} where it is a service answering in seconds.
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export const ScriptPath: ScriptPathApi = {
   createSwapPackage,

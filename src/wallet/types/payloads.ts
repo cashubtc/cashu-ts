@@ -110,7 +110,7 @@ export interface MeltPreview<
 }
 
 /**
- * Preview of a swap transaction created by prepareSend / prepareReceive.
+ * Preview of a swap transaction created by prepareSwapToSend / prepareSwapToReceive.
  *
  * @remarks
  * Contains JSON-unsafe values (`bigint`, `Uint8Array`); persist via `serializeSwapPreview` and

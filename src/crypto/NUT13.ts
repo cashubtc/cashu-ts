@@ -96,11 +96,11 @@ export function findLegacyDerivationCollisions(keysetIds: readonly string[]): st
  * secret and blinding factor.
  *
  * The function supports legacy base64 keyset IDs, deprecated hex keyset IDs with the `00` prefix,
- * and modern hex keyset IDs with the `01` prefix.
+ * and hex keyset IDs with the `01` and `02` (v3) prefixes.
  * @param seed - Wallet seed used for deterministic derivation.
  * @param keysetId - Mint keyset ID that selects the derivation method.
  * @param counter - Deterministic counter for the output.
- * @returns The derived secret bytes and blinding factor bytes.
+ * @returns The derived secret bytes and blinding factor bytes, plus `secretKey` for a v3 keyset.
  * @throws {@link CTSError} If the seed is not 64 bytes, the keyset ID version is unsupported, or
  *   derivation produces an invalid private key.
  */

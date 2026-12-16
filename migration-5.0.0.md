@@ -567,8 +567,8 @@ If you were already passing the proofs you received (the normal case — `proofs
 
 `Wallet.batchRestore(gapLimit?, batchSize?, counter?, keysetId?)` is now `batchRestore(config?: BatchRestoreConfig)`. Behavior changes ride along:
 
-- Batches are fetched through a bounded request pool (4 in flight), cutting restore wall-clock to roughly a quarter; the request count is nearly unchanged.
-- `batchSize` now defaults to the mint's advertised `max_array_length` (NUT-06), or 500 when it advertises none (was a fixed 300). `checkProofsStates` sizes its batches the same way.
+- Batches are fetched through a bounded request pool (2 in flight), cutting restore wall-clock; the request count is nearly unchanged.
+- `batchSize` now defaults by keyset kind (500 for HMAC, 200 for BIP32, 300 for BLS; was a fixed 300), capped at the mint's advertised `max_array_length` (NUT-06). `checkProofsStates` batches by that limit, or 500 when the mint advertises none.
 - Spent proofs are dropped by default via a NUT-07 state check before returning; pending proofs are kept. The raw NUT-09 replay of a range is `restore(start, count)`. `lastCounterWithSignature` always reflects all found signatures, so counter advancement is unaffected by filtering.
 - `gapLimit` is now a floor rather than an exact ceiling: batches already in flight when the gap closes are still processed, so proofs sitting shortly past the gap limit may still be recovered.
 - New `maxCounter` option: an inclusive scan ceiling, nothing above it is probed. Combine with `gapLimit: Infinity` to fetch a known counter range wall to wall; `gapLimit: Infinity` without it is rejected.
@@ -601,7 +601,7 @@ Both are removed. One async engine replaces them, chunked so a large batch yield
 - `verifyMintSignatures(proofs, getKeyset, opts?)`: did the mint sign each proof. For signatures the mint just returned, or a store audit. `Wallet.verifyMintSignatures(proofs, opts?)` is the same with the wallet's keysets loaded on demand.
 - `verifyReceivedProofs(proofs, getKeyset, opts?)`: the same plus the nutroot spend-info cascade on v3 proofs. What `receive` runs.
 
-Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ require, chunkSize, signal, onProgress }`; `require: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
+Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ require, chunkSize, budgetMs, signal, onProgress }`; `require: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
 
 ### Migration
 
@@ -840,6 +840,7 @@ type CashuLockOptions = {
   blindKeys?: boolean | string[]; // true = every key; a list = exactly those keys (v3 only)
   additionalTags?: P2PKTag[]; // extra NUT-11 secret tags; pre-v3 only
   sigAll?: boolean; // NUT-11 SIG_ALL; on v3 this is the default and only behavior
+  scriptOnly?: boolean; // v3 only: a single main key goes in a 1-of-1 leaf, off the key path
 };
 ```
 
@@ -854,7 +855,7 @@ type CashuLockOptions = {
 | `.asP2PK(p2pk)` / `.keepAsP2PK(p2pk)`     | `.asLocked(lock)` / `.keepAsLocked(lock)` |
 | `{ type: 'p2pk', options }` output config | `{ type: 'lock', options }`               |
 
-`asLocked()` accepts `CashuLockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`); main/refund is now the one vocabulary across the builder, the type, and verification results.
+`asLocked()` accepts `CashuLockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`), and `scriptOnly()` and `addCommitment(hash)` are new for v3 keysets; main/refund is now the one vocabulary across the builder, the type, and verification results.
 
 ### Migration
 
@@ -950,7 +951,7 @@ Generic mint quote responses (custom payment methods) are now base-validated lik
 
 ## Bolt11 mint quotes are checked against the requested amount
 
-`createMintQuoteBolt11` and `createLockedMintQuote` now throw when the mint's response does not carry the amount that was asked for. For `sat` and `msat` quotes the BOLT11 invoice's HRP amount must also equal the quoted amount (converted to millisatoshis for sat quotes); amountless or unreadable invoices fail the same check. The `checkMintQuoteBolt11` and `checkMintQuoteBatchBolt11` lookups apply the invoice check against each returned quote's own amount. Other units are not directly comparable to an invoice, so only the quoted amount is verified there.
+`createMintQuoteBolt11` now throws when the mint's response does not carry the amount that was asked for. For `sat` and `msat` quotes the BOLT11 invoice's HRP amount must also equal the quoted amount (converted to millisatoshis for sat quotes); amountless or unreadable invoices fail the same check. The `checkMintQuoteBolt11` and `checkMintQuoteBatchBolt11` lookups apply the invoice check against each returned quote's own amount. Other units are not directly comparable to an invoice, so only the quoted amount is verified there.
 
 Apps talking to conforming mints need no change. Tests that stub bolt11 mint quote responses must give the invoice an HRP that matches the quoted amount, e.g. `request: 'lnbc10u1pfake'` for a 1,000 sat quote; the raw `createMintQuote('bolt11', …)` escape hatch remains unvalidated.
 
@@ -1224,7 +1225,7 @@ builder.validate('p2pk');
 
 ## `Mint` methods take an options object instead of a positional `customRequest`
 
-Every `Mint` method that accepted a trailing `customRequest` function now takes `MintCallOptions`, `{ customRequest?, signal? }`. `signal` aborts the request and rejects with `CallerAbortError`. The constructor option is unchanged.
+Every `Mint` method that accepted a trailing `customRequest` function now takes `MintCallOptions`, `{ customRequest?, signal?, requestTimeout? }`. `signal` aborts the request and rejects with `CallerAbortError`; `requestTimeout` is a per-attempt timeout in milliseconds. The constructor option is unchanged.
 
 ```ts
 // Before

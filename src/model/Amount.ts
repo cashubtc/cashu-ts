@@ -334,7 +334,7 @@ export class Amount {
    *     // Proportional rescale: if neededAmount is too high, shrink estInvAmount to fit
    *     estInvAmount.scaledBy(tokenAmount, neededAmount).subtract(1);
    *
-   * @throws If numerator or denominator are zero or negative.
+   * @throws If the denominator is zero, or either value is negative.
    */
   scaledBy(numerator: AmountLike, denominator: AmountLike): Amount {
     const n = Amount.from(numerator).value;

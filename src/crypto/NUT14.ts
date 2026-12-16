@@ -95,7 +95,7 @@ export function verifyHTLCHash(preimage: string, hash: string): boolean {
  *
  * @remarks
  * Returns a detailed P2PKVerificationResult showing the conditions. If you just want a boolean
- * result, use isP2PKSpendAuthorised().
+ * result, use isHTLCSpendAuthorised().
  * @param proof - The Proof to check.
  * @param logger - Optional logger (default: NULL_LOGGER)
  * @param digest - Optional. The 32-byte digest to verify (SIG_ALL only; ignored otherwise)
