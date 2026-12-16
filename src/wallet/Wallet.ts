@@ -4380,10 +4380,13 @@ class Wallet {
 
   /**
    * Refuses the v4 call shape, where the millisat amount was the second argument.
+   *
+   * @remarks
+   * An `Amount`, or a structured clone of one, is an object with a `value`.
    */
   private requireMeltQuoteOptions(options: unknown): void {
     this.failIf(
-      options != null && (typeof options !== 'object' || options instanceof Amount),
+      options != null && (typeof options !== 'object' || 'value' in options),
       'amountMsat is now passed in options: { amountMsat } (see the v5 migration guide)',
     );
   }

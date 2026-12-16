@@ -1113,7 +1113,7 @@ describe('createMeltQuoteBolt11 mutants', () => {
   test('refuses the v4 shape, an amount in the second slot', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
-    for (const amount of [5000, 5000n, '5000', Amount.from(5000)]) {
+    for (const amount of [5000, 5000n, '5000', Amount.from(5000), { value: 5000n }]) {
       await expect(
         wallet.createMeltQuoteBolt11('lnbc1pvjluezz', amount as unknown as { amountMsat: number }),
       ).rejects.toThrow('now passed in options');
