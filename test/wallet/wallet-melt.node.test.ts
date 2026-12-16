@@ -1989,7 +1989,7 @@ describe('bolt11 melt quote amount validation', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt11(amountless, 5000)).rejects.toThrow(
+    await expect(wallet.createMeltQuoteBolt11(amountless, { amountMsat: 5000 })).rejects.toThrow(
       /exceeds the requested amount/i,
     );
   });

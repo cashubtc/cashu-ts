@@ -465,7 +465,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
     expect(calls[0].endpoint).toMatch(/\/v1\/mint\/quote\/bolt12\/q1$/);
   });
 
-  it('wallet.createMeltQuoteBolt12(offer, amountMsat?) delegates to mint', async () => {
+  it('wallet.createMeltQuoteBolt12(offer, { amountMsat }) delegates to mint', async () => {
     const response = {
       quote: 'm1',
       request: 'lno1offer...',
@@ -479,7 +479,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
     const mint = new Mint(mintUrl, { customRequest: req });
     const wallet = new Wallet(mint);
     wallet.loadMintFromCache(MINTCACHE.mintInfo, MINTCACHE.keychainCache);
-    const res = await wallet.createMeltQuoteBolt12('lno1offer...', 100_000); // 100k msat
+    const res = await wallet.createMeltQuoteBolt12('lno1offer...', { amountMsat: 100_000 }); // 100k msat
     expect(res.quote).toBe(response.quote);
     expect(res.amount).toEqual(Amount.from(response.amount));
     expect(res.fee_reserve).toEqual(Amount.from(response.fee_reserve));

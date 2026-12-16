@@ -58,7 +58,7 @@ const create: Record<string, Entry> = {
   ],
   'Wallet.createMeltQuoteBolt12': async (w, i) => [
     { request: offer(i), atMost: 2 },
-    () => w.createMeltQuoteBolt12(offer(i), 2000),
+    () => w.createMeltQuoteBolt12(offer(i), { amountMsat: 2000 }),
   ],
   'Wallet.createMeltQuoteOnchain': async (w, i) => [
     { request: address(i), amount: 2 },
@@ -108,7 +108,7 @@ const entries: Record<string, Entry> = Object.fromEntries([
   ),
   check(
     'Wallet.checkMeltQuoteBolt12',
-    (w, i) => w.createMeltQuoteBolt12(offer(i), 1000),
+    (w, i) => w.createMeltQuoteBolt12(offer(i), { amountMsat: 1000 }),
     (w, id) => w.checkMeltQuoteBolt12(id),
   ),
   check(

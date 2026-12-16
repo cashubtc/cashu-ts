@@ -1105,9 +1105,19 @@ describe('createMeltQuoteBolt11 mutants', () => {
   test('rejects amountMsat when the invoice already encodes an amount', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
-    await expect(wallet.createMeltQuoteBolt11(invoice, 5000)).rejects.toThrow(
+    await expect(wallet.createMeltQuoteBolt11(invoice, { amountMsat: 5000 })).rejects.toThrow(
       'amountMsat supplied but invoice already contains an amount',
     );
+  });
+
+  test('refuses the v4 shape, an amount in the second slot', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    for (const amount of [5000, 5000n, '5000', Amount.from(5000)]) {
+      await expect(
+        wallet.createMeltQuoteBolt11('lnbc1pvjluezz', amount as unknown as { amountMsat: number }),
+      ).rejects.toThrow('now passed in options');
+    }
   });
 
   test('attaches amountless options for an amountless invoice on a supporting mint', async () => {
@@ -1142,7 +1152,7 @@ describe('createMeltQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mintUrl, { unit });
     await wallet.loadMint();
 
-    await wallet.createMeltQuoteBolt11('lnbc1pvjluezz', 5000);
+    await wallet.createMeltQuoteBolt11('lnbc1pvjluezz', { amountMsat: 5000 });
     const options = body.options as { amountless?: { amount_msat?: unknown } } | undefined;
     expect(options?.amountless).toBeDefined();
     expect(Number(options?.amountless?.amount_msat)).toBe(5000);
@@ -2058,6 +2068,10 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const quote = await wallet.createMeltQuoteBolt12('lno1offer...');
     expect(quote.quote).toBe('melt-bolt12');
     expect(body.options).toBeUndefined();
+    // The v4 shape, an amount in the second slot, is refused with a pointer to options.
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1offer...', 1000 as unknown as { amountMsat: number }),
+    ).rejects.toThrow('now passed in options');
   });
 
   function bolt12MeltQuoteJson(amount: number, unitStr = 'sat') {
@@ -2083,7 +2097,7 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMeltQuoteBolt12('lno1amountless-offer', 1500);
+    const quote = await wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1500 });
     expect(quote.amount.toString()).toBe('2');
   });
 
@@ -2097,9 +2111,9 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt12('lno1amountless-offer', 1000)).rejects.toThrow(
-      /exceeds the requested amount/i,
-    );
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1000 }),
+    ).rejects.toThrow(/exceeds the requested amount/i);
   });
 
   test('rejects a quote denominated in a different unit', async () => {
@@ -2111,9 +2125,9 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt12('lno1amountless-offer', 1000)).rejects.toThrow(
-      "Quote unit 'usd' does not match wallet unit 'sat'",
-    );
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1000 }),
+    ).rejects.toThrow("Quote unit 'usd' does not match wallet unit 'sat'");
   });
 });
 

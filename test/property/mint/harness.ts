@@ -149,7 +149,7 @@ export async function apply(world: World, op: Op, signal?: AbortSignal): Promise
     }
     case 'melt': {
       const request = invoice(op.amount, `${world.mint.log.length}`);
-      const quote = await wallet.createMeltQuoteBolt11(request, undefined, { signal });
+      const quote = await wallet.createMeltQuoteBolt11(request, { signal });
       const { keep, send } = await wallet.send(quote.amount.add(quote.fee_reserve), world.held, {
         includeFees: true,
         signal,

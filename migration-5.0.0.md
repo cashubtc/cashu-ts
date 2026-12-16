@@ -770,6 +770,26 @@ A call that passes only the preview needs no change. A key left in the second sl
 
 ---
 
+## Melt quote creators take `amountMsat` in options
+
+`createMeltQuoteBolt11` and `createMeltQuoteBolt12` took the millisat amount as an optional second argument, so a caller passing only a `signal` had to write `undefined` first. The amount now sits in the options beside `signal`, as it does for `createMintQuoteBolt12`. `createMeltQuoteOnchain` and `createMultiPathMeltQuote` are unchanged: their amount is required.
+
+### Migration
+
+```ts
+// Before
+await wallet.createMeltQuoteBolt11(invoice, 5000);
+await wallet.createMeltQuoteBolt12(offer, undefined, { signal });
+
+// After
+await wallet.createMeltQuoteBolt11(invoice, { amountMsat: 5000 });
+await wallet.createMeltQuoteBolt12(offer, { signal });
+```
+
+A call that passes only the invoice or offer needs no change. An amount left in the second slot throws.
+
+---
+
 ## `PrepareMeltConfig` removed; `nut08Change` moved to `MeltProofsConfig`
 
 `PrepareMeltConfig` is removed. Its only distinction was `nut08Change`, which now lives on `MeltProofsConfig`, so every melt method takes the same config type. This also fixes the option being unusable through `meltProofs`, `meltProofsBolt11`, `meltProofsBolt12` and `meltProofsOnchain`: they forward their config to `prepareMelt`, so `nut08Change` worked at runtime but did not type check. In v4 the type remains as a deprecated alias of `MeltProofsConfig`.

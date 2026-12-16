@@ -15,7 +15,7 @@ const bolt12Quote = await wallet.createMintQuoteBolt12(pubkeyHex, {
 });
 
 // Pay a BOLT12 offer
-const meltQuote = await wallet.createMeltQuoteBolt12(offer, 1000000); // amount in msat
+const meltQuote = await wallet.createMeltQuoteBolt12(offer, { amountMsat: 1000000 });
 const { keep, send } = await wallet.send(meltQuote.amount.add(meltQuote.fee_reserve), proofs);
 const { change } = await wallet.meltProofsBolt12(meltQuote, send);
 
