@@ -274,6 +274,17 @@ export function deserializeBatchMintPreview(
     assertMaxEntries('outputData', serialized.outputData);
     assertMaxEntries('signatures', serialized.signatures);
     assertMaxEntries('legacySignatures', serialized.legacySignatures);
+    // Each list is in `quotes` order, so a different length is a corrupt preview.
+    const perQuote = {
+      amounts: serialized.amounts,
+      signatures: serialized.signatures,
+      legacySignatures: serialized.legacySignatures,
+    };
+    for (const [field, list] of Object.entries(perQuote)) {
+      if (list && list.length !== serialized.quotes.length) {
+        throw new CTSError(`${field} must have one entry per quote`);
+      }
+    }
     return {
       method: serialized.method,
       quotes: serialized.quotes.map(deserializeMintQuote),

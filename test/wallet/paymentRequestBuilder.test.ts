@@ -273,6 +273,18 @@ describe('PaymentRequestBuilder', () => {
     expect(pr.nutroot?.blindKeys).toEqual([PUBKEY2]);
   });
 
+  test('nutroot() writes a repeated blind-me key once, so the request still reads back', () => {
+    const { leaves } = new PaymentRequestBuilder()
+      .nutroot({ mainKeys: [PUBKEY], leaves: [{ type: 'threshold', n: 1, keys: [PUBKEY2] }] })
+      .build().nutroot!;
+    const pr = new PaymentRequestBuilder()
+      .nutroot({ receiverKey: PUBKEY, leaves, blindKeys: [PUBKEY2, PUBKEY2.toUpperCase()] })
+      .build();
+    expect(pr.nutroot?.blindKeys).toEqual([PUBKEY2]);
+    const read = PaymentRequest.fromEncodedRequest(pr.toEncodedRequest());
+    expect(read.toNutrootOptions()?.blindKeys).toEqual([PUBKEY2]);
+  });
+
   test('lock() accepts encoded LockBuilder output and round-trips via toP2PKOptions()', () => {
     const builder = new LockBuilder()
       .addMainPubkey([PUBKEY, PUBKEY2])
