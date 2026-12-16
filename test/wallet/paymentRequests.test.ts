@@ -1413,4 +1413,12 @@ describe('PaymentRequest constructor arguments', () => {
     expect(() => new v4(undefined, 'inv-1', 100, 'sat')).toThrow(/one options object/);
     expect(() => new PaymentRequest()).not.toThrow();
   });
+
+  test('caps the mint list', () => {
+    const mints = (n: number) => Array.from({ length: n }, (_, i) => `https://mint${i}.example`);
+    expect(new PaymentRequest({ mints: mints(1024) }).mints).toHaveLength(1024);
+    expect(() => new PaymentRequest({ mints: mints(1025) })).toThrow(/too many mints: 1025/);
+    const encoded = 'creqA' + encodeUint8ToBase64Url(encodeCBOR({ m: mints(1025) }));
+    expect(() => decodePaymentRequest(encoded)).toThrow(/too many mints: 1025/);
+  });
 });
