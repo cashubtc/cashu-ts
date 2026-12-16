@@ -6,7 +6,13 @@ import {
 } from '../crypto/curve_secp';
 import { hashToCurveHex } from '../crypto/curves';
 import { parseSecret } from '../crypto/NUT10';
-import { maybeDeriveP2BKPrivateKeys, p2pkToSpendLeaves } from '../crypto/NUT11';
+import {
+  getP2PKSigFlag,
+  getP2PKWitnessSignatures,
+  hasP2PKSignedProof,
+  maybeDeriveP2BKPrivateKeys,
+  p2pkToSpendLeaves,
+} from '../crypto/NUT11';
 import { createKeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
 import { verifyHTLCHash } from '../crypto/NUT14';
 import {
@@ -263,7 +269,14 @@ function legacySpendOptions(
       held.has(key.slice(2)) ? [{ leafIndex, keyIndex, blinded }] : [],
     ),
   );
-  return withVerdict(false, scriptOptions(leaves, hits, now, preimage), 'nobody');
+  // NUT-11: a SIG_INPUTS signature covers the secret alone, so one that came with the proof is
+  // already in other hands. A SIG_ALL one cannot be checked without its transaction, so any counts.
+  const signed = proof.witness ? getP2PKWitnessSignatures(proof.witness).length > 0 : false;
+  const sigAll = getP2PKSigFlag(proof.secret) === 'SIG_ALL';
+  const exposed = signed
+    ? (pubkey: string) => sigAll || hasP2PKSignedProof(pubkey, proof)
+    : undefined;
+  return withVerdict(false, scriptOptions(leaves, hits, now, preimage), 'nobody', exposed);
 }
 
 /**
@@ -329,17 +342,18 @@ function withVerdict(
   keyPath: boolean,
   script: LeafSpendOption[],
   keyPathHeldBy: ProofSpendOptions['keyPathHeldBy'],
+  exposed?: (pubkey: string) => boolean,
 ): ProofSpendOptions {
   // A leaf is open to others when the keys this wallet does not hold meet its threshold; leaf keys
   // are distinct, as the leaf parsers reject duplicates. A leaf type the mint does not list is no
-  // spend path (NUT-10).
+  // spend path (NUT-10). A held key whose signature is `exposed` counts for the others too.
   const foreign = script.filter(
     (o) =>
       o.blockedBy === 'unknown' ||
       (o.leaf.type !== 'commit' &&
         o.leaf.type !== 'unknown' &&
         o.blockedBy !== 'unlisted' &&
-        o.leaf.keys.length - o.keys.length >= o.leaf.n),
+        o.leaf.keys.length - o.keys.filter((k) => !exposed?.(k.pubkey)).length >= o.leaf.n),
   );
   const opens = foreign.map((o) => o.availableAt ?? 0);
   // A key path another party holds spends at any time (NUT-00 receive check 2), and a bearer key

@@ -96,7 +96,8 @@ export type ProofSpendOptions = {
    * path held by `other`, a leaf with no locktime, or an `unknown` leaf; a hashlock counts as
    * open), else the earliest `after` leaf another party can satisfy. `Number.MAX_SAFE_INTEGER` when
    * no other party has a spend path. Says nothing of this wallet's own power to spend: pair it with
-   * `spendable`.
+   * `spendable`. It judges the proof as given: a signature made with a held key and passed on
+   * elsewhere is not visible here.
    */
   soleSpenderUntil: number;
   /**
