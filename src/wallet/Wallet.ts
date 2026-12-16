@@ -3193,17 +3193,26 @@ class Wallet {
    * unlocked legacy quote, drop to the generic `createMintQuote()`.
    * @param amount Amount requesting for mint.
    * @param pubkey Public key to lock the quote to.
-   * @param description Optional description for the mint quote.
+   * @param options.description Optional description for the mint quote.
+   * @param options.signal Aborts the request.
    */
   async createMintQuoteBolt11(
     amount: AmountLike,
     pubkey: string,
-    description?: string,
-    opts?: AbortOptions,
+    options?: AbortOptions & { description?: string },
   ): Promise<MintQuoteBolt11Response> {
     this.requireSupport('mint', 'bolt11');
     this.requireMintableKeyset('createMintQuoteBolt11');
     this.failIf(typeof pubkey !== 'string', 'A pubkey is required to lock the mint quote');
+    this.failIf(
+      typeof options === 'string',
+      'The description is now passed in options: { description } (see the v5 migration guide)',
+    );
+    const description = options?.description;
+    this.failIf(
+      description !== undefined && typeof description !== 'string',
+      'description must be a string',
+    );
     const normPubkey = normalizeSecpPubkey(pubkey);
     const mintAmount = this.parseAmount(amount, 'createMintQuoteBolt11');
     // Check if mint supports description for bolt11
@@ -3219,7 +3228,7 @@ class Wallet {
       description: description,
       pubkey: normPubkey,
     };
-    const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, opts);
+    const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, options);
     assertQuoteUnit(res, this.unit, this._logger);
     this.assertBolt11MintQuoteAmount(res, mintAmount);
     assertQuoteLockedTo(res, normPubkey, this._logger);
@@ -3350,16 +3359,13 @@ class Wallet {
    * @param options.amount BOLT12 offer amount requesting for mint. If not specified, the offer will
    *   be amountless.
    * @param options.description Description for the mint quote.
+   * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a BOLT12 offer for minting tokens of the
    *   specified amount and unit.
    */
   async createMintQuoteBolt12(
     pubkey: string,
-    options?: {
-      amount?: AmountLike;
-      description?: string;
-      signal?: AbortSignal;
-    },
+    options?: AbortOptions & { amount?: AmountLike; description?: string },
   ): Promise<MintQuoteBolt12Response> {
     this.requireSupport('mint', 'bolt12');
     this.requireMintableKeyset('createMintQuoteBolt12');
@@ -3403,12 +3409,13 @@ class Wallet {
    * requested unit.
    *
    * @param pubkey Public key to lock the quote to. Required for onchain minting.
+   * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a Bitcoin address for minting tokens.
    * @experimental Onchain support follows NUT-30 semantics and may change.
    */
   async createMintQuoteOnchain(
     pubkey: string,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MintQuoteOnchainResponse> {
     this.requireSupport('mint', 'onchain');
     this.requireMintableKeyset('createMintQuoteOnchain');
@@ -3416,7 +3423,7 @@ class Wallet {
     const normPubkey = normalizeSecpPubkey(pubkey);
     const res = await this.mint.createMintQuoteOnchain(
       { unit: this._unit, pubkey: normPubkey },
-      opts,
+      options,
     );
     assertQuoteUnit(res, this.unit, this._logger);
     assertQuoteLockedTo(res, normPubkey, this._logger);

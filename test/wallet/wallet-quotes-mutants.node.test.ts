@@ -431,7 +431,9 @@ describe('createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'a description');
+    const quote = await wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, {
+      description: 'a description',
+    });
     expect(body.description).toBe('a description');
     expect(quote.unit).toBe('sat');
   });
@@ -657,9 +659,16 @@ describe('createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mintUrl, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'desc')).rejects.toThrow(
-      'Mint does not support description for bolt11',
-    );
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, { description: 'desc' }),
+    ).rejects.toThrow('Mint does not support description for bolt11');
+    // The v4 shape, a description in the third slot, is refused with a pointer to options.
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'desc' as unknown as { description: string }),
+    ).rejects.toThrow('now passed in options');
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, { description: 1 as unknown as string }),
+    ).rejects.toThrow('description must be a string');
     // No description → the support check must be skipped, so this succeeds.
     await expect(wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY)).resolves.toHaveProperty(
       'quote',
@@ -1773,7 +1782,7 @@ describe('caller-locked createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMintQuoteBolt11(100, PUBKEY, 'a description');
+    const quote = await wallet.createMintQuoteBolt11(100, PUBKEY, { description: 'a description' });
     expect(body.pubkey).toBe(PUBKEY);
     expect(body.amount).toBe(100);
     expect(body.unit).toBe('sat');

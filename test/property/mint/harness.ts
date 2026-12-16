@@ -121,7 +121,7 @@ export async function apply(world: World, op: Op, signal?: AbortSignal): Promise
   switch (op.kind) {
     case 'mint': {
       const { pubkey, privkey } = await wallet.createQuoteLockKey();
-      const quote = await wallet.createMintQuoteBolt11(op.amount, pubkey, undefined, { signal });
+      const quote = await wallet.createMintQuoteBolt11(op.amount, pubkey, { signal });
       const proofs = await wallet.mintProofsBolt11(op.amount, op.byId ? quote.quote : quote, {
         privkey,
         signal,

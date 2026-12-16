@@ -132,7 +132,7 @@ The typed methods (`createMintQuoteBolt11` etc.) already required `loadMint()` (
 
 ## Every new mint quote is locked; `createLockedMintQuote` merged into `createMintQuoteBolt11`
 
-`createMintQuoteBolt11(amount, pubkey, description?)` now requires a pubkey, taking the signature `createLockedMintQuote` had; that method is removed as redundant. This matches `createMintQuoteBolt12` and `createMintQuoteOnchain`, which always required one. Minting onto a v3 keyset requires a locked quote (NUT-04); on pre-v3 keysets the lock is NUT-20. The wallet verifies the mint echoed the lock before returning the quote, so a mint that cannot lock fails the call and nothing is payable. Unlocked quotes were an insecure legacy: anyone who learns a quote id can race you for the funds. For the rare mint without NUT-20, the generic `createMintQuote('bolt11', { amount })` (or the bare `Mint` class) can still create an unlocked legacy quote.
+`createMintQuoteBolt11(amount, pubkey, options?)` now requires a pubkey, as `createLockedMintQuote` did; that method is removed as redundant. The description moves into `options` (`{ description?, signal? }`), where `createMintQuoteBolt12` takes it. This matches `createMintQuoteBolt12` and `createMintQuoteOnchain`, which always required one. Minting onto a v3 keyset requires a locked quote (NUT-04); on pre-v3 keysets the lock is NUT-20. The wallet verifies the mint echoed the lock before returning the quote, so a mint that cannot lock fails the call and nothing is payable. Unlocked quotes were an insecure legacy: anyone who learns a quote id can race you for the funds. For the rare mint without NUT-20, the generic `createMintQuote('bolt11', { amount })` (or the bare `Mint` class) can still create an unlocked legacy quote.
 
 The lock key is yours to hold. The wallet stores nothing and recovers nothing implicitly: minting signs with `config.privkey`, and a locked quote with no key throws.
 As with the other locking methods, ensure you keep the key out of anything that logs or serializes quotes.
@@ -148,11 +148,11 @@ const proofs = await wallet.mintProofsBolt11(64, quote);
 
 // After
 const { pubkey, privkey } = await wallet.createQuoteLockKey(); // store privkey!
-const quote = await wallet.createMintQuoteBolt11(64, pubkey, 'coffee');
+const quote = await wallet.createMintQuoteBolt11(64, pubkey, { description: 'coffee' });
 const proofs = await wallet.mintProofsBolt11(64, quote, { privkey });
 ```
 
-`createLockedMintQuote` callers rename the method and keep their arguments. A seedless wallet that drops the key has lost the quote, the same way it loses a dropped proof; a seeded wallet can call `recoverQuoteLockKey(quote.pubkey)`.
+`createLockedMintQuote` callers rename the method; a description they passed third goes in `{ description }`. A seedless wallet that drops the key has lost the quote, the same way it loses a dropped proof; a seeded wallet can call `recoverQuoteLockKey(quote.pubkey)`.
 
 The seed derivation behind `createQuoteLockKey` and `recoverQuoteLockKey` is NUT-13 type `0x04`, scoped to the mint's NUT-06 `pubkey`. The wallet does not issue keys on the NUT-20 BIP-32 path; `recoverQuoteLockKey(pubkey, { derivation: 'bip32' })` scans it for a quote another wallet locked on the same seed, and `{ mintPubkey }` scans under an identity key the mint has since changed. Persist the `privkey` with its quote regardless; the scan is disaster recovery, not storage.
 
