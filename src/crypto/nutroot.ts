@@ -884,18 +884,24 @@ export function verifyNutrootSpendInfo(secretHex: string, spendInfo: SpendInfo):
     const leaves =
       spendInfo.tree && spendInfo.tree.length > 0 ? readDisclosedTree(spendInfo.tree) : undefined;
     if (leaves) enumerateLeafKeySlots(leaves);
-    // With K disclosed beside the tree (NUT-10), completeness is checkable here rather than only at
-    // trial-match, and by any holder rather than only the receiver.
-    if (spendInfo.K !== undefined && leaves) {
-      const internalKey = hexToBytes(spendInfo.K);
-      if (internalKey.length !== 33) {
-        throw new CTSError('Spend info internal key must be 33 bytes');
-      }
-      const treeBytes = spendInfo.tree!.map((leaf) => hexToBytes(leaf));
-      const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
-      if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
-        throw new CTSError('Disclosed tree does not reconstruct the proof secret');
-      }
+    // With K disclosed (NUT-10), completeness is checkable here rather than only at trial-match,
+    // and by any holder rather than only the receiver.
+    if (spendInfo.K === undefined) return;
+    const internalKey = hexToBytes(spendInfo.K);
+    if (internalKey.length !== 33) {
+      throw new CTSError('Spend info internal key must be 33 bytes');
+    }
+    if (!leaves) {
+      // NUT-10: with no tree, the internal key or its empty tweak is the secret.
+      const commits =
+        equalBytes(internalKey, secret) || equalBytes(nutrootTweakPubkey(internalKey), secret);
+      if (commits) return;
+      throw new CTSError('Spend info discloses a key that does not commit to the proof secret');
+    }
+    const treeBytes = spendInfo.tree!.map((leaf) => hexToBytes(leaf));
+    const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
+    if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
+      throw new CTSError('Disclosed tree does not reconstruct the proof secret');
     }
     return;
   }

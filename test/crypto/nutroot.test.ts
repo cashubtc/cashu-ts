@@ -1969,6 +1969,20 @@ describe('validation fails closed (constructor and verifier guards)', () => {
     ).toThrow(/33 bytes/);
   });
 
+  test('verifyNutrootSpendInfo checks a K disclosed beside E when no tree is sent', () => {
+    const bare = deriveReceiverKeyedSecret({ receiverKey: P1 });
+    const E = bare.spendInfo.E;
+    // A bare receiver-keyed secret is its internal key.
+    expect(() => verifyNutrootSpendInfo(bare.secret, { E, K: bare.secret })).not.toThrow();
+    // A disclosed key may also commit by its empty tweak.
+    const tweaked = bytesToHex(nutrootTweakPubkey(hexToBytes(P2)));
+    expect(() => verifyNutrootSpendInfo(tweaked, { E, K: P2 })).not.toThrow();
+    expect(() => verifyNutrootSpendInfo(bare.secret, { E, K: P2 })).toThrow(/does not commit/);
+    expect(() => verifyNutrootSpendInfo(bare.secret, { E, K: 'aabb' })).toThrow(/33 bytes/);
+    // Without K there is nothing to check until trial-match.
+    expect(() => verifyNutrootSpendInfo(bare.secret, { E })).not.toThrow();
+  });
+
   test('verifyNutrootRequestTree rejects malformed ephemerals, offsets and phantom trees', () => {
     const keyed = deriveReceiverKeyedSecret({ receiverKey: P1 });
     expect(() => verifyNutrootRequestTree({ receiverKey: P1 }, { E: 'zz' })).toThrow(
