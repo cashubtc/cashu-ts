@@ -12,7 +12,11 @@ import {
 } from '../utils';
 import { decodeBech32mToBytes, encodeBech32m } from '../utils/bech32m';
 import { JSONInt } from '../utils/JSONInt';
+<<<<<<< HEAD
 import { ABSOLUTE_MAX_ARRAY_LENGTH } from '../utils/limits';
+=======
+import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_MINT_INFO_LIST, MAX_P2PK_PUBKEYS } from '../utils/limits';
+>>>>>>> e624799 (fix(model): cap a payment request's mint list (#1695))
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
 import type {
@@ -118,6 +122,7 @@ export class PaymentRequest {
   public amount?: Amount;
   public supportedMethods?: SupportedMethod[];
 
+<<<<<<< HEAD
   constructor(
     public transport?: PaymentRequestTransport[],
     public id?: string,
@@ -132,6 +137,27 @@ export class PaymentRequest {
   ) {
     this.amount = amount !== undefined ? Amount.from(amount) : undefined;
     this.mintsPreferred = normalizePaymentRequestFlag(mintsPreferred, 'mp');
+=======
+  constructor(options: PaymentRequestOptions = {}) {
+    // v4 took positional arguments; reading them as options would build an empty request.
+    if (!isRecord(options) || arguments.length > 1) {
+      throw new CTSError('PaymentRequest takes one options object (see the v5 migration guide)');
+    }
+    // Real requests list a handful of mints.
+    if (options.mints && options.mints.length > MAX_MINT_INFO_LIST) {
+      throw new CTSError(
+        `invalid payment request: too many mints: ${options.mints.length}, maximum is ${MAX_MINT_INFO_LIST}`,
+      );
+    }
+    this.id = options.id;
+    this.nutroot = options.nutroot;
+    this.unit = options.unit;
+    this.mints = options.mints;
+    this.description = options.description;
+    this.transport = options.transport;
+    this.nut10 = options.nut10 && copyNut10(options.nut10);
+    this.amount = options.amount !== undefined ? Amount.from(options.amount) : undefined;
+>>>>>>> e624799 (fix(model): cap a payment request's mint list (#1695))
     // An empty list restricts nothing, so it reads as absent (as cdk, Nutshell and creqB do).
     this.supportedMethods = supportedMethods?.length
       ? supportedMethods.map((m) => ({
