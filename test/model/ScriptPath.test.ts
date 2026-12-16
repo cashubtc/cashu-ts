@@ -687,6 +687,18 @@ describe('ScriptPath melt packages', () => {
     expect(melt.transcript).toContain(bytesToHex(utf8ToBytes('quote-1')));
   });
 
+  test('the summary reports a quote id as the transcript holds it', () => {
+    const { meltPreview, proof } = meltFixture();
+    const plans = [{ secret: proof.secret, leafIndex: 1 }];
+    const quoteId = `\uFEFF${meltPreview.quote.quote}`;
+    const pkg = ScriptPath.createMeltPackage(
+      { ...meltPreview, quote: { ...meltPreview.quote, quote: quoteId } },
+      plans,
+    );
+    const [output] = ScriptPath.describePackage(pkg).outputs.filter((o) => o.type === 'meltQuote');
+    expect(output).toMatchObject({ quoteId });
+  });
+
   test('the transcript carries the melt output amount and any selected fee index', () => {
     const { meltPreview, proof } = meltFixture();
     const plans = [{ secret: proof.secret, leafIndex: 1 }];

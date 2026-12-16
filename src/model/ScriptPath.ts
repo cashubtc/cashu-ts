@@ -35,6 +35,7 @@ import {
   bytesToHex,
   bytesToUtf8,
   decodeBase64UrlToUint8,
+  decodeUtf8Field,
   hexToBytes,
   isRecord,
   isValidHex,
@@ -492,31 +493,32 @@ function describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummar
     const amount = Amount.from(readMinimalBE(field(0x01)));
     // Field 02 is a keyset id on proof containers and a quote id on quote containers.
     const field02 = field(0x02);
-    const quoteId = bytesToUtf8(field02);
+    // Field decoding: the summary shows an id as the transcript holds it.
+    const quoteId = () => decodeUtf8Field(field02);
     // NUT-00 writes a hex keyset id as bytes (version byte 0x00-0x02 first) and a legacy base64 one
-    // as utf8 text (0x2B and up), so the first byte tells them apart. Display only.
-    const keysetId = field02[0] < 0x10 ? bytesToHex(field02) : bytesToUtf8(field02);
+    // as utf8 text (0x2B and up), so the first byte tells them apart.
+    const keysetId = () => (field02[0] < 0x10 ? bytesToHex(field02) : decodeUtf8Field(field02));
     switch (container[0]) {
       case CONTAINER_PROOF_INPUT:
-        summary.inputs.push({ type: 'proof', amount, keysetId });
+        summary.inputs.push({ type: 'proof', amount, keysetId: keysetId() });
         break;
       case CONTAINER_MINT_QUOTE_INPUT:
         summary.inputs.push({
           type: 'mintQuote',
           amount,
-          quoteId,
+          quoteId: quoteId(),
           issued: Amount.from(readMinimalBE(field(0x04))),
         });
         break;
       case CONTAINER_BLINDED_OUTPUT:
-        summary.outputs.push({ type: 'proof', amount, keysetId });
+        summary.outputs.push({ type: 'proof', amount, keysetId: keysetId() });
         break;
       case CONTAINER_MELT_QUOTE_OUTPUT: {
         const feeIndex = fields.get(0x03);
         summary.outputs.push({
           type: 'meltQuote',
           amount,
-          quoteId,
+          quoteId: quoteId(),
           ...(feeIndex && { feeIndex: Number(readMinimalBE(feeIndex)) }),
         });
         break;
