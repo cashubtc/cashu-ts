@@ -12,7 +12,7 @@ import {
 } from '../utils';
 import { decodeBech32mToBytes, encodeBech32m } from '../utils/bech32m';
 import { JSONInt } from '../utils/JSONInt';
-import { ABSOLUTE_MAX_ARRAY_LENGTH } from '../utils/limits';
+import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_MINT_INFO_LIST } from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
 import type {
@@ -130,6 +130,12 @@ export class PaymentRequest {
     public mintsPreferred?: boolean,
     supportedMethods?: Array<{ method: string; fee?: AmountLike }>,
   ) {
+    // Real requests list a handful of mints.
+    if (mints && mints.length > MAX_MINT_INFO_LIST) {
+      throw new CTSError(
+        `invalid payment request: too many mints: ${mints.length}, maximum is ${MAX_MINT_INFO_LIST}`,
+      );
+    }
     this.amount = amount !== undefined ? Amount.from(amount) : undefined;
     this.mintsPreferred = normalizePaymentRequestFlag(mintsPreferred, 'mp');
     // An empty list restricts nothing, so it reads as absent (as cdk, Nutshell and creqB do).

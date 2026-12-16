@@ -970,3 +970,15 @@ describe('NUT-18 payment payloads', () => {
     });
   });
 });
+
+describe('PaymentRequest mint list', () => {
+  test('caps the mint list', () => {
+    const mints = (n: number) => Array.from({ length: n }, (_, i) => `https://mint${i}.example`);
+    const build = (n: number) =>
+      new PaymentRequest(undefined, undefined, undefined, undefined, mints(n));
+    expect(build(1024).mints).toHaveLength(1024);
+    expect(() => build(1025)).toThrow(/too many mints: 1025/);
+    const encoded = 'creqA' + encodeUint8ToBase64Url(encodeCBOR({ m: mints(1025) }));
+    expect(() => decodePaymentRequest(encoded)).toThrow(/too many mints: 1025/);
+  });
+});
