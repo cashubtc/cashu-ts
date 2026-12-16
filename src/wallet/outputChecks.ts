@@ -16,6 +16,8 @@ import { nut10ToP2PKOptions } from '../model/PaymentRequest';
 import { decodeUtf8Field } from '../utils/bytes';
 
 type CreatorMethod = keyof OutputDataCreator;
+// Where an output came from, for error messages: a creator method, or the caller's own outputs.
+type OutputSource = CreatorMethod | 'factory' | 'custom';
 
 /**
  * Checks a counter range is usable before a creator derives from it.
@@ -95,7 +97,7 @@ export function assertCreatorOutputs(
  * demand.
  */
 export function assertSuppliedOutputs(
-  source: 'factory' | 'custom',
+  source: Exclude<OutputSource, CreatorMethod>,
   outputs: OutputDataLike[],
   logger: Logger,
 ): void {
@@ -110,7 +112,7 @@ export function assertSuppliedOutputs(
  * NUT-10: a nutroot secret is a key, so an output needs spend info that commits to its secret.
  */
 function assertOutputSpendInfo(
-  source: string,
+  source: OutputSource,
   index: number,
   output: OutputDataLike,
   logger: Logger,
@@ -151,7 +153,7 @@ export function assertLockedOutputs(
   outputs: OutputDataLike[],
   logger: Logger,
 ): void {
-  const method = 'createLockedData';
+  const method: CreatorMethod = 'createLockedData';
   if ('nutroot' in expected) {
     const option = expected.nutroot;
     for (const [i, o] of outputs.entries()) {
@@ -242,11 +244,11 @@ export function assertSecretIsLock(
 /**
  * Runs a check on one output, naming its source and index when it fails.
  */
-function checkOutput(method: string, index: number, logger: Logger, check: () => void) {
+function checkOutput(source: OutputSource, index: number, logger: Logger, check: () => void) {
   try {
     check();
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    fail(`${method} output ${index}: ${reason}`, logger, { index });
+    fail(`${source} output ${index}: ${reason}`, logger, { index });
   }
 }

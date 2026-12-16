@@ -32,6 +32,9 @@ You can access `WalletOps` from inside a wallet instance using: `wallet.ops` or 
   `send` has **send** and **keep** branches.
   If you only set **send**, the builder omits **keep** so the wallet may still do offline exact-match selection.
 
+- **Who builds the output**
+  cashu-ts builds random, deterministic and locked outputs, checks them strictly, and returns proofs with their spend info. `asFactory` and `asCustom` outputs are built by you. cashu-ts keeps no keys, counters or proofs, so it only sanity-checks them (eg spend info, if present, must match the secret). A v3 proof cannot be spent without its spend info, so add it before spending if you left it off.
+
 - **Offline modes vs custom outputs**
   `offlineExactOnly` / `offlineCloseMatch` work **only** with existing proofs.
   They cannot honor new output types (p2pk/factory/custom/etc). The builder enforces this.

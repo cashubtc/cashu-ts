@@ -83,7 +83,9 @@ export interface SharedOutputTypeProps {
  * Configuration for generating blinded message outputs.
  *
  * @remarks
- * A discriminated union based on the `type` field.
+ * A discriminated union based on the `type` field. cashu-ts builds `random`, `deterministic` and
+ * `lock` outputs, and their proofs come back with spend info. You build `factory` and `custom`
+ * outputs: cashu-ts only sanity-checks them, so getting them right is up to you.
  * @example
  *
  *     // Random with custom splits
@@ -125,7 +127,7 @@ export type OutputType =
        * Factory-generated OutputData.
        *
        * @remarks
-       * Outputs count from denominations or basic split.
+       * Outputs count from denominations or basic split. Built by you: see {@link OutputType}.
        * @see OutputDataFactory
        */
       type: 'factory';
@@ -133,7 +135,7 @@ export type OutputType =
     } & SharedOutputTypeProps)
   | {
       /**
-       * Pre-created OutputData, bypassing splitting.
+       * Pre-created OutputData, bypassing splitting. Built by you: see {@link OutputType}.
        */
       type: 'custom';
       data: OutputDataLike[];
