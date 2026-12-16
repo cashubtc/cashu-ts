@@ -2,7 +2,14 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/curves/utils.js';
 import { test, describe, expect } from 'vitest';
 
-import { Amount, Wallet, createHTLCHash, createHTLCsecret, createP2PKsecret } from '../../src';
+import {
+  Amount,
+  Wallet,
+  createHTLCHash,
+  createHTLCsecret,
+  createP2PKsecret,
+  signP2PKProof,
+} from '../../src';
 import { deriveP2BKBlindedPubkeys } from '../../src/crypto/NUT28';
 import {
   buildNutrootSecret,
@@ -695,6 +702,35 @@ describe('wallet.spendOptions: who else can spend', () => {
     ]);
     // NUT-11 opens the refund path the second after the locktime.
     expect(spendOptions(legacy(secret), mine).soleSpenderUntil).toBe(now + 3601);
+  });
+
+  test('a signature carried by a legacy proof counts for the other parties', async () => {
+    const twoOfThree = createP2PKsecret(pub(ALICE), [
+      ['pubkeys', pub(BOB), pub(STRANGER)],
+      ['n_sigs', '2'],
+    ]);
+    const held = { privkey: [priv(ALICE), priv(BOB)] };
+    const proof = legacy(twoOfThree);
+    expect(spendOptions(proof, held).soleSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    // NUT-11: a SIG_INPUTS signature covers the secret alone, so the third key needs no more.
+    const signed = signP2PKProof(proof, priv(ALICE));
+    expect(spendOptions(signed, held)).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
+    // One signature of a 3-of-3 leaves the others short.
+    const allThree = legacy(
+      createP2PKsecret(pub(ALICE), [
+        ['pubkeys', pub(BOB), pub(STRANGER)],
+        ['n_sigs', '3'],
+      ]),
+    );
+    expect(spendOptions(signP2PKProof(allThree, priv(ALICE)), held).soleSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    // A SIG_ALL signature cannot be checked without its transaction, so any one counts.
+    const sigAll = legacy(createP2PKsecret(pub(ALICE), [['sigflag', 'SIG_ALL']]));
+    const single = { privkey: priv(ALICE) };
+    expect(spendOptions(sigAll, single).soleSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    const witness = JSON.stringify({ signatures: ['ab'.repeat(64)] });
+    expect(spendOptions({ ...sigAll, witness }, single).soleSpenderUntil).toBe(0);
   });
 });
 
