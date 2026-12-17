@@ -2608,8 +2608,12 @@ export class SendBuilder {
     keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     keepAsRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
-    offlineCloseMatch(requireDleq?: boolean): this;
-    offlineExactOnly(requireDleq?: boolean): this;
+    offlineCloseMatch(options?: boolean | {
+        requireDleq?: boolean;
+    }): this;
+    offlineExactOnly(options?: boolean | {
+        requireDleq?: boolean;
+    }): this;
     onCountersReserved(cb: OnCountersReserved): this;
     preimage(preimage: string): this;
     prepare(): Promise<{

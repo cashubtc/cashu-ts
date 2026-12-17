@@ -180,6 +180,13 @@ export class WalletOps {
 const requestTerms = new WeakMap<SendBuilder, { lockFamily?: LockFamily }>();
 
 /**
+ * The `requireDleq` flag of an offline send, from its options object or the v4 bare boolean.
+ */
+function readRequireDleq(options: boolean | { requireDleq?: boolean }): boolean {
+  return typeof options === 'boolean' ? options : options?.requireDleq === true;
+}
+
+/**
  * Builder for composing a send or swap.
  *
  * @remarks
@@ -433,10 +440,11 @@ export class SendBuilder {
    * Force a pure offline, exact match selection. No mint calls are made. If an exact match cannot
    * be found, this throws.
    *
-   * @param requireDleq Only consider proofs with a DLEQ when true.
+   * @param options `{ requireDleq: true }` considers only proofs with a DLEQ. A bare boolean is the
+   *   same flag, as in v4.
    */
-  offlineExactOnly(requireDleq = false) {
-    this.offlineExact = { requireDleq };
+  offlineExactOnly(options: boolean | { requireDleq?: boolean } = false) {
+    this.offlineExact = { requireDleq: readRequireDleq(options) };
     return this;
   }
 
@@ -445,10 +453,11 @@ export class SendBuilder {
    * No mint calls are made. Returns the best offline subset found, or throws if funds are
    * insufficient.
    *
-   * @param requireDleq Only consider proofs with a DLEQ when true.
+   * @param options `{ requireDleq: true }` considers only proofs with a DLEQ. A bare boolean is the
+   *   same flag, as in v4.
    */
-  offlineCloseMatch(requireDleq = false) {
-    this.offlineClose = { requireDleq };
+  offlineCloseMatch(options: boolean | { requireDleq?: boolean } = false) {
+    this.offlineClose = { requireDleq: readRequireDleq(options) };
     return this;
   }
 
