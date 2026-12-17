@@ -561,6 +561,16 @@ wallet.isPaymentRequestSatisfied(pr, [
 
 If you were already passing the proofs you received (the normal case — `proofs: Proof[]`), no change is required.
 
+The expected amount and the payee key now share one trailing options object, and `privkeys` is renamed `privkey`. The v4 positional call throws.
+
+```ts
+// Before
+wallet.isPaymentRequestSatisfied(pr, proofs, 100, { privkeys: myPrivkey });
+
+// After
+wallet.isPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey: myPrivkey });
+```
+
 ---
 
 ## `batchRestore` takes an options object and filters spent proofs

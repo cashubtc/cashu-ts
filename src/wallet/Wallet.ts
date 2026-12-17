@@ -2240,8 +2240,8 @@ class Wallet {
    * Checks the net amount (after fees), the requested lock, and that this mint may settle the
    * request; the rules are in `docs-src/usage/payment_requests.md`. Satisfied is not final: receive
    * the proofs before treating the payment as settled.
-   * @param expectedAmount - For an amountless request; ignored when the request sets `a`.
-   * @param opts.privkey - The payee's key(s). Required when the request keys anything to them.
+   * @param options.expectedAmount - For an amountless request; ignored when the request sets `a`.
+   * @param options.privkey - The payee's key(s). Required when the request keys anything to them.
    * @returns False when the proofs fall short of the amount.
    * @throws If the request is invalid, this mint cannot settle it, or a proof does not carry the
    *   requested lock or cannot be spent by the payee.
@@ -2249,9 +2249,15 @@ class Wallet {
   isPaymentRequestSatisfied(
     pr: PaymentRequest,
     proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
-    expectedAmount?: AmountLike,
-    opts?: { privkey?: string | string[] },
+    options?: { expectedAmount?: AmountLike; privkey?: string | string[] },
   ): boolean {
+    // v4 took the amount third and the key fourth; an `Amount` is an object with a `value`.
+    this.failIf(
+      arguments.length > 3 ||
+        (options != null && (typeof options !== 'object' || 'value' in options)),
+      'expectedAmount is now passed in options: { expectedAmount } (see the v5 migration guide)',
+    );
+    const expectedAmount = options?.expectedAmount;
     const expected =
       pr.amount ?? (expectedAmount !== undefined ? Amount.from(expectedAmount) : undefined);
     if (!expected) {
@@ -2274,7 +2280,7 @@ class Wallet {
     // checked against its own option.
     const nutrootOption = pr.toNutrootOptions();
     if (nutrootOption || pr.nut10) {
-      const privkeys = this.receiverKeysFor(nutrootOption, opts?.privkey);
+      const privkeys = this.receiverKeysFor(nutrootOption, options?.privkey);
       // NUT-18: each proof follows the option for its keyset, so nut10 is read for a pre-v3 proof.
       const nut10Lock =
         pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) ? pr.toP2PKOptions() : undefined;
@@ -2300,7 +2306,9 @@ class Wallet {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
       // to the amount and transfer nothing, while proofs locked to a key the payee holds still pay.
       // `spendOptions` reads only the fields the Pick carries; the cast keeps its signature.
-      for (const { spendable, blockedBy } of this.spendOptions(proofs as ProofLike[], opts)) {
+      for (const { spendable, blockedBy } of this.spendOptions(proofs as ProofLike[], {
+        privkey: options?.privkey,
+      })) {
         this.failIf(!spendable, `unlocked request: the payee cannot spend a proof (${blockedBy})`);
       }
     }

@@ -109,7 +109,7 @@ describe('nutroot edge cases', () => {
       );
       for (const privkeys of [priv(1), [priv(1), priv(2)], [priv(1), priv(1)]]) {
         expect(() =>
-          w.isPaymentRequestSatisfied(pr, [swappedOwners], undefined, { privkey: privkeys }),
+          w.isPaymentRequestSatisfied(pr, [swappedOwners], { privkey: privkeys }),
         ).toThrow(/blind-me/);
       }
       const honest = proofFor(
@@ -117,9 +117,7 @@ describe('nutroot edge cases', () => {
       );
       honest.spend_info!.tree!.reverse();
       // Reordering is valid, and duplicate copies of a held key do not change ownership.
-      expect(
-        w.isPaymentRequestSatisfied(pr, [honest], undefined, { privkey: [priv(1), priv(1)] }),
-      ).toBe(true);
+      expect(w.isPaymentRequestSatisfied(pr, [honest], { privkey: [priv(1), priv(1)] })).toBe(true);
     },
   );
 
@@ -132,12 +130,9 @@ describe('nutroot edge cases', () => {
     );
     honest.spend_info!.tree!.reverse();
     expect(
-      w.isPaymentRequestSatisfied(
-        requestFor(NUTROOT_NUMS_KEY, leaves, blindKeys),
-        [honest],
-        undefined,
-        { privkey: [priv(1), priv(2)] },
-      ),
+      w.isPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, leaves, blindKeys), [honest], {
+        privkey: [priv(1), priv(2)],
+      }),
     ).toBe(true);
   });
 
