@@ -14,7 +14,7 @@ import {
   type NutrootLeaf,
   type NutrootOptions,
 } from '../crypto/nutroot';
-import { hexToBytes } from '../utils';
+import { hexToBytes, isRecord } from '../utils';
 
 import { CTSError } from './Errors';
 
@@ -76,6 +76,32 @@ export type CashuLockOptions = {
 
 const lc = (k: string) => k.toLowerCase();
 
+// Every key of CashuLockOptions; the Record type fails the build when one is missing.
+const LOCK_OPTION_FIELDS: Record<keyof CashuLockOptions, true> = {
+  mainKeys: true,
+  requiredMainSignatures: true,
+  hashlock: true,
+  locktime: true,
+  refundKeys: true,
+  requiredRefundSignatures: true,
+  leaves: true,
+  blindKeys: true,
+  additionalTags: true,
+  sigAll: true,
+  scriptOnly: true,
+};
+const LOCK_OPTION_KEYS = new Set(Object.keys(LOCK_OPTION_FIELDS));
+
+/**
+ * Refuses lock options that are not an object, or carry a key {@link CashuLockOptions} does not
+ * define: the encoders would otherwise read them only in part.
+ */
+export function assertLockOptionKeys(lock: CashuLockOptions): void {
+  if (!isRecord(lock)) throw new CTSError('Lock options must be an object');
+  const unknown = Object.keys(lock).find((key) => !LOCK_OPTION_KEYS.has(key));
+  if (unknown !== undefined) throw new CTSError(`Unknown lock option: ${unknown}`);
+}
+
 /**
  * Refuses a `blindKeys` that is neither a flag nor a list, which would otherwise blind nothing.
  */
@@ -84,6 +110,21 @@ function assertBlindKeysShape(lock: CashuLockOptions): void {
   if (value !== undefined && typeof value !== 'boolean' && !Array.isArray(value)) {
     throw new CTSError('blindKeys must be true or an array of pubkeys');
   }
+}
+
+/**
+ * The lock options of either input form, with their keys checked.
+ *
+ * @remarks
+ * A builder is recognised by its `toOptions` method, so one from another copy of this package works
+ * too.
+ */
+export function lockOptionsOf(
+  lock: CashuLockOptions | { toOptions(): CashuLockOptions },
+): CashuLockOptions {
+  if (isRecord(lock) && 'toOptions' in lock) return lock.toOptions();
+  assertLockOptionKeys(lock);
+  return lock;
 }
 
 /**
@@ -96,6 +137,7 @@ function assertBlindKeysShape(lock: CashuLockOptions): void {
  *   compressed pubkey, a NUMS key path with no spendable leaf, or a blind-me key no leaf holds.
  */
 export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions {
+  assertLockOptionKeys(lock);
   assertBlindKeysShape(lock);
   if (lock.additionalTags?.length) {
     throw new CTSError('Extra tags do not fit a nutroot lock: nutroot secrets carry no tags');
@@ -181,6 +223,7 @@ export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions {
  * @throws On a shape NUT-11 cannot express: explicit leaves, or a partial blind-me list.
  */
 export function lockToP2PKOptions(lock: CashuLockOptions): P2PKOptions {
+  assertLockOptionKeys(lock);
   assertBlindKeysShape(lock);
   if (lock.leaves?.length) {
     throw new CTSError('Leaf locks need a v3 keyset: NUT-11 tags cannot express a tree');

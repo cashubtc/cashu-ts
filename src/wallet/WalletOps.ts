@@ -1,7 +1,12 @@
 import { attachHTLCPreimage, isBlsKeyset } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
-import { nutrootToLockOptions, p2pkToLockOptions, type CashuLockOptions } from '../model/lock';
+import {
+  lockOptionsOf,
+  nutrootToLockOptions,
+  p2pkToLockOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { type OutputDataLike, type OutputDataFactory } from '../model/OutputData';
 import type { PaymentRequest } from '../model/PaymentRequest';
 import {
@@ -17,7 +22,7 @@ import type { ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 
 import { assertQuoteUnit } from './_internal';
-import { LockBuilder, type LockFamily } from './LockBuilder';
+import { type LockBuilder, type LockFamily } from './LockBuilder';
 import {
   type OutputType,
   type OutputConfig,
@@ -256,7 +261,7 @@ export class SendBuilder {
    */
   asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     this.assertSendOutputMutable();
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.sendOT = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -313,7 +318,7 @@ export class SendBuilder {
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
   keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.keepOT = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -600,7 +605,7 @@ export class ReceiveBuilder {
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
   asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -804,7 +809,7 @@ export class MintBuilder<
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
   asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -1038,7 +1043,7 @@ export class MeltBuilder<
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
   asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
