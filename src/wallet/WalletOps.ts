@@ -862,7 +862,7 @@ export class MintBuilder<
   /**
    * Sign a locked mint quote through a callback that holds the key, eg a NIP-07 extension.
    *
-   * @param fn See {@link MintProofsConfig.sign}; ignored when `.privkey()` is also set.
+   * @param fn See {@link MintProofsConfig.sign}; called only for a quote no `.privkey()` matches.
    */
   sign(fn: NonNullable<MintProofsConfig['sign']>): MintBuilder<M, true> {
     this.config.sign = fn;
