@@ -415,7 +415,8 @@ class Wallet {
     this._unit = options?.unit ?? this._unit;
     this._boundKeysetId = options?.keysetId ?? this._boundKeysetId;
     this._explicitBind = options?.keysetId !== undefined;
-    if (options?.bip39seed) {
+    // Nullish means no seed; any other value must be one, so a falsy stand-in is not skipped.
+    if (options?.bip39seed != null) {
       // failIf forwards this context to the logger, so pass the type, never the seed.
       this.failIf(
         !(options.bip39seed instanceof Uint8Array),
