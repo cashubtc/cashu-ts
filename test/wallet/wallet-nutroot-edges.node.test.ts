@@ -906,8 +906,8 @@ describe('nutroot edge cases', () => {
     };
     expect(loaded(['0001'])).toMatchObject({ spendable: true });
     const unlisted = loaded(['0002']);
-    expect(unlisted).toMatchObject({ spendable: false, blockedBy: 'unlisted' });
-    expect(unlisted.script[0]).toMatchObject({ satisfiable: false, blockedBy: 'unlisted' });
+    expect(unlisted).toMatchObject({ spendable: false, blockedBy: 'unlisted-by-mint' });
+    expect(unlisted.script[0]).toMatchObject({ satisfiable: false, blockedBy: 'unlisted-by-mint' });
     // The same holds for other parties: an unlisted leaf opens nothing to a stranger either.
     // A script-only proof, so no key path stands in for the leaf.
     const u = 'ab'.repeat(32);
@@ -924,7 +924,7 @@ describe('nutroot edge cases', () => {
         { ...mintInfo, nuts: { ...mintInfo.nuts, '10': { supported: true, leaves } } },
         cache(),
       );
-      return w.spendOptions([scriptOnly], { privkey: priv(3) })[0].soleSpenderUntil;
+      return w.spendOptions([scriptOnly], { privkey: priv(3) })[0].noOtherSpenderUntil;
     };
     expect(stranger(['0001'])).toBe(0);
     expect(stranger(['0002'])).toBe(Number.MAX_SAFE_INTEGER);
@@ -959,14 +959,17 @@ describe('nutroot edge cases', () => {
     const unknown = { type: 'unknown', version: 1, leafType: 1 };
     // Not listed: nobody spends through it at this mint, so the proof reads as if it were absent.
     const ignored = loaded(['0001']);
-    expect(ignored).toMatchObject({ spendable: true, soleSpenderUntil: Number.MAX_SAFE_INTEGER });
-    expect(ignored.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unlisted' });
+    expect(ignored).toMatchObject({
+      spendable: true,
+      noOtherSpenderUntil: Number.MAX_SAFE_INTEGER,
+    });
+    expect(ignored.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unlisted-by-mint' });
     // Listed: another party may spend through it at any time.
     const open = loaded(['0001', '0101']);
-    expect(open).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
+    expect(open).toMatchObject({ spendable: true, noOtherSpenderUntil: 0 });
     expect(open.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unknown' });
     // With no mint info loaded it counts as open.
-    expect(report(new Wallet(mintUrl))).toMatchObject({ spendable: true, soleSpenderUntil: 0 });
+    expect(report(new Wallet(mintUrl))).toMatchObject({ spendable: true, noOtherSpenderUntil: 0 });
     // The known leaf plans as usual.
     expect(new Wallet(mintUrl).planScriptPaths([proof], { privkey: priv(1) })).toEqual([
       { secret: proof.secret, leafIndex: 0 },

@@ -1164,7 +1164,7 @@ describeV3('M8 tokens end to end with spend_info', () => {
       const spender = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await spender.loadMint();
       const [options] = spender.spendOptions([proof], { privkey: bytesToHex(ownerPriv) });
-      expect(options.keyPath).toBe(false);
+      expect(options.canSpendKeyPath).toBe(false);
       expect(options.script[0]).toMatchObject({ satisfiable: true, leafIndex: 0 });
       const received = await spender.receive([proof], {
         privkey: bytesToHex(ownerPriv),
@@ -1257,10 +1257,10 @@ describeV3('M9 script path through the wallet API', () => {
       const alice = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await alice.loadMint();
       const [options] = alice.spendOptions([proof], { privkey: alicePriv });
-      expect(options.keyPath).toBe(false); // the key path is Carol's
+      expect(options.canSpendKeyPath).toBe(false); // the key path is Carol's
       expect(options.script).toHaveLength(1);
       expect(options.script[0]).toMatchObject({ satisfiable: true, leafIndex: 0 });
-      expect(options.script[0].keys[0].blinded).toBe(true);
+      expect(options.script[0].heldKeys[0].blinded).toBe(true);
 
       const received = await alice.receive([proof], {
         privkey: alicePriv,

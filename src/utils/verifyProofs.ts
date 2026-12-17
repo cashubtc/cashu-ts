@@ -159,7 +159,7 @@ function verifySecp(raw: ProofLike, getKeyset: Lookup, require: boolean): Failur
  * @remarks
  * The batch falls back to per-proof only when it fails, so a bad proof is named without paying a
  * pairing each on the happy path. With `cascade`, spend info must reconstruct the secret before
- * anything else is looked at (nutroot secrets 2.5.1).
+ * anything else is looked at.
  */
 function verifyBlsSlice(
   slice: ProofLike[],

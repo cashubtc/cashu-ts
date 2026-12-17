@@ -42,10 +42,10 @@ export type SendResponse = {
  * One disclosed leaf of a v3 proof's tree, and whether this wallet can spend through it.
  *
  * @remarks
- * Nutroot secrets 2.3 and 2.7. `keys` are the on-tree public keys the wallet can sign for, verbatim
- * or blinded; the scalars stay internal (planning and diagnostics need none). `satisfiable` is this
- * wallet's own assessment from what it holds; the mint compares an `after` leaf against its own
- * clock, so a leaf that unlocked seconds ago may still be refused.
+ * `heldKeys` are the on-tree public keys the wallet can sign for, verbatim or blinded (the full
+ * roster is `leaf.keys`); the scalars stay internal (planning and diagnostics need none).
+ * `satisfiable` is this wallet's own assessment from what it holds; the mint compares an `after`
+ * leaf against its own clock, so a leaf that unlocked seconds ago may still be refused.
  */
 export type LeafSpendOption = {
   leafIndex: number;
@@ -55,17 +55,18 @@ export type LeafSpendOption = {
    * keys is NUT-11's anyone-after-expiry, which no nutroot tree can encode, so never serialize it.
    */
   leaf: NutrootLeaf | NutrootUnknownLeaf;
-  keys: Array<{ keyIndex: number; pubkey: string; blinded: boolean }>;
+  heldKeys: Array<{ keyIndex: number; pubkey: string; blinded: boolean }>;
   satisfiable: boolean;
   /**
-   * Why the leaf is not satisfiable from what this wallet holds, first match wins: `unlisted` when
-   * the loaded mint does not list its leaf type; `locktime` when an `after` leaf has not opened
-   * yet; `threshold` when the wallet holds fewer of the leaf's keys than it requires; `preimage`
-   * when a hashlock leaf has its keys and only needs the caller-supplied preimage. `commit` is a
-   * commitment leaf, which no one can spend through. `unknown` is a leaf of a version or type this
-   * library does not know, which the mint lists or may list: another party may spend through it.
+   * Why the leaf is not satisfiable from what this wallet holds, first match wins:
+   * `unlisted-by-mint` when the loaded mint does not list its leaf type; `locktime` when an `after`
+   * leaf has not opened yet; `threshold` when the wallet holds fewer of the leaf's keys than it
+   * requires; `preimage` when a hashlock leaf has its keys and only needs the caller-supplied
+   * preimage. `commit` is a commitment leaf, which no one can spend through. `unknown` is a leaf of
+   * a version or type this library does not know, which the mint lists or may list: another party
+   * may spend through it.
    */
-  blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted' | 'unknown';
+  blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted-by-mint' | 'unknown';
   /**
    * Unix seconds an `after` leaf unlocks.
    */
@@ -81,7 +82,7 @@ export type ProofSpendOptions = {
    * against a supplied private key. Also true for an unlocked legacy proof, which spends with no
    * witness at all. Derived: true iff `keyPathHeldBy` is `you` or `bearer`.
    */
-  keyPath: boolean;
+  canSpendKeyPath: boolean;
   /**
    * Who can sign the key path: `you` for a receiver-keyed proof matched to a supplied key, `bearer`
    * for a key that travels with the proof or an unlocked legacy secret (whoever has the proof can
@@ -97,7 +98,7 @@ export type ProofSpendOptions = {
    * `spendable`. It judges the proof as given: a signature made with a held key and passed on
    * elsewhere is not visible here.
    */
-  soleSpenderUntil: number;
+  noOtherSpenderUntil: number;
   /**
    * One entry per disclosed leaf, in tree order. Empty when the proof discloses no tree.
    */
@@ -108,11 +109,11 @@ export type ProofSpendOptions = {
   spendable: boolean;
   /**
    * Why nothing spends it, when `spendable` is false: `locktime` when a leaf this wallet covers is
-   * only waiting (see `availableAt`), then `unlisted` when a leaf it covers is of a type the mint
-   * does not list, then `preimage`, then `threshold` when it holds some but not enough keys, else
-   * `not-keyed-to-you`, meaning none of its keys are held.
+   * only waiting (see `availableAt`), then `unlisted-by-mint` when a leaf it covers is of a type
+   * the mint does not list, then `preimage`, then `threshold` when it holds some but not enough
+   * keys, else `not-keyed-to-you`, meaning none of its keys are held.
    */
-  blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';
+  blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted-by-mint';
   /**
    * Unix seconds the earliest waiting leaf unlocks, with `blockedBy: 'locktime'`.
    */

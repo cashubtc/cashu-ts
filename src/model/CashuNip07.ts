@@ -287,9 +287,11 @@ export const CashuNip07: CashuNip07Api = {
     const leaf = option.leaf;
     if (leaf.type === 'commit' || leaf.type === 'unknown') return false;
     const keyIndex = leaf.keys.findIndex((k) => xOnly(k) === x);
-    if (keyIndex < 0 || option.keys.some((k) => k.keyIndex === keyIndex)) return false;
+    if (keyIndex < 0 || option.heldKeys.some((k) => k.keyIndex === keyIndex)) return false;
     return (
-      !option.satisfiable && option.blockedBy === 'threshold' && option.keys.length + 1 >= leaf.n
+      !option.satisfiable &&
+      option.blockedBy === 'threshold' &&
+      option.heldKeys.length + 1 >= leaf.n
     );
   },
 
