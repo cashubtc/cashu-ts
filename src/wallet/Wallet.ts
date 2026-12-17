@@ -4762,7 +4762,8 @@ class Wallet {
     // Ensure we have enough proofs
     const inputFee = this.getFeesForProofs(normalizedProofs);
     const sendAmount = sumProofs(normalizedProofs);
-    const totalRequired = meltQuote.amount.add(feeOption.fee_reserve).add(inputFee);
+    // A quote revived from JSON carries its amounts as strings.
+    const totalRequired = Amount.from(meltQuote.amount).add(feeOption.fee_reserve).add(inputFee);
     this.failIf(sendAmount.lessThan(totalRequired), 'Not enough proofs to cover amount + fee', {
       sendAmount: sendAmount.toString(),
       totalRequired: totalRequired.toString(),

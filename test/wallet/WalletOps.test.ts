@@ -939,6 +939,12 @@ describe('WalletOps builders', () => {
       expect(maybeOT).toBeUndefined();
     });
 
+    it('signal() reaches the quote lookup for a quote id', async () => {
+      const { signal } = new AbortController();
+      await ops.mintBolt11(10, quote).signal(signal).prepare();
+      expect(wallet.checkMintQuoteBolt11).toHaveBeenCalledWith(quote, { signal });
+    });
+
     it('accepts AmountLike for mint amount', async () => {
       await ops.mintBolt11('10', quote).prepare();
       expect(wallet.prepareMint).toHaveBeenCalledTimes(1);
