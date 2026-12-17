@@ -52,7 +52,7 @@ import {
   UnknownKeysetError,
   isMintOperationError,
 } from '../model/Errors';
-import { lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
+import { lockOptionsOf, lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
@@ -130,7 +130,7 @@ import {
 } from './CounterSource';
 import { KeyChain } from './KeyChain';
 import { type Keyset } from './Keyset';
-import { LockBuilder, lockEncodeIssue } from './LockBuilder';
+import { type LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
   assertQuoteLockedTo,
@@ -2370,7 +2370,7 @@ class Wallet {
    */
   validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): void {
     this.getMintInfo();
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     const { id } = this.getOutputKeyset(keysetId);
     const [refusal] = this.lockMintRefusals(options, id);
     if (refusal) throw new CTSError(refusal);

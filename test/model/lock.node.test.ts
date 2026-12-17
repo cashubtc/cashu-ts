@@ -763,6 +763,36 @@ describe('wallet.validateLock', () => {
     expect(messages(walletFor({}), leafLock, LEGACY)[0]).toMatch(/NUT-11/);
     expect(messages(w, leafLock, LEGACY)).toEqual([expect.stringMatching(/need a v3 keyset/)]);
   });
+
+  test('refuses an option key it does not know, on either family', () => {
+    const lock = { mainKeys: [PUB_A, PUB_B], requiredSignatures: 2 } as CashuLockOptions;
+    const w = walletFor(ALL);
+    expect(messages(w, lock)).toEqual(['Unknown lock option: requiredSignatures']);
+    expect(messages(w, lock, LEGACY)).toEqual(['Unknown lock option: requiredSignatures']);
+  });
+
+  test('takes a builder from another copy of the package by its toOptions', () => {
+    const builder = new LockBuilder().addMainPubkey([PUB_A, PUB_B]).requireMainSignatures(2);
+    // Same fields, another class: what a second installed copy hands over.
+    const foreign = Object.assign(Object.create({ toOptions: () => builder.toOptions() }), builder);
+    expect(foreign).not.toBeInstanceOf(LockBuilder);
+    const w = walletFor(ALL);
+    expect(() => w.validateLock(foreign as LockBuilder)).not.toThrow();
+    const sendOT = w.ops.send(1, []).asLocked(foreign as LockBuilder) as unknown as {
+      sendOT: OutputType;
+    };
+    expect(sendOT.sendOT).toMatchObject({
+      type: 'lock',
+      options: { mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 2 },
+    });
+  });
+
+  test('ops builders refuse an unknown option key when the lock is set', () => {
+    const lock = { mainKeys: [PUB_A], sigFlag: 'SIG_ALL' } as CashuLockOptions;
+    const w = walletFor(ALL);
+    expect(() => w.ops.send(1, []).asLocked(lock)).toThrow('Unknown lock option: sigFlag');
+    expect(() => w.ops.send(1, []).keepAsLocked(lock)).toThrow('Unknown lock option: sigFlag');
+  });
 });
 
 describe('LockBuilder', () => {
@@ -837,5 +867,49 @@ describe('lockToP2PKOptions thresholds', () => {
     expect(lockToP2PKOptions({ mainKeys: [PUB_A], requiredMainSignatures: 0 })).toMatchObject({
       requiredSignatures: 0,
     });
+  });
+});
+
+describe('lock option keys', () => {
+  const misnamed = {
+    mainKeys: [PUB_A, PUB_B],
+    requiredSignatures: 2,
+  } as CashuLockOptions;
+
+  test('both encoders and fromOptions refuse a key CashuLockOptions does not define', () => {
+    for (const read of [lockToNutrootOptions, lockToP2PKOptions, LockBuilder.fromOptions]) {
+      expect(() => read(misnamed)).toThrow(new CTSError('Unknown lock option: requiredSignatures'));
+    }
+  });
+
+  test('an unknown key is refused even when undefined', () => {
+    const lock = { mainKeys: [PUB_A], sigFlag: undefined } as CashuLockOptions;
+    expect(() => lockToP2PKOptions(lock)).toThrow('Unknown lock option: sigFlag');
+  });
+
+  test('refuses lock options that are not an object', () => {
+    for (const bad of [null, undefined, 'lock', [PUB_A]]) {
+      expect(() => lockToNutrootOptions(bad as unknown as CashuLockOptions)).toThrow(
+        'Lock options must be an object',
+      );
+    }
+  });
+
+  test('every defined key passes', () => {
+    const full: CashuLockOptions = {
+      mainKeys: [PUB_A, PUB_B],
+      requiredMainSignatures: 2,
+      hashlock: HASH,
+      locktime: TIME,
+      refundKeys: [PUB_R],
+      requiredRefundSignatures: 1,
+      leaves: [],
+      blindKeys: false,
+      additionalTags: [],
+      sigAll: true,
+      scriptOnly: false,
+    };
+    expect(() => lockToNutrootOptions(full)).not.toThrow();
+    expect(() => lockToP2PKOptions(full)).not.toThrow();
   });
 });

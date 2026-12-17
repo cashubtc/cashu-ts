@@ -8,7 +8,12 @@ import {
 } from '../crypto';
 import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
-import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from '../model/lock';
+import {
+  assertLockOptionKeys,
+  lockToNutrootOptions,
+  lockToP2PKOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
 
 /**
@@ -326,6 +331,7 @@ export class LockBuilder {
    * Seeds a builder from existing {@link CashuLockOptions}, eg to amend a stored lock.
    */
   static fromOptions(lock: CashuLockOptions): LockBuilder {
+    assertLockOptionKeys(lock);
     const b = new LockBuilder();
     // The setters take a key or a list; stored options are lists, so a bare string here is
     // malformed input rather than a shorthand. `blindKeys` doubles as a flag, so it also takes a
