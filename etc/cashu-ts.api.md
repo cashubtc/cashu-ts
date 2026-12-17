@@ -2643,10 +2643,6 @@ export type SendOfflineConfig = {
 export type SendResponse = {
     keep: Proof[];
     send: Proof[];
-    serialized?: Array<{
-        proof: Proof;
-        keep: boolean;
-    }>;
 };
 
 // @public
