@@ -209,8 +209,6 @@ export interface AuthProvider {
 // @public
 export interface BatchMintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> = MintQuoteBaseResponse> {
     amounts: Amount[];
-    // @deprecated (undocumented)
-    legacySignatures?: Array<string | null>;
     // (undocumented)
     method: string;
     mintPubkey?: string;
@@ -1618,8 +1616,6 @@ export class MintOperationError extends HttpResponseError {
 
 // @public
 export interface MintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote'> = MintQuoteBaseResponse> {
-    // @deprecated (undocumented)
-    legacySignature?: string;
     // (undocumented)
     method: string;
     mintPubkey?: string;
@@ -2662,7 +2658,6 @@ export type SerializedBatchMintPreview = {
     amounts: string[];
     outputData: SerializedOutputData[];
     signatures?: Array<string | null>;
-    legacySignatures?: Array<string | null>;
     mintPubkey?: string;
 };
 
@@ -2715,7 +2710,6 @@ export type SerializedMintPreview = {
     quote: string | SerializedMintQuote;
     outputData: SerializedOutputData[];
     signature?: string;
-    legacySignature?: string;
     mintPubkey?: string;
 };
 

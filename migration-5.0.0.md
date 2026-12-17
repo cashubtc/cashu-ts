@@ -421,13 +421,13 @@ isP2PKSpendAuthorised(proof, logger, digest);
 
 ## `signMintQuote` / `verifyMintQuoteSignature` now use the amended NUT-20 message
 
-These functions now produce and verify the hardened mint-quote signature message introduced by cashubtc/nuts#375. Legacy signing is supported as an internal transitional fallback and is not exported.
+These functions now produce and verify the hardened mint-quote signature message introduced by cashubtc/nuts#375. The earlier message is gone from v5: nothing signs or verifies it, and `MintPreview.legacySignature` and `BatchMintPreview.legacySignatures` are removed with their serialized fields.
 
-For most consumers this is transparent: `Wallet` signs the amended message by default and automatically retries with the legacy message if a legacy mint rejects it (NUT error 20008), so wallet-level minting needs no changes.
+For most consumers this is transparent: `Wallet` signs the amended message, which Nutshell accepts from 0.20.3 and CDK from 0.18.0. An older mint refuses a locked quote's signature with NUT error 20008; the quote stays paid and can be minted once the mint upgrades, or from v4.
 
 ### Migration
 
-If you call `signMintQuote`/`verifyMintQuoteSignature` only to mint against a mint, no change is required — current mints verify the amended message and the wallet's fallback covers older ones. If you depended on the **old** byte format directly, it is no longer reachable from the package entry point: rely on the wallet's built-in fallback rather than calling the primitive, or pin v4 if you must emit the legacy bytes yourself.
+If you call `signMintQuote`/`verifyMintQuoteSignature` only to mint against a mint, no change is required. A stored preview that carries `legacySignature(s)` still deserializes; the fields are dropped. If you depended on the **old** byte format, pin v4.
 
 ---
 
