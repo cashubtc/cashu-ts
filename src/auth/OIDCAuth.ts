@@ -143,7 +143,14 @@ export class OIDCAuth {
 
   constructor(discoveryUrl: string, opts?: OIDCAuthOptions) {
     this.discoveryUrl = discoveryUrl;
-    this.secureDiscovery = /^https:/i.test(discoveryUrl);
+    // Read the scheme as fetch will. Anything but plain http keeps the https rule.
+    let protocol: string | undefined;
+    try {
+      protocol = new URL(discoveryUrl).protocol;
+    } catch {
+      protocol = undefined;
+    }
+    this.secureDiscovery = protocol !== 'http:';
     this.logger = opts?.logger ?? NULL_LOGGER;
     this.clientId = opts?.clientId ?? 'cashu-client';
     this.scope = opts?.scope ?? 'openid';
