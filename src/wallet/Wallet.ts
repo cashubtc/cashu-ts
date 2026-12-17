@@ -2408,7 +2408,7 @@ class Wallet {
     const keys = privkeys === undefined ? [] : [privkeys].flat();
     this.failIf(
       keys.length === 0,
-      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as opts.privkey, the proofs cannot be checked without them`,
+      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as options.privkey, the proofs cannot be checked without them`,
     );
     const bad = keys.find((k) => {
       if (!/^[0-9a-f]{64}$/i.test(k)) return true;
@@ -2419,7 +2419,7 @@ class Wallet {
         return true;
       }
     });
-    this.failIf(bad !== undefined, 'opts.privkey must be valid 32-byte hex private keys');
+    this.failIf(bad !== undefined, 'options.privkey must be valid 32-byte hex private keys');
     return keys;
   }
 
@@ -2444,7 +2444,7 @@ class Wallet {
     const receiverPrivs = privkeys.filter((priv) => cache.pubkey(priv).slice(2) === receiverX);
     this.failIf(
       receiverPrivs.length === 0,
-      'Nutroot request: opts.privkey holds no key for the requested receiver key',
+      'Nutroot request: options.privkey holds no key for the requested receiver key',
     );
     // `E` is present: verifyNutrootRequestTree rejects a receiver-keyed proof without one.
     const E = proof.spend_info?.E as string;
@@ -4200,7 +4200,7 @@ class Wallet {
     // outputs, which show whether the batch is v3 (signBatchMintQuotes).
     this.failIf(
       !config?.deferQuoteSignatures &&
-        !privkey &&
+        [privkey ?? []].flat().length === 0 &&
         !config?.sign &&
         resolvedEntries.some((e) => e.quote.pubkey),
       BATCH_QUOTES_UNSIGNABLE,
