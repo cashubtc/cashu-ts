@@ -2013,6 +2013,7 @@ class Wallet {
     swapPreview: SwapPreview,
     options?: CompleteSwapOptions,
   ): Promise<SendResponse> {
+    this.failIfPositionalKey(options, arguments.length);
     this.assertPreviewMint(swapPreview);
     const keepOutputs: OutputDataLike[] = swapPreview?.keepOutputs ? swapPreview.keepOutputs : [];
     const sendOutputs: OutputDataLike[] = swapPreview.sendOutputs ? swapPreview.sendOutputs : [];
@@ -2082,7 +2083,7 @@ class Wallet {
     swapPreview: SwapPreview,
     options?: CompleteSwapOptions,
   ): Promise<SwapPreview> {
-    this.failIfPositionalKey(options);
+    this.failIfPositionalKey(options, arguments.length);
     const privkey = options?.privkey;
     this.throwIfAborted(options?.signal);
     this.failIf(!Array.isArray(swapPreview?.inputs), 'signSwapPreview: preview has no inputs');
@@ -2771,7 +2772,7 @@ class Wallet {
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
     // v4 took positional numbers; read as options they would silently scan with the defaults.
     this.failIf(
-      config !== undefined && !isRecord(config),
+      arguments.length > 1 || (config !== undefined && !isRecord(config)),
       'batchRestore takes one options object (see the v5 migration guide)',
     );
     const keysetId = config?.keysetId ?? this.keysetId;
@@ -4953,11 +4954,12 @@ class Wallet {
   }
 
   /**
-   * Refuses a key in the options slot, which is where v4 took it positionally.
+   * Refuses a key in the options slot, which is where v4 took it positionally, and anything after
+   * the options, which would be ignored.
    */
-  private failIfPositionalKey(options: unknown): void {
+  private failIfPositionalKey(options: unknown, argCount: number): void {
     this.failIf(
-      typeof options === 'string' || Array.isArray(options),
+      typeof options === 'string' || Array.isArray(options) || argCount > 2,
       'The signing key is now passed in options: { privkey } (see the v5 migration guide)',
     );
   }
@@ -5001,7 +5003,7 @@ class Wallet {
     meltPreview: MeltPreview<TQuote>,
     options?: CompleteMeltOptions,
   ): Promise<MeltProofsResponse<TQuote>> {
-    this.failIfPositionalKey(options);
+    this.failIfPositionalKey(options, arguments.length);
     const completeOptions: CompleteMeltOptions = options ?? {};
     const privkey = completeOptions.privkey;
     this.failIfMeltRevealsPreimage(meltPreview.inputs, completeOptions);
