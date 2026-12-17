@@ -1083,6 +1083,8 @@ export function stripDleq(proofs: Proof[]): Array<Omit<Proof, 'dleq'>> {
  */
 function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof[] {
   const uniqueIds = [...new Set(keysetIds.map((id) => id.toLowerCase()))];
+  // Short ids are 16 hex characters, so index the known ids by that prefix once.
+  let byShortId: Map<string, string[]> | undefined;
   const newProofs: Proof[] = [];
   for (const proof of proofs) {
     let idBytes: Uint8Array;
@@ -1115,7 +1117,16 @@ function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof
       }
       // Look for a match: prefix(keyset ID) == short ID
       const shortId = proof.id.toLowerCase();
-      const matches = uniqueIds.filter((id) => shortId === id.slice(0, shortId.length));
+      if (!byShortId) {
+        byShortId = new Map();
+        for (const id of uniqueIds) {
+          const prefix = id.slice(0, 16);
+          const ids = byShortId.get(prefix);
+          if (ids) ids.push(id);
+          else byShortId.set(prefix, [id]);
+        }
+      }
+      const matches = byShortId.get(shortId) ?? [];
       if (matches.length > 1) {
         throw new CTSError(`Short keyset ID ${proof.id} is ambiguous.`);
       }
