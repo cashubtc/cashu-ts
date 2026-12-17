@@ -21,6 +21,18 @@ export const MAX_SPLIT_OUTPUTS = 8_192;
 export const ABSOLUTE_MAX_BATCH_SIZE = 100;
 
 /**
+ * Mint quote lookup: ceiling on the quotes one scan collects. The mint decides when a scan ends, so
+ * this bounds what it can make the wallet hold. A scan that passes it throws.
+ */
+export const MAX_LOOKUP_QUOTES = 10_000;
+
+/**
+ * Mint quote lookup: age in seconds at which a scan signs afresh. The mint accepts a timestamp for
+ * 300 seconds, so this leaves a minute for the page request and clock drift.
+ */
+export const LOOKUP_SIGNATURE_MAX_AGE_S = 240;
+
+/**
  * NUT-06: Fallback for `max_array_length` when a mint advertises none. Both reference mints cap
  * request arrays at 1000 by default; half that leaves headroom for stricter operator configs.
  */

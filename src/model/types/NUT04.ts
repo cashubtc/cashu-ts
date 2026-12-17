@@ -108,3 +108,47 @@ export type MintRequest = {
 export type MintResponse = {
   signatures: SerializedBlindedSignature[];
 };
+
+/**
+ * Request body for a mint quote lookup by public key (draft mint quote lookup NUT).
+ */
+export type MintQuotesByPubkeyRequest = {
+  /**
+   * Quote lock keys to look up, 33-byte compressed hex.
+   */
+  pubkeys: string[];
+  /**
+   * One BIP-340 signature per key, in the same order as `pubkeys`.
+   */
+  pubkey_signatures: string[];
+  /**
+   * Unix time in whole seconds that every signature commits to.
+   */
+  timestamp: number;
+  /**
+   * Restricts results to quotes with `amount_paid > amount_issued`. Signed, so it must match the
+   * signatures.
+   */
+  only_mintable?: boolean;
+  /**
+   * Maximum quotes on this page, across all keys.
+   */
+  limit?: number;
+  /**
+   * The previous page's `next_cursor`. Omit to start a new scan.
+   */
+  cursor?: string | null;
+};
+
+/**
+ * One page of a mint quote lookup by public key.
+ */
+export type MintQuotesByPubkeyResponse<
+  TQuote extends MintQuoteBaseResponse = MintQuoteBaseResponse,
+> = {
+  quotes: TQuote[];
+  /**
+   * Pass back as `cursor` for the next page. `null` at the end of the scan.
+   */
+  next_cursor: string | null;
+};

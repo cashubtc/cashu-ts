@@ -5,15 +5,11 @@
  * This is the instantiation point for the Cashu-TS library.
  */
 
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-
 import { type AuthProvider } from '../auth/AuthProvider';
 import {
   schnorrSignDigest,
   schnorrVerifyDigest,
   signMintQuote,
-  signMintQuoteLookup,
-  getPubKeyFromPrivKey,
   findSigningKey,
   signP2PKProofs as cryptoSignP2PKProofs,
   hashToCurveHex,
@@ -43,7 +39,12 @@ import {
   verifyNutrootSpendInfo,
   type NutrootOptions,
 } from '../crypto/nutroot';
-import { inputsForPayload, meltQuoteOutput } from '../crypto/transcript';
+import {
+  buildMintQuoteLookupTranscript,
+  inputsForPayload,
+  meltQuoteOutput,
+  mintQuoteLookupDigest,
+} from '../crypto/transcript';
 import { type Logger, NULL_LOGGER, fail, failIf, failIfNullish, safeCallback } from '../logger';
 import { Mint } from '../mint';
 import { Amount, type AmountLike } from '../model/Amount';
@@ -73,6 +74,7 @@ import type {
   MintRequest,
   MintResponse,
   MintQuoteBaseResponse,
+  MintQuotesByPubkeyResponse,
   MintQuoteGenericResponse,
   MintQuoteBolt11Response,
   MintQuoteBolt12Response,
@@ -96,6 +98,8 @@ import {
   bytesToHex,
   hexToBytes,
   DEFAULT_MAX_ARRAY_LENGTH,
+  LOOKUP_SIGNATURE_MAX_AGE_S,
+  MAX_LOOKUP_QUOTES,
   MAX_SECRET_LENGTH,
   getDecodedToken,
   getDecodedTokenBinary,
@@ -164,6 +168,7 @@ import {
   type SendOfflineConfig,
   type ReceiveConfig,
   type MintProofsConfig,
+  type MintQuoteLookupConfig,
   type MeltProofsConfig,
   type AbortOptions,
   type CompleteMeltOptions,
@@ -3580,31 +3585,105 @@ class Wallet {
   }
 
   /**
-   * Gets the NUT-20 locked mint quotes owned by the given private key(s).
+   * Gets every NUT-20 locked mint quote locked to the given public keys.
    *
    * @remarks
-   * Signs a lookup per key against the mint's info pubkey. Returned quotes may span payment
-   * methods; each carries its own `method` field.
-   * @param privkey Private key(s) whose locked quotes to fetch.
-   * @param method The payment method path segment.
+   * Every key must sign the lookup: the wallet signs with the `privkey` entries that match, and
+   * `sign` covers the rest. Scans to completion and returns each quote once. Keys sent together are
+   * linked at the mint, and a quote created mid-scan can be missed.
+   * @param pubkeys Quote lock keys to look up, 33-byte compressed hex.
+   * @param config Signing keys or callback, payment method, filter, page size and abort signal.
    * @returns Normalized mint quote responses.
    * @experimental Implements a draft NUT; no released mint supports it yet.
    */
   async getMintQuotesByPubkey(
-    privkey: string | string[],
-    method = 'bolt11',
+    pubkeys: string[],
+    config?: MintQuoteLookupConfig,
   ): Promise<MintQuoteBaseResponse[]> {
-    const mintPubkey = this.getMintInfo().pubkey;
+    const { method = 'bolt11', onlyMintable = false, limit, signal, sign } = config ?? {};
     this.failIf(
-      !mintPubkey || mintPubkey.length !== 66,
-      'Mint does not publish a usable pubkey in /v1/info',
+      !Array.isArray(pubkeys) || pubkeys.length === 0,
+      'getMintQuotesByPubkey: pubkeys must be a non-empty array',
     );
-    const privkeys = Array.isArray(privkey) ? privkey : [privkey];
-    const pubkeys = privkeys.map((key) => bytesToHex(getPubKeyFromPrivKey(hexToBytes(key))));
-    const pubkey_signatures = privkeys.map((key, i) =>
-      signMintQuoteLookup(key, mintPubkey, pubkeys[i]),
+    this.failIf(
+      pubkeys.length > this.maxArrayLength,
+      `getMintQuotesByPubkey: ${pubkeys.length} keys exceeds the mint's array limit of ${this.maxArrayLength}; split them into separate scans`,
     );
-    return this.mint.getMintQuotesByPubkey(method, { pubkeys, pubkey_signatures });
+    const mintPubkey = this.getMintInfo().pubkey;
+    this.failIf(!mintPubkey, 'Mint does not publish a pubkey in /v1/info');
+    const keys = pubkeys.map(normalizeSecpPubkey);
+    const held = new Map<string, string>();
+    for (const privkey of [config?.privkey ?? []].flat()) {
+      held.set(bytesToHex(getPubKeyFromPrivKey(hexToBytes(privkey))), privkey);
+    }
+    this.failIf(
+      !sign && keys.some((key) => !held.has(key)),
+      'getMintQuotesByPubkey: every pubkey needs its privkey or a sign callback',
+    );
+
+    const signLookup = async (): Promise<{ timestamp: number; signatures: string[] }> => {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const lookup = { method, mintPubkey, timestamp, pubkeys: keys, onlyMintable };
+      const lookupMessage = buildMintQuoteLookupTranscript(lookup);
+      const digest = mintQuoteLookupDigest(lookup);
+      const signatures: string[] = [];
+      for (const pubkey of keys) {
+        const privkey = held.get(pubkey);
+        const signature = privkey
+          ? schnorrSignDigest(digest, privkey)
+          : await sign!({ digest, lookupMessage, pubkey });
+        // One bad signature fails the whole request at the mint, so refuse it here by name.
+        this.failIf(
+          !privkey &&
+            !(typeof signature === 'string' && schnorrVerifyDigest(signature, digest, pubkey)),
+          `getMintQuotesByPubkey: sign returned an invalid signature for ${pubkey}`,
+        );
+        signatures.push(signature);
+      }
+      return { timestamp, signatures };
+    };
+
+    const found = new Map<string, MintQuoteBaseResponse>();
+    let cursor: string | null = null;
+    let signed = await signLookup();
+    do {
+      this.throwIfAborted(signal);
+      // The mint accepts a timestamp for 300 seconds, so one signature set serves several pages.
+      if (Math.floor(Date.now() / 1000) - signed.timestamp >= LOOKUP_SIGNATURE_MAX_AGE_S) {
+        signed = await signLookup();
+      }
+      const page: MintQuotesByPubkeyResponse = await this.mint.getMintQuotesByPubkey(
+        method,
+        {
+          pubkeys: keys,
+          pubkey_signatures: signed.signatures,
+          timestamp: signed.timestamp,
+          only_mintable: onlyMintable,
+          limit,
+          cursor,
+        },
+        { signal },
+      );
+      const before = found.size;
+      for (const quote of page.quotes) {
+        const known = found.get(quote.quote);
+        // NUT-04: of two responses for one quote, the later `updated_at` is current.
+        if (!known || (quote.updated_at ?? 0) >= (known.updated_at ?? 0)) {
+          found.set(quote.quote, quote);
+        }
+      }
+      cursor = page.next_cursor;
+      // The mint drives this loop, so every page must add a quote and the total is capped.
+      this.failIf(
+        cursor !== null && found.size === before,
+        'Mint quote lookup returned a page with no new quotes',
+      );
+      this.failIf(
+        found.size > MAX_LOOKUP_QUOTES,
+        `Mint quote lookup exceeds ${MAX_LOOKUP_QUOTES} quotes; scan fewer keys or use onlyMintable`,
+      );
+    } while (cursor !== null);
+    return [...found.values()];
   }
 
   // -----------------------------------------------------------------

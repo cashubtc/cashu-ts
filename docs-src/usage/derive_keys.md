@@ -99,3 +99,15 @@ const foreign = await wallet.recoverQuoteLockKey(pubkey, { derivation: 'bip32' }
 ```
 
 The BIP-32 path is `m/129373'/20'/0'/0'/{counter}`, the `'QuoteLock'` purpose of `deriveKeyPair`. This wallet never issues on it and keeps no counter for it, so it is for recovery only. Either scan covers 1024 counters by default; `{ minCounter, maxCounter }` set the range for a wallet with more quotes behind it.
+
+## Finding locked quotes by key (experimental)
+
+A mint that implements the draft mint quote lookup NUT returns the quotes locked to your keys, so a recovering wallet can find quotes whose ids it has lost:
+
+```typescript
+const quotes = await wallet.getMintQuotesByPubkey([pubkey], { privkey, onlyMintable: true });
+```
+
+Every key has to sign the lookup. The wallet signs with the `privkey` entries that match, and a `sign` callback covers keys held elsewhere, such as a browser extension: it receives the digest and returns a BIP-340 signature. The wallet then follows the mint's pages to the end and returns each quote once. `method` picks the payment method (`bolt11` by default), `onlyMintable` keeps only quotes with a balance left to mint, and `limit` sets the page size.
+
+Keys sent in one call are linked to each other at the mint. If you use a fresh key per quote for privacy, scan them in separate calls.

@@ -6,12 +6,8 @@ import { Amount } from '../model/Amount';
 import { type SerializedBlindedMessage } from '../model/types';
 import { minimalBytesBE } from '../utils/bytes';
 
-import {
-  schnorrSignDigest,
-  schnorrSignMessage,
-  schnorrVerifyDigest,
-  schnorrVerifyMessage,
-} from './core';
+import { schnorrSignDigest, schnorrVerifyDigest } from './core';
+import { mintQuoteLookupDigest, type MintQuoteLookup } from './transcript';
 
 // Domain-separation tag.
 const MINT_QUOTE_SIG_DST = utf8ToBytes('Cashu_MintQuoteSig_v1');
@@ -120,39 +116,37 @@ export function verifyMintQuoteSignatureLegacy(
   }
 }
 
-// Domain-separation tag for mint quote lookup signatures (draft NUT: get quotes by pubkeys).
-const MINT_QUOTE_LOOKUP_DST = 'Cashu_MintQuoteLookup_v1';
-
-// Plain UTF-8 concat per the draft spec; hex is lowercased because the message is a string.
-function constructLookupMessage(mintPubkey: string, pubkey: string): string {
-  return MINT_QUOTE_LOOKUP_DST + mintPubkey.toLowerCase() + pubkey.toLowerCase();
-}
-
 /**
- * Signs a mint quote lookup request for one pubkey (draft NUT: get quotes by pubkeys).
+ * Signs a mint quote lookup with one of its lock keys (draft mint quote lookup NUT).
  *
  * @remarks
- * `mintPubkey` is the mint's NUT-06 info pubkey; it binds the signature to one mint.
+ * Every key in `lookup.pubkeys` signs the same message, so call this once per key with the same
+ * `lookup`.
+ * @throws If the lookup is malformed, eg a repeated or invalid pubkey.
  * @experimental Implements a draft NUT; no released mint supports it yet.
  */
-export function signMintQuoteLookup(privkey: string, mintPubkey: string, pubkey: string): string {
-  return schnorrSignMessage(constructLookupMessage(mintPubkey, pubkey), privkey);
+export function signMintQuoteLookup(privkey: string, lookup: MintQuoteLookup): string {
+  return schnorrSignDigest(mintQuoteLookupDigest(lookup), privkey);
 }
 
 /**
- * Verifies a mint quote lookup signature. Malformed input returns false, never throws.
+ * Verifies one key's mint quote lookup signature. Malformed input returns false, never throws.
  *
+ * @remarks
+ * False when `pubkey` is not one of `lookup.pubkeys`.
  * @experimental Implements a draft NUT; no released mint supports it yet.
  */
 export function verifyMintQuoteLookupSignature(
   pubkey: string,
-  mintPubkey: string,
+  lookup: MintQuoteLookup,
   signature: string,
 ): boolean {
   if (!isCompressedPubkey(pubkey)) return false;
   // See verifyMintQuoteSignature: malformed input must verify as false rather than throw.
   try {
-    return schnorrVerifyMessage(signature, constructLookupMessage(mintPubkey, pubkey), pubkey);
+    const key = pubkey.toLowerCase();
+    if (!lookup.pubkeys.some((candidate) => candidate.toLowerCase() === key)) return false;
+    return schnorrVerifyDigest(signature, mintQuoteLookupDigest(lookup), pubkey);
   } catch {
     return false;
   }

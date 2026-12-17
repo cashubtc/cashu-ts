@@ -2246,7 +2246,10 @@ afterAll(() => {
 
 describe('getMintQuotesByPubkey', () => {
   const PUBKEY = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+  const PUBKEY2 = '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5';
   const SIG = 'aa'.repeat(64);
+  const TIMESTAMP = 1788825600;
+  const payload = { pubkeys: [PUBKEY], pubkey_signatures: [SIG], timestamp: TIMESTAMP };
   const bolt11Quote = {
     quote: 'q1',
     request: 'lnbc100...',
@@ -2260,111 +2263,141 @@ describe('getMintQuotesByPubkey', () => {
     expiry: 456,
     pubkey: PUBKEY,
   };
-  const bolt12Quote = {
-    quote: 'q2',
-    request: 'lno1...',
-    unit: 'sat',
-    method: 'bolt12',
-    amount: null,
-    amount_paid: 42,
-    amount_issued: 0,
-    updated_at: 124,
-    expiry: null,
-    pubkey: PUBKEY,
-  };
 
-  it('posts to /v1/mint/quote/{method}/pubkey and normalizes mixed-method quotes', async () => {
+  it('posts the signed lookup and normalizes the page', async () => {
     const requestSpy = vi.fn(async (options: ReqArgs) => {
       expect(options.endpoint).toBe(mintUrl + '/v1/mint/quote/bolt11/pubkey');
       expect(options.method).toBe('POST');
-      expect(options.requestBody).toEqual({
-        pubkeys: [PUBKEY],
-        pubkey_signatures: [SIG],
-      });
-      return { quotes: [bolt11Quote, bolt12Quote] };
+      expect(sentBody(options.requestBody)).toEqual(payload);
+      return { quotes: [bolt11Quote], next_cursor: null };
     }) as RequestFn;
     const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
-    const quotes = await mint.getMintQuotesByPubkey('bolt11', {
-      pubkeys: [PUBKEY],
-      pubkey_signatures: [SIG],
-    });
+    const page = await mint.getMintQuotesByPubkey('bolt11', payload);
 
-    expect(quotes).toHaveLength(2);
-    expect(quotes[0].method).toBe('bolt11');
-    expect(quotes[0].amount_paid).toBeInstanceOf(Amount);
-    expect(quotes[0].amount_paid.toBigInt()).toBe(100n);
-    // Second quote normalized as bolt12 despite the bolt11 path.
-    expect(quotes[1].method).toBe('bolt12');
-    expect(quotes[1].amount_paid.toBigInt()).toBe(42n);
+    expect(page.next_cursor).toBeNull();
+    expect(page.quotes).toHaveLength(1);
+    expect(page.quotes[0].method).toBe('bolt11');
+    expect(page.quotes[0].amount_paid).toBeInstanceOf(Amount);
+    expect(page.quotes[0].amount_paid.toBigInt()).toBe(100n);
   });
 
-  it('falls back to the path method when a quote omits method', async () => {
+  it('sends the filter, limit and cursor, and returns the next cursor', async () => {
+    let body: unknown;
+    const requestSpy = vi.fn(async (options: ReqArgs) => {
+      body = sentBody(options.requestBody);
+      return { quotes: [bolt11Quote], next_cursor: 'page-3' };
+    }) as RequestFn;
+    const mint = new Mint(mintUrl, { customRequest: requestSpy });
+
+    const page = await mint.getMintQuotesByPubkey('bolt11', {
+      ...payload,
+      only_mintable: true,
+      limit: 1,
+      cursor: 'page-2',
+    });
+
+    expect(body).toEqual({ ...payload, only_mintable: true, limit: 1, cursor: 'page-2' });
+    expect(page.next_cursor).toBe('page-3');
+  });
+
+  it('omits a null cursor and reads an absent next_cursor as the end', async () => {
+    let body: unknown;
+    const requestSpy = vi.fn(async (options: ReqArgs) => {
+      body = sentBody(options.requestBody);
+      return { quotes: [] };
+    }) as RequestFn;
+    const mint = new Mint(mintUrl, { customRequest: requestSpy });
+
+    const page = await mint.getMintQuotesByPubkey('bolt11', { ...payload, cursor: null });
+
+    expect(body).toEqual(payload);
+    expect(page).toEqual({ quotes: [], next_cursor: null });
+  });
+
+  it('populates method from the path and matches the lock key without hex case', async () => {
     const { method: _omit, ...methodless } = bolt11Quote;
     const mint = new Mint(mintUrl, {
-      customRequest: makeRequest({ quotes: [methodless] }),
+      customRequest: makeRequest({
+        quotes: [{ ...methodless, pubkey: PUBKEY.toUpperCase() }],
+        next_cursor: null,
+      }),
     });
 
-    const quotes = await mint.getMintQuotesByPubkey('bolt11', {
-      pubkeys: [PUBKEY],
-      pubkey_signatures: [SIG],
-    });
+    const page = await mint.getMintQuotesByPubkey('bolt11', payload);
 
-    expect(quotes[0].method).toBe('bolt11');
+    expect(page.quotes[0].method).toBe('bolt11');
   });
 
-  it('rejects a bare-array response', async () => {
-    const logger = createLogger();
+  it.each<[string, unknown]>([
+    ['a bare array', [bolt11Quote]],
+    ['a missing quotes array', { next_cursor: null }],
+    ['a quote of another method', { quotes: [{ ...bolt11Quote, method: 'bolt12' }] }],
+    ['a quote locked to an unrequested key', { quotes: [{ ...bolt11Quote, pubkey: PUBKEY2 }] }],
+    ['a quote without a lock key', { quotes: [{ ...bolt11Quote, pubkey: undefined }] }],
+    ['a non-object quote', { quotes: ['q1'] }],
+    ['an empty next_cursor', { quotes: [bolt11Quote], next_cursor: '' }],
+    ['a non-string next_cursor', { quotes: [bolt11Quote], next_cursor: 7 }],
+    ['an empty page with a cursor', { quotes: [], next_cursor: 'more' }],
+  ])('rejects %s', async (_case, response) => {
     const mint = new Mint(mintUrl, {
-      customRequest: makeRequest([bolt11Quote]),
-      logger,
-    });
-
-    await expect(
-      mint.getMintQuotesByPubkey('bolt11', { pubkeys: [PUBKEY], pubkey_signatures: [SIG] }),
-    ).rejects.toThrow('Invalid response from mint');
-  });
-
-  it('rejects a quote with a malformed method string', async () => {
-    const mint = new Mint(mintUrl, {
-      customRequest: makeRequest({ quotes: [{ ...bolt11Quote, method: 'BOLT11!' }] }),
+      customRequest: makeRequest(response),
       logger: createLogger(),
     });
 
-    await expect(
-      mint.getMintQuotesByPubkey('bolt11', { pubkeys: [PUBKEY], pubkey_signatures: [SIG] }),
-    ).rejects.toThrow('Invalid response from mint');
+    await expect(mint.getMintQuotesByPubkey('bolt11', payload)).rejects.toThrow(
+      'Invalid response from mint',
+    );
   });
 
-  it('rejects invalid client input before any request', async () => {
-    const requestSpy = vi.fn(async () => ({ quotes: [] })) as RequestFn;
+  it('rejects a page larger than the requested limit', async () => {
+    const mint = new Mint(mintUrl, {
+      customRequest: makeRequest({
+        quotes: [bolt11Quote, { ...bolt11Quote, quote: 'q2' }],
+        next_cursor: null,
+      }),
+      logger: createLogger(),
+    });
+
+    await expect(mint.getMintQuotesByPubkey('bolt11', { ...payload, limit: 1 })).rejects.toThrow(
+      'Invalid response from mint',
+    );
+  });
+
+  it.each<[string, string, Record<string, unknown>, string]>([
+    ['an invalid method', 'Bolt11', {}, 'Invalid mint quote method'],
+    ['no pubkeys', 'bolt11', { pubkeys: [], pubkey_signatures: [] }, 'no pubkeys'],
+    ['a signature count mismatch', 'bolt11', { pubkey_signatures: [] }, 'length mismatch'],
+    ['an x-only pubkey', 'bolt11', { pubkeys: [PUBKEY.slice(2)] }, 'compressed'],
+    ['a non-hex pubkey', 'bolt11', { pubkeys: ['zz'.repeat(33)] }, 'compressed'],
+    [
+      'a repeated pubkey',
+      'bolt11',
+      { pubkeys: [PUBKEY, PUBKEY.toUpperCase()], pubkey_signatures: [SIG, SIG] },
+      'duplicate pubkeys',
+    ],
+    ['a missing timestamp', 'bolt11', { timestamp: undefined }, 'timestamp'],
+    ['a negative timestamp', 'bolt11', { timestamp: -1 }, 'timestamp'],
+    ['a non-boolean filter', 'bolt11', { only_mintable: 'yes' }, 'only_mintable'],
+    ['a zero limit', 'bolt11', { limit: 0 }, 'limit'],
+    ['a fractional limit', 'bolt11', { limit: 1.5 }, 'limit'],
+    ['an empty cursor', 'bolt11', { cursor: '' }, 'cursor'],
+  ])('rejects %s before any request', async (_case, method, change, message) => {
+    const requestSpy = vi.fn(async () => ({ quotes: [], next_cursor: null })) as RequestFn;
     const mint = new Mint(mintUrl, { customRequest: requestSpy, logger: createLogger() });
 
-    await expect(
-      mint.getMintQuotesByPubkey('Bolt11', { pubkeys: [PUBKEY], pubkey_signatures: [SIG] }),
-    ).rejects.toThrow('Invalid mint quote method');
-    await expect(
-      mint.getMintQuotesByPubkey('bolt11', { pubkeys: [], pubkey_signatures: [] }),
-    ).rejects.toThrow('no pubkeys');
-    await expect(
-      mint.getMintQuotesByPubkey('bolt11', { pubkeys: [PUBKEY], pubkey_signatures: [] }),
-    ).rejects.toThrow('length mismatch');
-    await expect(
-      mint.getMintQuotesByPubkey('bolt11', {
-        pubkeys: [PUBKEY.slice(2)],
-        pubkey_signatures: [SIG],
-      }),
-    ).rejects.toThrow('compressed');
+    await expect(mint.getMintQuotesByPubkey(method, { ...payload, ...change })).rejects.toThrow(
+      message,
+    );
     expect(requestSpy).not.toHaveBeenCalled();
   });
 
-  it('returns an empty array for an empty quotes envelope', async () => {
-    const mint = new Mint(mintUrl, { customRequest: makeRequest({ quotes: [] }) });
-    const quotes = await mint.getMintQuotesByPubkey('bolt11', {
-      pubkeys: [PUBKEY],
-      pubkey_signatures: [SIG],
-    });
-    expect(quotes).toEqual([]);
+  it('rejects a non-object payload', async () => {
+    const mint = new Mint(mintUrl, { customRequest: makeRequest({}), logger: createLogger() });
+
+    await expect(
+      mint.getMintQuotesByPubkey('bolt11', undefined as unknown as typeof payload),
+    ).rejects.toThrow('payload must be an object');
   });
 });
 

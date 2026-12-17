@@ -15,5 +15,6 @@ export {
   signMintQuoteLookup,
   verifyMintQuoteLookupSignature,
 } from './NUT20';
+export { mintQuoteLookupDigest, type MintQuoteLookup } from './transcript';
 export * from './NUT27';
 export * from './NUT28';

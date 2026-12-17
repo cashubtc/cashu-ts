@@ -1332,6 +1332,9 @@ export class Mint {
     getInfo(opts?: MintCallOptions): Promise<GetInfoResponse>;
     getKeys(keysetId?: string, mintUrl?: string, opts?: MintCallOptions): Promise<GetKeysResponse>;
     getKeySets(opts?: MintCallOptions): Promise<GetKeysetsResponse>;
+    getMintQuotesByPubkey<TRes extends MintQuoteBaseResponse = MintQuoteBaseResponse>(method: string, payload: MintQuotesByPubkeyRequest, options?: MintCallOptions & {
+        normalize?: (raw: Record<string, unknown>) => TRes;
+    }): Promise<MintQuotesByPubkeyResponse<TRes>>;
     get lastResponseMetadata(): ResponseMeta | undefined;
     melt<TRes extends Record<string, unknown> = Record<string, unknown>>(method: string, meltPayload: MeltRequest, options?: MintCallOptions & {
         normalize?: (raw: Record<string, unknown>) => MeltQuoteBaseResponse & TRes;
@@ -1694,6 +1697,35 @@ export type MintQuoteFor<M extends MintMethod> = M extends 'bolt11' ? string | M
 export type MintQuoteGenericResponse = MintQuoteBaseResponse & Record<string, unknown>;
 
 // @public
+export type MintQuoteLookup = {
+    method: string;
+    mintPubkey: string;
+    timestamp: number;
+    pubkeys: string[];
+    onlyMintable?: boolean;
+};
+
+// @public
+export type MintQuoteLookupConfig = {
+    privkey?: string | string[];
+    sign?: (request: MintQuoteLookupSignRequest) => Promise<string>;
+    method?: string;
+    onlyMintable?: boolean;
+    limit?: number;
+    signal?: AbortSignal;
+};
+
+// @public
+export function mintQuoteLookupDigest(lookup: MintQuoteLookup): Uint8Array;
+
+// @public
+export type MintQuoteLookupSignRequest = {
+    digest: Uint8Array;
+    lookupMessage: Uint8Array;
+    pubkey: string;
+};
+
+// @public
 export type MintQuoteOnchainRequest = MintQuoteBaseRequest & {
     pubkey: string;
 };
@@ -1701,6 +1733,22 @@ export type MintQuoteOnchainRequest = MintQuoteBaseRequest & {
 // @public
 export type MintQuoteOnchainResponse = MintQuoteBaseResponse & {
     pubkey: string;
+};
+
+// @public
+export type MintQuotesByPubkeyRequest = {
+    pubkeys: string[];
+    pubkey_signatures: string[];
+    timestamp: number;
+    only_mintable?: boolean;
+    limit?: number;
+    cursor?: string | null;
+};
+
+// @public
+export type MintQuotesByPubkeyResponse<TQuote extends MintQuoteBaseResponse = MintQuoteBaseResponse> = {
+    quotes: TQuote[];
+    next_cursor: string | null;
 };
 
 // @public
@@ -2846,6 +2894,9 @@ export const SigFlags: {
 export function signMintQuote(privkey: string, quote: string, blindedMessages: SerializedBlindedMessage[]): string;
 
 // @public
+export function signMintQuoteLookup(privkey: string, lookup: MintQuoteLookup): string;
+
+// @public
 export function signP2PKProof(proof: Proof, privateKey: PrivKey, digest?: DigestInput): Proof;
 
 // @public
@@ -3014,6 +3065,9 @@ export function verifyHTLCHash(preimage: string, hash: string): boolean;
 // @public
 export function verifyHTLCSpendingConditions(proof: Proof, logger?: Logger, digest?: DigestInput): P2PKVerificationResult;
 
+// @public
+export function verifyMintQuoteLookupSignature(pubkey: string, lookup: MintQuoteLookup, signature: string): boolean;
+
 // @public (undocumented)
 export function verifyMintQuoteSignature(pubkey: string, quote: string, blindedMessages: SerializedBlindedMessage[], signature: string): boolean;
 
@@ -3135,6 +3189,7 @@ export class Wallet {
     }): Amount;
     getKeyset(id?: string): Keyset;
     getMintInfo(): MintInfo;
+    getMintQuotesByPubkey(pubkeys: string[], config?: MintQuoteLookupConfig): Promise<MintQuoteBaseResponse[]>;
     groupProofsByState<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: T[]): Promise<{
         unspent: T[];
         pending: T[];

@@ -315,6 +315,56 @@ export type MintQuoteSignRequest = {
 };
 
 /**
+ * What a {@link MintQuoteLookupConfig.sign} callback receives: the digest to sign and its source.
+ *
+ * @remarks
+ * `lookupMessage` is the lookup's TLV container (NUT-00), so a signer can derive the digest itself,
+ * `tagged_hash("Cashu_MintQuoteLookup", SHA256(lookupMessage))`, and refuse anything else.
+ */
+export type MintQuoteLookupSignRequest = {
+  digest: Uint8Array;
+  lookupMessage: Uint8Array;
+  /**
+   * The lock key to sign for, 33-byte compressed hex.
+   */
+  pubkey: string;
+};
+
+/**
+ * Configuration for a mint quote lookup by public key.
+ *
+ * @experimental Implements a draft NUT; no released mint supports it yet.
+ */
+export type MintQuoteLookupConfig = {
+  /**
+   * Private keys for the lock keys the wallet signs itself. Keys that match no pubkey are ignored.
+   */
+  privkey?: string | string[];
+  /**
+   * Signs for each lock key that no `privkey` covers (eg a NIP-07 extension): BIP-340 signature hex
+   * over `request.digest`. Unlike minting, it combines with `privkey`. Called again when a long
+   * scan needs fresh signatures.
+   */
+  sign?: (request: MintQuoteLookupSignRequest) => Promise<string>;
+  /**
+   * Payment method to scan. Defaults to `bolt11`.
+   */
+  method?: string;
+  /**
+   * Only return quotes with `amount_paid > amount_issued`.
+   */
+  onlyMintable?: boolean;
+  /**
+   * Quotes per page; the mint applies its own maximum when omitted.
+   */
+  limit?: number;
+  /**
+   * Aborts the scan; the call rejects with `CallerAbortError`.
+   */
+  signal?: AbortSignal;
+};
+
+/**
  * Configuration for minting operations.
  */
 export type MintProofsConfig = {
