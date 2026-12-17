@@ -54,7 +54,7 @@ import type {
   SwapPreview,
 } from '../wallet/types';
 
-import { Amount } from './Amount';
+import { Amount, type AmountLike } from './Amount';
 import { CTSError } from './Errors';
 import { outputsForWire } from './OutputData';
 import type { MeltQuoteBaseResponse, Proof, SerializedBlindedMessage, SpendInfo } from './types';
@@ -317,12 +317,17 @@ function swapTranscript(preview: SwapPreview): Uint8Array {
   return payloadTranscript(preview.inputs, orderedOutputs(preview));
 }
 
-function meltTranscript<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+function meltTranscript<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
   preview: MeltPreview<TQuote>,
 ): Uint8Array {
+  // The transcript commits the melt amount, so a quote without one (eg a bare id) cannot be signed.
+  const amount = 'amount' in preview.quote ? (preview.quote.amount as AmountLike) : undefined;
+  if (amount == null) {
+    throw new CTSError('A script path melt needs the melt quote amount: pass the full quote');
+  }
   return payloadTranscript(preview.inputs, outputsForWire(preview.outputData), {
     quoteId: preview.quote.quote,
-    ...meltQuoteOutput(preview.quote, preview.feeIndex),
+    ...meltQuoteOutput({ ...preview.quote, amount }, preview.feeIndex),
   });
 }
 
@@ -333,7 +338,7 @@ function createSwapPackage(
   return buildPackage(preview.inputs, swapTranscript(preview), plans);
 }
 
-function createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+function createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
   preview: MeltPreview<TQuote>,
   plans: ScriptPathPlan[],
 ): ScriptPathSigningPackage {
@@ -568,7 +573,7 @@ function mergeSwapPackage(
   return { ...preview, inputs: applyWitnesses(pkg, preview.inputs, plans) };
 }
 
-function mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+function mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
   pkg: ScriptPathSigningPackage,
   preview: MeltPreview<TQuote>,
   plans?: ScriptPathPlan[],
@@ -695,7 +700,7 @@ export type ScriptPathApi = {
   /**
    * Builds a signing package for a melt preview's script path plans.
    */
-  createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+  createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
     preview: MeltPreview<TQuote>,
     plans: ScriptPathPlan[],
   ): ScriptPathSigningPackage;
@@ -774,7 +779,7 @@ export type ScriptPathApi = {
   /**
    * Melt counterpart of {@link ScriptPathApi.mergeSwapPackage}.
    */
-  mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(
+  mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(
     pkg: ScriptPathSigningPackage,
     preview: MeltPreview<TQuote>,
     plans?: ScriptPathPlan[],

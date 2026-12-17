@@ -2489,7 +2489,7 @@ export const ScriptPath: ScriptPathApi;
 // @public
 export type ScriptPathApi = {
     createSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
-    createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
+    createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
     createMintPackage(preview: MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
     mergeMintPackage<T extends MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
     serializePackage(pkg: ScriptPathSigningPackage): string;
@@ -2498,7 +2498,7 @@ export type ScriptPathApi = {
     describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummary;
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
-    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
+    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
 };
 
 // @public
