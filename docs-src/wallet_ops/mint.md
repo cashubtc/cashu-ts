@@ -70,7 +70,7 @@ There are three ways to sign for a locked quote, all set in the mint config:
 | `sign`                                | one outside signer holds it (extension, hardware)    | the callback, once the digest exists                            |
 | `deferQuoteSignatures: true` (config) | a v3 quote is locked to a script path (experimental) | cosigners, through `ScriptPath.createMintPackage` and its merge |
 
-If both `privkey` and `sign` are given, `privkey` is used. `deferQuoteSignatures` applies only to quotes neither of them signs.
+If both `privkey` and `sign` are given, `privkey` signs each quote it holds the lock key for and `sign` is called for the rest. `deferQuoteSignatures` applies only to quotes neither of them signs.
 
 A seeded wallet that lost the key can re-derive it with
 `wallet.recoverQuoteLockKey(quote.pubkey)`. For a quote that will never be paid (eg a fee

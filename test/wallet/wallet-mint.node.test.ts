@@ -739,6 +739,67 @@ describe('requestTokens', () => {
       );
     });
 
+    test('a privkey that does not match the quote leaves it to the callback', async () => {
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      const other = '0000000000000000000000000000000000000000000000000000000000000003';
+      const sign = vi.fn(async ({ digest }: MintQuoteSignRequest) =>
+        schnorrSignDigest(digest, privkey),
+      );
+      const preview = await wallet.prepareMint('bolt11', 1, lockedQuote(), {
+        privkey: other,
+        sign,
+      });
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(
+        verifyMintQuoteSignature(
+          pubkey,
+          'callback-quote',
+          preview.outputData.map((d) => d.blindedMessage),
+          preview.signature!,
+        ),
+      ).toBe(true);
+      expect(preview.legacySignature).toBeUndefined();
+      // Without a callback the mismatch is still an error.
+      await expect(
+        wallet.prepareMint('bolt11', 1, lockedQuote(), { privkey: other }),
+      ).rejects.toThrow(/No private key matches quote pubkey/);
+    });
+
+    test('a batch signs each quote with its matching privkey and calls back for the rest', async () => {
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      const held = '0000000000000000000000000000000000000000000000000000000000000001';
+      const heldQuote = {
+        ...lockedQuote(),
+        quote: 'held-quote',
+        pubkey: bytesToHex(getPubKeyFromPrivKey(hexToBytes(held))),
+      };
+      const seen: string[] = [];
+      const sign = async ({ digest, quoteId }: MintQuoteSignRequest) => {
+        seen.push(quoteId);
+        return schnorrSignDigest(digest, privkey);
+      };
+      const entries = [
+        { amount: 1, quote: heldQuote },
+        { amount: 1, quote: lockedQuote() },
+      ];
+      const preview = await wallet.prepareBatchMint('bolt11', entries, { privkey: held, sign });
+      expect(seen).toEqual(['callback-quote']);
+      const outputs = preview.outputData.map((d) => d.blindedMessage);
+      expect(
+        verifyMintQuoteSignature(heldQuote.pubkey, 'held-quote', outputs, preview.signatures![0]!),
+      ).toBe(true);
+      expect(
+        verifyMintQuoteSignature(pubkey, 'callback-quote', outputs, preview.signatures![1]!),
+      ).toBe(true);
+      // Only the wallet's own signature has a legacy twin.
+      expect(preview.legacySignatures).toEqual([expect.any(String), null]);
+      await expect(wallet.prepareBatchMint('bolt11', entries, { privkey: held })).rejects.toThrow(
+        /No private key matches quote pubkey/,
+      );
+    });
+
     test('prepareBatchMint asks the callback once per locked quote', async () => {
       const wallet = new Wallet(mint, { unit });
       await wallet.loadMint();

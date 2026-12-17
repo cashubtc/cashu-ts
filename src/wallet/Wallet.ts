@@ -3877,7 +3877,7 @@ class Wallet {
     let legacySignature: string | undefined;
     // The key is caller state, passed in config; nothing is recovered implicitly
     // (recoverQuoteLockKey is the explicit tool for a seeded wallet that lost it).
-    const sign = privkey ? undefined : config?.sign;
+    const sign = config?.sign;
     const quotePubkey = resolvedQuote.pubkey;
     if (quotePubkey && !(v3 && config?.deferQuoteSignatures)) {
       this.failIf(
@@ -3893,11 +3893,14 @@ class Wallet {
           `prepareMint: multiple privkeys supplied for a quote without pubkey`,
         );
         signingKey = quotePubkey
-          ? findSigningKey(quotePubkey, privkey)
+          ? this.quoteSigningKey(quotePubkey, privkey, !!sign)
           : Array.isArray(privkey)
             ? privkey[0]
             : privkey;
-        this.failIf(!signingKey, 'prepareMint: privkey is empty or correct privkey not provided');
+        this.failIf(
+          !signingKey && !sign,
+          'prepareMint: privkey is empty or correct privkey not provided',
+        );
       }
       const request: MintQuoteSignRequest = {
         digest: new Uint8Array(),
@@ -4117,8 +4120,8 @@ class Wallet {
     const keyset = this.getOutputKeyset(keysetId);
     // Keys are caller state, passed in config; findSigningKey matches each locked quote's pubkey.
     const signingKeys = privkey ? [privkey].flat() : [];
-    // As in prepareMint: a key wins over the callback.
-    const sign = signingKeys.length === 0 ? config?.sign : undefined;
+    // As in prepareMint: a key signs the quotes it matches, and the callback the rest.
+    const sign = config?.sign;
 
     // Check locked quotes: require a privkey and verify it can sign
     const hasLockedQuotes = resolvedEntries.some((e) => e.quote.pubkey);
@@ -4210,7 +4213,7 @@ class Wallet {
     const keyForQuote = (pubkey: string): string | undefined =>
       deferUnmatched && !signerXOnly.includes(pubkey.toLowerCase().slice(2))
         ? undefined
-        : findSigningKey(pubkey, signingKeys);
+        : this.quoteSigningKey(pubkey, signingKeys, !!sign);
     for (const [i, entry] of resolvedEntries.entries()) {
       const quotePubkey = entry.quote.pubkey;
       const signingKey =
@@ -4954,6 +4957,23 @@ class Wallet {
 
     this.throwIfAborted(config?.signal);
     return meltPreview;
+  }
+
+  /**
+   * The private key that signs for a quote's lock key. With `optional`, undefined when none
+   * matches, so a `sign` callback can take the quote.
+   */
+  private quoteSigningKey(
+    pubkey: string,
+    privkeys: string | string[],
+    optional: boolean,
+  ): string | undefined {
+    try {
+      return findSigningKey(pubkey, privkeys);
+    } catch (e) {
+      if (!optional) throw e;
+      return undefined;
+    }
   }
 
   /**
