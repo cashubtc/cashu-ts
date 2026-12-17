@@ -30,7 +30,8 @@ export interface MintPreview<
    */
   outputData: OutputDataLike[];
   /**
-   * NUT-20 signature over the quote and outputs, present when the quote is locked.
+   * NUT-20 signature over the quote and outputs. Absent for an unlocked quote, and for a locked one
+   * prepared with `deferQuoteSignatures`.
    */
   signature?: string;
   /**
@@ -64,7 +65,8 @@ export interface BatchMintPreview<
    */
   outputData: OutputDataLike[];
   /**
-   * NUT-20 signatures in `quotes` order, `null` for an unlocked quote; omitted when none is locked.
+   * NUT-20 signatures in `quotes` order, `null` for a quote not signed here (unlocked, or
+   * deferred); omitted when none was signed.
    */
   signatures?: Array<string | null>;
   /**

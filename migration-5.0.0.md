@@ -175,7 +175,7 @@ await wallet.mintProofsBolt12(amount, quote, { privkey, keysetId });
 await wallet.mintProofsOnchain(amount, quote, { sign: CashuNip07.signQuote(nostr) });
 ```
 
-`wallet.ops.mintBolt12()` and `mintOnchain()` accept `.sign(fn)` as well as `.privkey(k)`, and `prepareBatchMint` calls `sign` once per locked quote no `privkey` matches.
+`wallet.ops.mintBolt12()` and `mintOnchain()` accept `.sign(fn)` as well as `.privkey(k)`. With both set, `sign` is called for each locked quote no `privkey` matches, in `prepareMint` and `prepareBatchMint` alike.
 
 ---
 
@@ -893,6 +893,8 @@ type CashuLockOptions = {
 
 `asLocked()` accepts `CashuLockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`), and `scriptOnly()` and `addCommitment(hash)` are new for v3 keysets; main/refund is now the one vocabulary across the builder, the type, and verification results.
 
+A lock object takes only the `CashuLockOptions` fields: any other key throws `Unknown lock option: <key>`, which is how a v4 `P2PKOptions` passed by mistake is caught. Strip app fields (eg a label) from a stored lock before passing it.
+
 ### Migration
 
 ```ts
@@ -1085,7 +1087,7 @@ const { proofs } = wallet.decodeToken(token);
 
 `SigAll` and its types (`SigAllApi`, `SigAllDigests`, `SigAllSigningPackage`) are removed. They were `@experimental`, and the `sigallA` package format belongs to pre-v3 keysets only: a v3 keyset co-signs through [`ScriptPath`](./docs-src/wallet_ops/script_path.md) packages.
 
-`Wallet` still signs a pre-v3 `SIG_ALL` transaction with the keys it is given. To keep co-signing one across devices, copy `src/model/SigAll.ts` from the `v4-dev` branch into your project.
+`Wallet` still signs a pre-v3 `SIG_ALL` transaction with the keys it is given. To keep co-signing one across devices, copy `src/model/SigAll.ts` from the `v5.0.0-rc.15` tag into your project. The `v4-dev` copy orders swap outputs differently from the v5 payload, so its signatures would not verify.
 
 ### Migration
 
@@ -1093,15 +1095,18 @@ const { proofs } = wallet.decodeToken(token);
 // Before
 const { v0: digest } = SigAll.computeDigests(inputs, outputs, quoteId);
 
-// After
+// After: pass `true` for the hex string `v0` was
 const digest = computeMessageDigest(
   buildP2PKSigAllMessageV0(
     inputs,
     outputs.map((blindedMessage) => ({ blindedMessage })),
     quoteId,
   ),
+  true,
 );
 ```
+
+`buildP2PKSigAllMessageV0` joins what it is given: pass each `B_` as lowercase hex, as the mint receives it.
 
 ---
 
@@ -1192,6 +1197,8 @@ URL, which is how local development setups run.
 ## `OIDCAuth.buildAuthCodeUrl` accepts only `codeChallengeMethod: 'S256'`
 
 `codeChallengeMethod` narrows from `'S256' | 'plain'` to `'S256'`. The parameter can be omitted (S256 is already the default), and `generatePKCE()` always produces an S256 challenge, so no caller following the built-in flow needs to change. A TS caller passing `'plain'` fails to compile; a plain-JS caller gets a thrown `OIDCAuth: only the S256 PKCE method is supported`.
+
+The returned URL is built through `URL`: a query already on the authorization endpoint is kept, and the string is normalized (eg a bare host gains a trailing `/`).
 
 ---
 
