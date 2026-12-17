@@ -2246,23 +2246,22 @@ class Wallet {
   }
 
   /**
-   * Payee-side NUT-18 check: do these received proofs pay the request?
+   * Payee-side NUT-18 check: throws unless these received proofs pay the request.
    *
    * @remarks
    * Checks the net amount (after fees), the requested lock, and that this mint may settle the
-   * request; the rules are in `docs-src/usage/payment_requests.md`. Satisfied is not final: receive
+   * request; the rules are in `docs-src/usage/payment_requests.md`. Passing is not final: receive
    * the proofs before treating the payment as settled.
    * @param options.expectedAmount - For an amountless request; ignored when the request sets `a`.
    * @param options.privkey - The payee's key(s). Required when the request keys anything to them.
-   * @returns False when the proofs fall short of the amount.
-   * @throws If the request is invalid, this mint cannot settle it, or a proof does not carry the
-   *   requested lock or cannot be spent by the payee.
+   * @throws If the proofs fall short of the amount, the request is invalid, this mint cannot settle
+   *   it, or a proof does not carry the requested lock or cannot be spent by the payee.
    */
-  isPaymentRequestSatisfied(
+  assertPaymentRequestSatisfied(
     pr: PaymentRequest,
     proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
     options?: { expectedAmount?: AmountLike; privkey?: string | string[] },
-  ): boolean {
+  ): void {
     // v4 took the amount third and the key fourth; an `Amount` is an object with a `value`.
     this.failIf(
       arguments.length > 3 ||
@@ -2345,7 +2344,12 @@ class Wallet {
       mf = listed ? Amount.zero() : pr.feesFor(this.mint.mintUrl, meltMethods);
     }
     const needed = expected.add(mf).add(this.getFeesForProofs(proofs));
-    return sumProofs(proofs).compareTo(needed) >= 0;
+    const received = sumProofs(proofs);
+    this.failIf(
+      received.compareTo(needed) < 0,
+      `payment falls short: ${received.toString()} received, ${needed.toString()} needed after fees`,
+      { received: received.toString(), needed: needed.toString() },
+    );
   }
 
   /**

@@ -3026,6 +3026,10 @@ export class Wallet {
         logger?: Logger;
         wsKeepaliveMs?: number;
     });
+    assertPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, options?: {
+        expectedAmount?: AmountLike;
+        privkey?: string | string[];
+    }): void;
     batchRestore(config?: BatchRestoreConfig): Promise<{
         proofs: Proof[];
         lastCounterWithSignature?: number;
@@ -3101,10 +3105,6 @@ export class Wallet {
         pending: T[];
         spent: T[];
     }>;
-    isPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, options?: {
-        expectedAmount?: AmountLike;
-        privkey?: string | string[];
-    }): boolean;
     get keyChain(): KeyChain;
     get keysetId(): string;
     loadMint(options?: boolean | (AbortOptions & {

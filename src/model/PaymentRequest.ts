@@ -336,8 +336,8 @@ export class PaymentRequest {
    * @remarks
    * Validates payload shape only, accepting proof amounts as JSON numbers or canonical decimal
    * strings. To confirm the payment settles the request, pass the result to
-   * {@link Wallet.isPaymentRequestSatisfied}. Caps the proof count at the receive limit but not the
-   * raw text: cap that at the transport (POST body, DM) before decoding.
+   * {@link Wallet.assertPaymentRequestSatisfied}. Caps the proof count at the receive limit but not
+   * the raw text: cap that at the transport (POST body, DM) before decoding.
    * @param json - Raw payload text (POST body or Nostr DM content).
    * @throws {@link CTSError} If the text is not valid JSON or not payload-shaped.
    */

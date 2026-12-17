@@ -109,7 +109,7 @@ describe('nutroot edge cases', () => {
       );
       for (const privkeys of [priv(1), [priv(1), priv(2)], [priv(1), priv(1)]]) {
         expect(() =>
-          w.isPaymentRequestSatisfied(pr, [swappedOwners], { privkey: privkeys }),
+          w.assertPaymentRequestSatisfied(pr, [swappedOwners], { privkey: privkeys }),
         ).toThrow(/blind-me/);
       }
       const honest = proofFor(
@@ -117,7 +117,9 @@ describe('nutroot edge cases', () => {
       );
       honest.spend_info!.tree!.reverse();
       // Reordering is valid, and duplicate copies of a held key do not change ownership.
-      expect(w.isPaymentRequestSatisfied(pr, [honest], { privkey: [priv(1), priv(1)] })).toBe(true);
+      expect(() =>
+        w.assertPaymentRequestSatisfied(pr, [honest], { privkey: [priv(1), priv(1)] }),
+      ).not.toThrow();
     },
   );
 
@@ -129,11 +131,11 @@ describe('nutroot edge cases', () => {
       deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves, blindKeys }),
     );
     honest.spend_info!.tree!.reverse();
-    expect(
-      w.isPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, leaves, blindKeys), [honest], {
+    expect(() =>
+      w.assertPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, leaves, blindKeys), [honest], {
         privkey: [priv(1), priv(2)],
       }),
-    ).toBe(true);
+    ).not.toThrow();
   });
 
   test('rejects NUMS metadata that does not reconstruct the proof secret', () => {
@@ -143,7 +145,7 @@ describe('nutroot edge cases', () => {
     );
     const mismatched = { ...proofFor({ secret: pub(2) }), spend_info: honest.spend_info };
     expect(() =>
-      w.isPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, [leaf]), [mismatched]),
+      w.assertPaymentRequestSatisfied(requestFor(NUTROOT_NUMS_KEY, [leaf]), [mismatched]),
     ).toThrow(/reconstruct/);
     expect(() => w.spendOptions([mismatched], { privkey: priv(1) })).toThrow(/reconstruct/);
     expect(w.spendOptions([honest], { privkey: priv(1) })[0].spendable).toBe(true);
