@@ -448,6 +448,12 @@ export function createAuthWallet(mintUrl: string, options?: {
     wallet: Wallet;
 }>;
 
+// @public
+export function createBip32KeyPairDeriver(seed: Uint8Array, purpose: Bip32KeyPurpose): (counter: number) => {
+    pubkey: string;
+    privkey: string;
+};
+
 // @public (undocumented)
 export function createBlindSignature(B_: WeierstrassPoint<bigint>, privateKey: Uint8Array, id: string): BlindSignature;
 
@@ -468,12 +474,6 @@ export function createHTLCHash(preimage?: string): {
 
 // @public
 export function createHTLCsecret(hash: string, tags?: string[][]): string;
-
-// @public
-export function createKeyPairDeriver(seed: Uint8Array, purpose: Bip32KeyPurpose): (counter: number) => {
-    pubkey: string;
-    privkey: string;
-};
 
 // @public
 export function createNewMintKeys(pow2height: IntRange<0, 65>, seed?: Uint8Array, options?: {
@@ -531,17 +531,17 @@ export const DERIVATION_TYPE: {
     readonly quoteLock: 4;
 };
 
+// @public
+export function deriveBip32KeyPair(seed: Uint8Array, purpose: Bip32KeyPurpose, counter: number): {
+    pubkey: string;
+    privkey: string;
+};
+
 // @public (undocumented)
 export type DerivedSecretAndBlindingFactor = {
     blindingFactor: Uint8Array;
     secret: Uint8Array;
     secretKey?: Uint8Array;
-};
-
-// @public
-export function deriveKeyPair(seed: Uint8Array, purpose: Bip32KeyPurpose, counter: number): {
-    pubkey: string;
-    privkey: string;
 };
 
 // @public

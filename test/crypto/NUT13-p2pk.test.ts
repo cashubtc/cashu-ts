@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   type Bip32KeyPurpose,
-  createKeyPairDeriver,
-  deriveKeyPair,
+  createBip32KeyPairDeriver,
+  deriveBip32KeyPair,
   mnemonicToSeedSync,
 } from '../../src/crypto';
 
@@ -35,9 +35,9 @@ describe('deterministic P2PK / quote-lock key derivation (NUT-11, NUT-20)', () =
     '%s matches spec test vectors for counters 0-4',
     (purpose) => {
       const expected = VECTORS[purpose];
-      const derive = createKeyPairDeriver(SEED, purpose);
+      const derive = createBip32KeyPairDeriver(SEED, purpose);
       for (let counter = 0; counter < expected.length; counter++) {
-        const pair = deriveKeyPair(SEED, purpose, counter);
+        const pair = deriveBip32KeyPair(SEED, purpose, counter);
         expect(pair.privkey).toHaveLength(64); // 32 bytes, hex
         expect(pair.pubkey).toBe(expected[counter]);
         // cached factory must agree with the one-shot keypair
@@ -47,17 +47,17 @@ describe('deterministic P2PK / quote-lock key derivation (NUT-11, NUT-20)', () =
   );
 
   test('P2PK and QuoteLock purposes diverge for the same seed/counter', () => {
-    expect(deriveKeyPair(SEED, 'P2PK', 0).pubkey).not.toBe(
-      deriveKeyPair(SEED, 'QuoteLock', 0).pubkey,
+    expect(deriveBip32KeyPair(SEED, 'P2PK', 0).pubkey).not.toBe(
+      deriveBip32KeyPair(SEED, 'QuoteLock', 0).pubkey,
     );
   });
 
   // deriveChild would silently harden indices >= 2^31, breaking xpub watch-only derivation
   test.each([0x80000000, -1, 1.5, Number.NaN])('rejects invalid counter %s', (counter) => {
-    expect(() => deriveKeyPair(SEED, 'P2PK', counter)).toThrow('non-hardened');
+    expect(() => deriveBip32KeyPair(SEED, 'P2PK', counter)).toThrow('non-hardened');
   });
 
   test('accepts the maximum non-hardened counter', () => {
-    expect(deriveKeyPair(SEED, 'P2PK', 0x7fffffff).pubkey).toMatch(/^0[23][0-9a-f]{64}$/);
+    expect(deriveBip32KeyPair(SEED, 'P2PK', 0x7fffffff).pubkey).toMatch(/^0[23][0-9a-f]{64}$/);
   });
 });
