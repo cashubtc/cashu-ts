@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, afterEach, afterAll, test, describe, expect, vi 
 import type { RequestFetch, RequestFn } from '../../src';
 import { createAuthWallet } from '../../src/auth/createAuthWallet';
 import { OIDCAuth } from '../../src/auth/OIDCAuth';
+import { ConsoleLogger } from '../../src/logger';
 
 // ---- Constants
 const mintUrl = 'http://localhost:3338';
@@ -522,6 +523,15 @@ describe('createAuthWallet wiring', () => {
     const cat1 = await auth.ensureCAT(9999);
     // After refresh handler above, CAT should be the refreshed one
     expect(cat1).toBe('access-refreshed');
+  });
+
+  test('a logger given only in the oidc options reaches OIDCAuth', async () => {
+    const logger = new ConsoleLogger('error');
+    const nested = await createAuthWallet(mintUrl, { oidc: { logger } });
+    expect(nested.oidc['logger']).toBe(logger);
+    const topLevel = new ConsoleLogger('error');
+    const both = await createAuthWallet(mintUrl, { logger: topLevel, oidc: { logger } });
+    expect(both.oidc['logger']).toBe(topLevel);
   });
 
   test('OIDC client_id is sourced from /v1/info when none provided to helper', async () => {

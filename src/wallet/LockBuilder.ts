@@ -254,7 +254,8 @@ export class LockBuilder {
    */
   toOptions(): CashuLockOptions {
     const lock = this.build();
-    if (lock.leaves || Array.isArray(lock.blindKeys)) {
+    // An empty list blinds nothing, so it does not force the nutroot family.
+    if (lock.leaves || (Array.isArray(lock.blindKeys) && lock.blindKeys.length > 0)) {
       assertNutrootLockEncodes(lock);
       return lock;
     }

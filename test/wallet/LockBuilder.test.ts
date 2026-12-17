@@ -36,6 +36,16 @@ const comp = (ch: string, prefix: '02' | '03' = '02') => `${prefix}${xonly(ch)}`
 // a valid 64-char hex hashlock (SHA-256 output shape)
 const hashlock = 'ec4916dd28fc4c10d78e287ca5d9cc51ee1ae73cbfde08c6b37324cbfaac8bc5';
 
+describe('LockBuilder.toOptions() with an empty blindKeys list', () => {
+  it('treats it as no blinding, so a pre-v3-only lock still builds', () => {
+    const lock = { mainKeys: [comp('a')], locktime: 1_700_000_000, blindKeys: [] };
+    expect(LockBuilder.fromOptions(lock).toOptions()).toMatchObject({
+      mainKeys: [comp('a')],
+      locktime: 1_700_000_000,
+    });
+  });
+});
+
 describe('P2PKBuilder.toOptions()', () => {
   it('returns single lock key as a string', () => {
     const opts = new P2PKBuilder().addMainPubkey(comp('a', '02')).toOptions();

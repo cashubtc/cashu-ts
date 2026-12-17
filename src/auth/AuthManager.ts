@@ -384,7 +384,9 @@ export class AuthManager implements AuthProvider {
     return this.pool.map((p) => ({
       ...p,
       dleq: p.dleq ? { ...p.dleq } : undefined,
-      spend_info: p.spend_info ? { ...p.spend_info } : undefined,
+      spend_info: p.spend_info
+        ? { ...p.spend_info, ...(p.spend_info.tree && { tree: [...p.spend_info.tree] }) }
+        : undefined,
     }));
   }
 
