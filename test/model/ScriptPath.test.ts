@@ -34,8 +34,10 @@ import type { MintQuoteBaseResponse, Proof } from '../../src/model/types';
 import { bytesToUtf8, decodeBase64UrlToUint8, encodeUint8ToBase64Url } from '../../src/utils';
 import {
   deserializeBatchMintPreview,
+  deserializeMeltPreview,
   deserializeMintPreview,
   serializeBatchMintPreview,
+  serializeMeltPreview,
   serializeMintPreview,
   type SerializedBatchMintPreview,
   type SerializedMintPreview,
@@ -685,6 +687,26 @@ describe('ScriptPath melt packages', () => {
     // Same inputs and outputs; the melt quote container moves the transcript (NUT-10).
     expect(melt.transcript).not.toBe(ScriptPath.createSwapPackage(swapPreview, plans).transcript);
     expect(melt.transcript).toContain(bytesToHex(utf8ToBytes('quote-1')));
+  });
+
+  test('a melt preview revived from storage takes part in the round', () => {
+    const { alice, meltPreview, proof } = meltFixture();
+    const plans = [{ secret: proof.secret, leafIndex: 1 }];
+    const pkg = ScriptPath.signPackage(ScriptPath.createMeltPackage(meltPreview, plans), alice);
+    const revived = deserializeMeltPreview(
+      JSON.parse(JSON.stringify(serializeMeltPreview(meltPreview))),
+    );
+    expect(ScriptPath.createMeltPackage(revived, plans).transcript).toBe(pkg.transcript);
+    expect(ScriptPath.mergeMeltPackage(pkg, revived, plans).inputs[0].witness).toBeDefined();
+  });
+
+  test('a melt quote with no amount cannot be signed for', () => {
+    const { meltPreview, proof } = meltFixture();
+    const plans = [{ secret: proof.secret, leafIndex: 1 }];
+    const bare = { ...meltPreview, quote: { quote: 'quote-1' } };
+    expect(() => ScriptPath.createMeltPackage(bare, plans)).toThrow(
+      'A script path melt needs the melt quote amount',
+    );
   });
 
   test('the summary reports a quote id as the transcript holds it', () => {
