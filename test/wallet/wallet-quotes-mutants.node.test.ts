@@ -62,6 +62,15 @@ describe('constructor mutants', () => {
     expect(() => new Wallet(mint, { unit, bip39seed: 'not-bytes' as never })).toThrow(
       'bip39seed must be a valid Uint8Array',
     );
+    // A falsy value that is not a seed is refused too, not read as "no seed".
+    for (const falsy of ['', 0, false]) {
+      expect(() => new Wallet(mint, { unit, bip39seed: falsy as never })).toThrow(
+        'bip39seed must be a valid Uint8Array',
+      );
+    }
+    for (const absent of [undefined, null]) {
+      expect(() => new Wallet(mint, { unit, bip39seed: absent as never })).not.toThrow();
+    }
   });
 
   test('rejects a bip39seed that is not 64 bytes', () => {
