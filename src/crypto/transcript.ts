@@ -7,6 +7,7 @@ import { CTSError } from '../model/Errors';
 import { bytesToHex, hexToBytes, isValidHex, JSONInt } from '../utils';
 
 import { taggedHash } from './core';
+import { normalizeSecpPubkey } from './curve_secp';
 import { hashToCurveHex, isBlsKeyset } from './curves';
 import { minimalBE, readTlvRecords, tlvRecord } from './nutroot';
 
@@ -24,6 +25,7 @@ import { minimalBE, readTlvRecords, tlvRecord } from './nutroot';
 
 export const TRANSCRIPT_REQUEST_TAG = 'Cashu_AuthorizedRequest';
 export const TRANSCRIPT_INPUT_TAG = 'Cashu_TransactionInput';
+export const TRANSCRIPT_LOOKUP_TAG = 'Cashu_MintQuoteLookup';
 
 // The high nibble is the section: 0x1n inputs, 0x2n outputs, 0xFn never in a transaction.
 const CONTAINER_PROOF_INPUT = 0x11;
@@ -31,6 +33,7 @@ const CONTAINER_MINT_QUOTE_INPUT = 0x12;
 const CONTAINER_BLINDED_OUTPUT = 0x21;
 const CONTAINER_MELT_QUOTE_OUTPUT = 0x22;
 const CONTAINER_AUTHORIZED_REQUEST = 0xf1;
+const CONTAINER_MINT_QUOTE_LOOKUP = 0xf2;
 
 // A container record opens with a type byte and a 2-byte big-endian length, then its fields (NUT-00).
 const CONTAINER_HEADER_LENGTH = 3;
@@ -479,6 +482,79 @@ export function buildRequestTranscript(
  */
 export function requestDigest(method: string, target: string, body: Uint8Array): Uint8Array {
   return taggedHash(TRANSCRIPT_REQUEST_TAG, sha256(buildRequestTranscript(method, target, body)));
+}
+
+/**
+ * What a mint quote lookup signature commits to (draft mint quote lookup NUT).
+ */
+export type MintQuoteLookup = {
+  /**
+   * Payment method from the request path, eg `bolt11`.
+   */
+  method: string;
+  /**
+   * The mint's NUT-06 identity pubkey, 33-byte compressed hex.
+   */
+  mintPubkey: string;
+  /**
+   * Unix time in whole seconds, shared by every signature in the request.
+   */
+  timestamp: number;
+  /**
+   * Every queried lock key in request order, 33-byte compressed hex.
+   */
+  pubkeys: string[];
+  /**
+   * Restricts the scan to quotes with a mintable balance. Defaults to false.
+   */
+  onlyMintable?: boolean;
+};
+
+/**
+ * Serialize a mint quote lookup to its 0xF2 container (NUT-00).
+ *
+ * @remarks
+ * Fields: 01 method, 02 mint key, 03 timestamp, 04 the keys concatenated in request order, 05
+ * `only_mintable` as one byte. Hex case never reaches the bytes.
+ * @throws If a key is not a compressed secp256k1 point, a lock key repeats, or a field is
+ *   malformed.
+ */
+export function buildMintQuoteLookupTranscript(lookup: MintQuoteLookup): Uint8Array {
+  const { method, mintPubkey, timestamp, pubkeys, onlyMintable = false } = lookup;
+  if (typeof method !== 'string' || method.length === 0) {
+    throw new CTSError('Mint quote lookup requires a payment method');
+  }
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0) {
+    throw new CTSError('Mint quote lookup timestamp must be a non-negative integer');
+  }
+  if (!Array.isArray(pubkeys) || pubkeys.length === 0) {
+    throw new CTSError('Mint quote lookup requires at least one pubkey');
+  }
+  if (typeof onlyMintable !== 'boolean') {
+    throw new CTSError('Mint quote lookup onlyMintable must be a boolean');
+  }
+  const keys = pubkeys.map(normalizeSecpPubkey);
+  if (new Set(keys).size !== keys.length) {
+    throw new CTSError('Mint quote lookup repeats a pubkey');
+  }
+  return tlvRecord(
+    CONTAINER_MINT_QUOTE_LOOKUP,
+    concatBytes(
+      tlvRecord(0x01, utf8ToBytes(method)),
+      tlvRecord(0x02, hexToBytes(normalizeSecpPubkey(mintPubkey))),
+      tlvRecord(0x03, minimalBE(BigInt(timestamp))),
+      tlvRecord(0x04, hexToBytes(keys.join(''))),
+      tlvRecord(0x05, Uint8Array.of(onlyMintable ? 1 : 0)),
+    ),
+  );
+}
+
+/**
+ * The 32-byte message every lookup key signs: `tagged_hash("Cashu_MintQuoteLookup", SHA256(lookup
+ * container))`.
+ */
+export function mintQuoteLookupDigest(lookup: MintQuoteLookup): Uint8Array {
+  return taggedHash(TRANSCRIPT_LOOKUP_TAG, sha256(buildMintQuoteLookupTranscript(lookup)));
 }
 
 /**

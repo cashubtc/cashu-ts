@@ -12,6 +12,8 @@ import { CTSError } from '../model/Errors';
 import { MintInfo } from '../model/MintInfo';
 import {
   type MintQuoteBaseResponse,
+  type MintQuotesByPubkeyRequest,
+  type MintQuotesByPubkeyResponse,
   type MintQuoteGenericResponse,
   type MintQuoteBolt11Response,
   type MintQuoteBolt12Response,
@@ -53,6 +55,7 @@ import {
   deriveMintQuoteAccounting,
   isObj,
   isRecord,
+  isValidHex,
   joinUrls,
   JSONInt,
   MAX_KEYSET_LIST,
@@ -574,6 +577,110 @@ class Mint {
     opts?: MintCallOptions,
   ): Promise<MintQuoteBolt12Response[]> {
     return this.checkMintQuoteBatch<MintQuoteBolt12Response>('bolt12', quotes, opts);
+  }
+
+  /**
+   * Gets one page of NUT-20 locked mint quotes for a set of public keys.
+   *
+   * @remarks
+   * Uses `/v1/mint/quote/{method}/pubkey`. Every key signs the same lookup message (see
+   * `signMintQuoteLookup`), which commits to `method`, `timestamp`, the ordered `pubkeys` and
+   * `only_mintable`. Pass each non-null `next_cursor` back as `cursor` to finish the scan.
+   * @param method The payment method (e.g., 'bolt11').
+   * @param payload Wire payload: keys, same-order signatures, timestamp, filter and paging.
+   * @param options.customRequest Optional override for the request function.
+   * @param options.signal Aborts the request.
+   * @param options.requestTimeout Per-attempt timeout in milliseconds, overriding any global value.
+   * @param options.normalize Optional callback to normalize method-specific response fields.
+   * @returns The page's normalized quotes and the cursor for the next page.
+   * @experimental Implements a draft NUT; no released mint supports it yet.
+   */
+  async getMintQuotesByPubkey<TRes extends MintQuoteBaseResponse = MintQuoteBaseResponse>(
+    method: string,
+    payload: MintQuotesByPubkeyRequest,
+    options?: MintCallOptions & { normalize?: (raw: Record<string, unknown>) => TRes },
+  ): Promise<MintQuotesByPubkeyResponse<TRes>> {
+    const op = 'getMintQuotesByPubkey';
+    failIf(!this.isValidMethodString(method), `Invalid mint quote method: ${method}`, this._logger);
+    failIf(!isRecord(payload), `${op}: payload must be an object`, this._logger);
+    const { pubkeys, pubkey_signatures, timestamp, only_mintable, limit, cursor } = payload;
+    failIf(
+      !Array.isArray(pubkeys) || pubkeys.length === 0,
+      `${op}: no pubkeys provided`,
+      this._logger,
+    );
+    failIf(
+      !Array.isArray(pubkey_signatures) || pubkeys.length !== pubkey_signatures.length,
+      `${op}: pubkeys and signatures length mismatch`,
+      this._logger,
+    );
+    failIf(
+      pubkeys.some((pubkey) => !isValidHex(pubkey) || pubkey.length !== 66),
+      `${op}: pubkeys must be compressed 33-byte hex`,
+      this._logger,
+    );
+    const wanted = new Set(pubkeys.map((pubkey) => pubkey.toLowerCase()));
+    failIf(wanted.size !== pubkeys.length, `${op}: duplicate pubkeys provided`, this._logger);
+    failIf(
+      !Number.isSafeInteger(timestamp) || timestamp < 0,
+      `${op}: timestamp must be a non-negative integer`,
+      this._logger,
+    );
+    failIf(
+      only_mintable != null && typeof only_mintable !== 'boolean',
+      `${op}: only_mintable must be a boolean`,
+      this._logger,
+    );
+    failIf(
+      limit != null && (!Number.isSafeInteger(limit) || limit < 1),
+      `${op}: limit must be a positive integer`,
+      this._logger,
+    );
+    failIf(
+      cursor != null && (typeof cursor !== 'string' || cursor.length === 0),
+      `${op}: cursor must be a non-empty string`,
+      this._logger,
+    );
+
+    const data = await this.requestWithAuth<MintQuotesByPubkeyResponse<TRes>>(
+      'POST',
+      `/v1/mint/quote/${method}/pubkey`,
+      {
+        requestBody: {
+          pubkeys,
+          pubkey_signatures,
+          timestamp,
+          ...(only_mintable != null && { only_mintable }),
+          ...(limit != null && { limit }),
+          ...(cursor != null && { cursor }),
+        },
+      },
+      options,
+    );
+
+    // Log the reason, not the response: it carries quote ids.
+    const invalid = (reason: string): never => {
+      this._logger.error('Invalid response from mint...', { reason, op: `${op}.${method}` });
+      throw new CTSError('Invalid response from mint');
+    };
+    if (!isRecord(data) || !Array.isArray(data.quotes)) return invalid('no quotes array');
+    const nextCursor: unknown = data.next_cursor ?? null;
+    if (nextCursor !== null && (typeof nextCursor !== 'string' || nextCursor.length === 0)) {
+      return invalid('malformed next_cursor');
+    }
+    if (limit != null && data.quotes.length > limit) return invalid('page exceeds limit');
+    // An empty page that still points onward could never finish a scan.
+    if (data.quotes.length === 0 && nextCursor !== null) return invalid('empty page with cursor');
+
+    const quotes = data.quotes.map((response) => {
+      // The mint may only return quotes locked to a key the request signed for.
+      const pubkey: unknown = isRecord(response) ? response.pubkey : undefined;
+      if (typeof pubkey !== 'string' || !wanted.has(pubkey.toLowerCase())) {
+        return invalid('quote pubkey was not requested');
+      }
+      return this.normalizeMintQuoteResponse(method, response, options?.normalize);
+    });
+    return { quotes, next_cursor: nextCursor };
   }
 
   // -----------------------------------------------------------------

@@ -100,7 +100,13 @@ export type * from './model/types/proof';
 export type { Token, TokenMetadata } from './model/types/token';
 
 // Crypto
-export { signMintQuote, verifyMintQuoteSignature } from './crypto/NUT20';
+export {
+  signMintQuote,
+  verifyMintQuoteSignature,
+  signMintQuoteLookup,
+  verifyMintQuoteLookupSignature,
+} from './crypto/NUT20';
+export { mintQuoteLookupDigest, type MintQuoteLookup } from './crypto/transcript';
 export { mnemonicToSeedSync } from './crypto/bip39';
 export {
   type PrivKey,
