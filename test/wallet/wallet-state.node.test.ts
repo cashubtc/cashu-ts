@@ -17,6 +17,21 @@ describe('checkProofsStates', () => {
       C: '034268c0bd30b945adf578aca2dc0d1e26ef089869aaf9a08ba3a6da40fda1d8be',
     },
   ];
+  test('refuses proofs without a secret or keyset id before any request', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const [{ id, secret }] = proofs;
+    type Arg = Parameters<typeof wallet.checkProofsStates>[0];
+    for (const bad of [[{ secret }], [{ id }], [null]]) {
+      await expect(wallet.checkProofsStates(bad as unknown as Arg)).rejects.toThrow(
+        'Proof at index 0 needs its secret and keyset id',
+      );
+    }
+    await expect(wallet.checkProofsStates({ id, secret } as unknown as Arg)).rejects.toThrow(
+      /array of proofs/,
+    );
+  });
+
   test('test checkProofsStates - get proofs that are NOT spendable', async () => {
     server.use(
       http.post(mintUrl + '/v1/checkstate', () => {

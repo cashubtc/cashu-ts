@@ -197,6 +197,9 @@ export function proofSpendOptions(
   state: NutrootWalletState,
 ): ProofSpendOptions[] {
   const privkeys = opts?.privkey === undefined ? [] : [opts.privkey].flat();
+  if (opts?.now != null && !Number.isFinite(opts.now)) {
+    throw new CTSError('now must be a finite number of Unix seconds');
+  }
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   // One cache for the call: a key is derived once however many proofs it is tried on.
   const cache = keyTrialCache();

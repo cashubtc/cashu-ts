@@ -827,4 +827,14 @@ describe('wallet.planScriptPaths', () => {
       wallet().planScriptPaths([opens], { privkey: priv(ALICE), preimage: 'not-hex' }),
     ).toThrow(/64 hex/);
   });
+
+  test('refuses a non-array of proofs and a clock that is not finite', () => {
+    const proof = v3Proof(pub(1), { k: priv(1) });
+    expect(() => wallet().planScriptPaths(proof as unknown as Proof[])).toThrow(/array of proofs/);
+    for (const now of [NaN, Infinity, '1700000000' as unknown as number]) {
+      expect(() => wallet().planScriptPaths([proof], { now })).toThrow(/finite/);
+      expect(() => wallet().spendOptions([proof], { now })).toThrow(/finite/);
+    }
+    expect(wallet().spendOptions([proof], { now: 1_700_000_000 })).toHaveLength(1);
+  });
 });

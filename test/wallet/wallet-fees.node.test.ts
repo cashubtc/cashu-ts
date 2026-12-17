@@ -278,6 +278,16 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     expect(wallet.isPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100 })).toBe(true);
   });
 
+  test('names a proof without a secret, rather than calling it a duplicate', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const pr = new PaymentRequest({ id: 'no-secret', unit, amount: 100 });
+    const proofs = proofsTotalling([50, 50]).map(({ secret: _secret, ...rest }) => rest);
+    expect(() => wallet.isPaymentRequestSatisfied(pr, proofs as unknown as Proof[])).toThrow(
+      'Proof at index 0 needs a secret',
+    );
+  });
+
   test('refuses an amount without a unit (NUT-18)', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
