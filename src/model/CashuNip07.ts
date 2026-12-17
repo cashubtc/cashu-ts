@@ -90,8 +90,7 @@ export type CashuNip07Api = {
    * Prefers `nip60.signSecret` (or its older name `signString`), whose reply is checked against the
    * secret's hash and the extension's key, then `signSchnorr` over the hash. Skips proofs that do
    * not list the key, already carry its signature, or are `SIG_ALL` (that message covers the
-   * transaction: use the SigAll package). Blinded (P2BK) keys never match. v3 proofs pass through
-   * untouched.
+   * transaction). Blinded (P2BK) keys never match. v3 proofs pass through untouched.
    */
   signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
   /**

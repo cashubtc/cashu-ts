@@ -211,6 +211,7 @@ export {
   getP2PKExpectedWitnessPubkeys,
   getP2PKSigFlag,
   getP2PKWitnessSignatures,
+  buildP2PKSigAllMessageV0,
   signP2PKProofs,
   signP2PKProof,
   hasP2PKSignedProof,
@@ -363,12 +364,6 @@ export type {
   ResponseMeta,
   WSCloseEvent,
 } from './transport';
-export {
-  SigAll,
-  type SigAllApi,
-  type SigAllDigests,
-  type SigAllSigningPackage,
-} from './model/SigAll';
 export {
   CashuNip07,
   type CashuNip07Api,

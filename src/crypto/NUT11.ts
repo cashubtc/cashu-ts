@@ -1066,14 +1066,12 @@ export function assertSigAllInputs(inputs: Array<Pick<Proof, 'secret'>>): void {
 /**
  * Message aggregation for SIG_ALL (v0, unframed concatenation).
  *
- * NOTE: Use `assertSigAllInputs()` to ensure valid message inputs.
- *
  * @remarks
- * Melt transactions MUST include the quoteId.
+ * Hash it with `computeMessageDigest` for the digest the signing functions take. Melt transactions
+ * MUST include the quoteId. Inputs are not checked: they must be SIG_ALL proofs sharing one lock.
  * @param inputs Array of Proofs (only `secret` and `C` fields required).
- * @param outputs Array of OutputDataLike objects (OutputData, Factory etc).
+ * @param outputs Array of OutputDataLike objects (OutputData, Factory etc), in payload order.
  * @param quoteId Optional. Quote id for Melt transactions.
- * @internal
  */
 export function buildP2PKSigAllMessageV0(
   inputs: Array<Pick<Proof, 'secret' | 'C'>>,
