@@ -1812,7 +1812,7 @@ class Wallet {
       });
       // Plain throws: the catch below falls back to a swap, so none of these is an error.
       const legacy = send.filter((p) => !isBlsKeyset(p.id));
-      if (this.spendOptions(legacy).some((o) => !o.keyPath)) {
+      if (this.spendOptions(legacy).some((o) => !o.canSpendKeyPath)) {
         throw new CTSError('A locked legacy proof requires a swap');
       }
       // Only bearer material can be forwarded to a new holder without a v3 swap.
@@ -2634,7 +2634,7 @@ class Wallet {
    *
    * @remarks
    * Offline, and it changes nothing; one result per proof, in input order. It fails closed: a proof
-   * or leaf it cannot read throws. `spendable` is not sole control (see `soleSpenderUntil`). The
+   * or leaf it cannot read throws. `spendable` is not sole control (see `noOtherSpenderUntil`). The
    * full contract is in `docs-src/wallet_ops/spend_locked.md`.
    * @param opts.privkey Static keys to trial-match, for receiver-keyed proofs and leaf keys.
    * @param opts.now Unix seconds to judge locktimes against. Defaults to the current time.
@@ -2692,7 +2692,7 @@ class Wallet {
     const spends = proofSpendOptions(blsProofs, opts, this._nutrootState());
     for (const [i, proof] of blsProofs.entries()) {
       const spend = spends[i];
-      if (spend.keyPath) continue;
+      if (spend.canSpendKeyPath) continue;
       const open = spend.script.filter((o) => o.satisfiable).sort((a, b) => cost(a) - cost(b))[0];
       if (!open) continue;
       const hashlock = open.leaf.type === 'hashlock';

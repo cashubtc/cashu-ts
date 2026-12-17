@@ -41,35 +41,35 @@ To write a lock, use `CashuLockOptions`. To read a proof, use `spendOptions`. `n
 Reports what this wallet can do with each proof, one result per proof in input order. Offline and changes nothing; use it to triage received proofs, pick a leaf for a script path plan, or show a user why a proof is stuck. Safely handles legacy P2PK/HTLC proofs too.
 
 ```ts
-const [{ spendable, blockedBy, keyPath, script }] = wallet.spendOptions([proof], {
+const [{ spendable, blockedBy, canSpendKeyPath, script }] = wallet.spendOptions([proof], {
   privkey: myStaticPrivkey, // optional: trial-matched against E, blinded keys and leaf keys
   now: 1_712_345_678, // optional: unix seconds for locktime checks, defaults to now
   preimage, // optional: opens the hashlock leaves whose hash it matches
 });
 
 // spendable: the key path or some leaf spends it from what this wallet holds
-// blockedBy: when not, why: 'not-keyed-to-you' | 'locktime' (see availableAt) | 'threshold' | 'preimage' | 'unlisted'
-// keyPath: true when a key-path key is recoverable (bearer k or matched E)
+// blockedBy: when not, why: 'not-keyed-to-you' | 'locktime' (see availableAt) | 'threshold' | 'preimage' | 'unlisted-by-mint'
+// canSpendKeyPath: true when a key-path key is recoverable (bearer k or matched E)
 // keyPathHeldBy: who can sign the key path: 'you' | 'bearer' | 'other' | 'nobody'
-// soleSpenderUntil: unix seconds until which nobody else can spend (0: someone can now)
+// noOtherSpenderUntil: unix seconds until which nobody else can spend (0: someone can now)
 // script: one entry per disclosed leaf, in tree order:
-//   { leafIndex, leaf, keys, satisfiable, blockedBy?, availableAt? }
+//   { leafIndex, leaf, heldKeys, satisfiable, blockedBy?, availableAt? }
 ```
 
 `spendable` and `blockedBy` are the one-line answer, worded for the caller to phrase: `'locktime'` only when a leaf this wallet covers is merely waiting (a stranger's refund leaf is `'not-keyed-to-you'`), `'threshold'` when it holds some but not enough keys, `'not-keyed-to-you'` when none. Per leaf, `satisfiable` is this wallet's own assessment from what it holds and `blockedBy` names the first obstacle: `'locktime'` (see `availableAt`), `'threshold'` (key shortfall), or `'preimage'` (a hashlock leaf whose keys are covered but which the `preimage` option, if any, does not open). The mint judges an `after` leaf against its own clock, so a leaf that unlocked seconds ago may still be refused. A leaf the wallet cannot parse throws rather than reporting as spendable, the same fail-closed rule the receive cascade applies. A disclosed nutroot tree must reconstruct the proof secret before its leaves are evaluated; mismatched metadata or an internal key that is neither disclosed nor recoverable throws.
 
 A leaf that cannot be spent has a `blockedBy` reason. The first one that applies, in this order, is reported:
 
-| Leaf `blockedBy` | Meaning                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------- |
-| `commit`         | a commitment leaf: it binds data and is never a spend path                          |
-| `unknown`        | a leaf version or type cashu-ts does not know, which the mint lists or may list     |
-| `unlisted`       | the mint does not list the leaf type (NUT-10), so nobody can spend through it there |
-| `locktime`       | an `after` leaf that has not opened; see `availableAt`                              |
-| `threshold`      | fewer of the leaf's keys are held than it requires                                  |
-| `preimage`       | a hashlock leaf with its keys covered, waiting on the preimage                      |
+| Leaf `blockedBy`   | Meaning                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `commit`           | a commitment leaf: it binds data and is never a spend path                          |
+| `unknown`          | a leaf version or type cashu-ts does not know, which the mint lists or may list     |
+| `unlisted-by-mint` | the mint does not list the leaf type (NUT-10), so nobody can spend through it there |
+| `locktime`         | an `after` leaf that has not opened; see `availableAt`                              |
+| `threshold`        | fewer of the leaf's keys are held than it requires                                  |
+| `preimage`         | a hashlock leaf with its keys covered, waiting on the preimage                      |
 
-The proof's own `blockedBy` is one of `locktime`, `unlisted`, `preimage`, `threshold` or `not-keyed-to-you`.
+The proof's own `blockedBy` is one of `locktime`, `unlisted-by-mint`, `preimage`, `threshold` or `not-keyed-to-you`.
 
 A legacy proof reports in the same shape. A NUT-11 P2PK or HTLC lock reads as a main leaf (`threshold` or `hashlock`) and, given a locktime, its refund path as an `after` leaf at index 1; keys match across parity, so an x-only import (any nostr key) is found under either prefix, and a blinded (P2BK) key through `p2pk_e`. An unlocked bearer proof is `keyPath: true` with no leaves, since it spends with no witness at all. An unknown NUT-10 kind throws, as does a malformed NUT-10 secret or NUT-11 tag (a non-integer `n_sigs`, or a scalar tag with more than one value), and a v3 keyset proof whose secret is not a point. So a wallet receiving mixed proofs asks one question of each, with no `isBlsKeyset` branch of its own.
 
@@ -84,8 +84,8 @@ Pass the same `privkey` and `preimage` to `receive` or `send` and whatever repor
 
 `spendable` says you can spend a proof, not that you alone can. Two fields report who else can, for a wallet that keeps a proof instead of swapping it (eg an offline receive):
 
-- `soleSpenderUntil`: unix seconds until which no other party can spend. `0` means someone can now: a bearer proof, a key path someone else holds, or a leaf they can satisfy that has no locktime (including a hashlock, whose preimage may already be known). Otherwise it is the earliest `after` leaf they can satisfy, or `Number.MAX_SAFE_INTEGER` when no other party has a spend path. It is always a number, so one comparison is the whole check. On a pre-v3 proof, a signature the proof already carries counts for the other parties, as a NUT-11 signature can be reused; one you gave out that is not on the proof cannot be seen.
-- A leaf of a version or type cashu-ts does not know (eg one a later NUT defines) is reported as `leaf: { type: 'unknown', version, leafType }` and is never satisfiable here. When the mint does not list its type nobody can spend through it, so it reports `blockedBy: 'unlisted'` and the rest of the proof reads as if it were absent. When the mint lists it, or no mint info is loaded, it reports `blockedBy: 'unknown'` and `soleSpenderUntil` is `0`. The answer follows the mint's list as loaded, which a mint can extend later.
+- `noOtherSpenderUntil`: unix seconds until which no other party can spend. `0` means someone can now: a bearer proof, a key path someone else holds, or a leaf they can satisfy that has no locktime (including a hashlock, whose preimage may already be known). Otherwise it is the earliest `after` leaf they can satisfy, or `Number.MAX_SAFE_INTEGER` when no other party has a spend path. It is always a number, so one comparison is the whole check. On a pre-v3 proof, a signature the proof already carries counts for the other parties, as a NUT-11 signature can be reused; one you gave out that is not on the proof cannot be seen.
+- A leaf of a version or type cashu-ts does not know (eg one a later NUT defines) is reported as `leaf: { type: 'unknown', version, leafType }` and is never satisfiable here. When the mint does not list its type nobody can spend through it, so it reports `blockedBy: 'unlisted-by-mint'` and the rest of the proof reads as if it were absent. When the mint lists it, or no mint info is loaded, it reports `blockedBy: 'unknown'` and `noOtherSpenderUntil` is `0`. The answer follows the mint's list as loaded, which a mint can extend later.
 - `keyPathHeldBy`: `'you'` for a receiver-keyed proof matched to one of your keys, `'bearer'` for a `k` that travels with the proof or an unlocked pre-v3 secret, `'other'` for a key not derived from the keys you passed, `'nobody'` for a NUMS key or a legacy lock. `'other'` is judged from `privkey` alone: a receiver-keyed proof checked without its key, or an aggregated key you cosign, also reads as `'other'`.
 
 A bearer proof spends for whoever has it, so it reports `0`: a received bearer proof is its sender's to race until you swap it. Only you know where a proof came from, so the wallet cannot tell a bearer proof it made itself from a received one: `keyPathHeldBy: 'bearer'` marks both, for a caller that tracks provenance and wants to exempt its own.
@@ -96,7 +96,7 @@ The policy is yours. A wallet that swaps on receive needs neither field; one tha
 const horizon = Math.floor(Date.now() / 1000) + 3600;
 const safeToHold = wallet
   .spendOptions(proofs, { privkey: [myStaticPrivkey] })
-  .every((o) => o.spendable && o.soleSpenderUntil >= horizon);
+  .every((o) => o.spendable && o.noOtherSpenderUntil >= horizon);
 ```
 
 ## Key path: receiving is the sweep

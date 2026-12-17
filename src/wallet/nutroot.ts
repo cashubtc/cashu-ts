@@ -295,7 +295,7 @@ function scriptOptions(
 ): LeafSpendOption[] {
   return leaves.map((leaf, leafIndex) => {
     if (leaf.type === 'commit') {
-      return { leafIndex, leaf, keys: [], satisfiable: false, blockedBy: 'commit' };
+      return { leafIndex, leaf, heldKeys: [], satisfiable: false, blockedBy: 'commit' };
     }
     if (leaf.type === 'unknown') {
       // NUT-10: a mint treats a leaf type it does not list as unsatisfiable. With no list loaded
@@ -305,9 +305,9 @@ function scriptOptions(
       return {
         leafIndex,
         leaf: { type: 'unknown', version, leafType },
-        keys: [],
+        heldKeys: [],
         satisfiable: false,
-        blockedBy: unlisted ? 'unlisted' : 'unknown',
+        blockedBy: unlisted ? 'unlisted-by-mint' : 'unknown',
       };
     }
     // One hit per leaf key slot: the same private key supplied twice is still one signer.
@@ -318,13 +318,13 @@ function scriptOptions(
       // Report the on-tree key, never the recovered scalar: this surface is for
       // planning and diagnostics, which apps log and store.
       .map(({ keyIndex, blinded }) => ({ keyIndex, pubkey: leaf.keys[keyIndex], blinded }));
-    const option: LeafSpendOption = { leafIndex, leaf, keys, satisfiable: false };
+    const option: LeafSpendOption = { leafIndex, leaf, heldKeys: keys, satisfiable: false };
     if (leaf.type === 'after') option.availableAt = leaf.time;
     // Order matters: a locktime is absolute; then too few keys held, which the leaf itself does
     // not show; a hashlock's preimage need is readable off leaf.type, so it reports last.
     // NUT-00: a disclosed leaf counts only when the mint lists its type.
     if (listed && !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type]))) {
-      option.blockedBy = 'unlisted';
+      option.blockedBy = 'unlisted-by-mint';
     } else if (leaf.type === 'after' && now < leaf.time) {
       option.blockedBy = 'locktime';
     } else if (keys.length < leaf.n) {
@@ -355,22 +355,22 @@ function withVerdict(
       o.blockedBy === 'unknown' ||
       (o.leaf.type !== 'commit' &&
         o.leaf.type !== 'unknown' &&
-        o.blockedBy !== 'unlisted' &&
-        o.leaf.keys.length - o.keys.filter((k) => !exposed?.(k.pubkey)).length >= o.leaf.n),
+        o.blockedBy !== 'unlisted-by-mint' &&
+        o.leaf.keys.length - o.heldKeys.filter((k) => !exposed?.(k.pubkey)).length >= o.leaf.n),
   );
   const opens = foreign.map((o) => o.availableAt ?? 0);
   // A key path another party holds spends at any time (NUT-00 receive check 2), and a bearer key
   // is anyone's who has seen the proof.
   if (keyPathHeldBy === 'other' || keyPathHeldBy === 'bearer') opens.push(0);
   const base = {
-    keyPath,
+    canSpendKeyPath: keyPath,
     keyPathHeldBy,
-    soleSpenderUntil: Math.min(...opens, Number.MAX_SAFE_INTEGER),
+    noOtherSpenderUntil: Math.min(...opens, Number.MAX_SAFE_INTEGER),
     script,
   };
   if (keyPath || script.some((o) => o.satisfiable)) return { ...base, spendable: true };
   const covered = (o: LeafSpendOption) =>
-    o.leaf.type !== 'commit' && o.leaf.type !== 'unknown' && o.keys.length >= o.leaf.n;
+    o.leaf.type !== 'commit' && o.leaf.type !== 'unknown' && o.heldKeys.length >= o.leaf.n;
   const stuck = { ...base, spendable: false };
   // A locktime counts only on a leaf this wallet otherwise covers: a stranger's refund leaf is
   // not "unlocks later".
@@ -379,11 +379,11 @@ function withVerdict(
     const availableAt = Math.min(...waiting.map((o) => o.availableAt as number));
     return { ...stuck, blockedBy: 'locktime', availableAt };
   }
-  if (script.some((o) => o.blockedBy === 'unlisted' && covered(o))) {
-    return { ...stuck, blockedBy: 'unlisted' };
+  if (script.some((o) => o.blockedBy === 'unlisted-by-mint' && covered(o))) {
+    return { ...stuck, blockedBy: 'unlisted-by-mint' };
   }
   if (script.some((o) => o.blockedBy === 'preimage')) return { ...stuck, blockedBy: 'preimage' };
-  if (script.some((o) => o.keys.length > 0)) return { ...stuck, blockedBy: 'threshold' };
+  if (script.some((o) => o.heldKeys.length > 0)) return { ...stuck, blockedBy: 'threshold' };
   return { ...stuck, blockedBy: 'not-keyed-to-you' };
 }
 

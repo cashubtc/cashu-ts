@@ -75,7 +75,7 @@ const signaturesOf = (proof: Proof) =>
 const option = (over: Partial<LeafSpendOption>): LeafSpendOption => ({
   leafIndex: 0,
   leaf: LEAF,
-  keys: [],
+  heldKeys: [],
   satisfiable: false,
   blockedBy: 'threshold',
   ...over,
@@ -270,7 +270,7 @@ describe('CashuNip07', () => {
     expect(CashuNip07.completesLeaf(option({ blockedBy: 'locktime' }), PUB)).toBe(false);
     expect(
       CashuNip07.completesLeaf(
-        option({ keys: [{ keyIndex: 0, pubkey: PUB, blinded: false }] }),
+        option({ heldKeys: [{ keyIndex: 0, pubkey: PUB, blinded: false }] }),
         PUB,
       ),
     ).toBe(false); // already held
@@ -282,7 +282,7 @@ describe('CashuNip07', () => {
     expect(CashuNip07.completesLeaf(option({ leaf: twoOfThree }), PUB)).toBe(false); // two short
     expect(
       CashuNip07.completesLeaf(
-        option({ leaf: twoOfThree, keys: [{ keyIndex: 1, pubkey: OTHER, blinded: false }] }),
+        option({ leaf: twoOfThree, heldKeys: [{ keyIndex: 1, pubkey: OTHER, blinded: false }] }),
         PUB,
       ),
     ).toBe(true);

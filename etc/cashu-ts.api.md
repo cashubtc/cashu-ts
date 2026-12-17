@@ -1051,13 +1051,13 @@ export type KeysetPair = {
 export type LeafSpendOption = {
     leafIndex: number;
     leaf: NutrootLeaf | NutrootUnknownLeaf;
-    keys: Array<{
+    heldKeys: Array<{
         keyIndex: number;
         pubkey: string;
         blinded: boolean;
     }>;
     satisfiable: boolean;
-    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted' | 'unknown';
+    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted-by-mint' | 'unknown';
     availableAt?: number;
 };
 
@@ -2267,12 +2267,12 @@ export type ProofLike = Omit<Proof, 'amount'> & {
 
 // @public
 export type ProofSpendOptions = {
-    keyPath: boolean;
+    canSpendKeyPath: boolean;
     keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
-    soleSpenderUntil: number;
+    noOtherSpenderUntil: number;
     script: LeafSpendOption[];
     spendable: boolean;
-    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';
+    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted-by-mint';
     availableAt?: number;
 };
 
