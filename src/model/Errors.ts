@@ -130,7 +130,7 @@ export class UnknownKeysetError extends CTSError {
  *
  * @remarks
  * The inputs are spent and the payment stands. `cause` says which recovery applies: a keyset that
- * can be loaded (see `keyChain.ensureKeysetKeys`) rebuilds from `outputData` and the quote's
+ * can be loaded (see `wallet.ensureOperableKeysets`) rebuilds from `outputData` and the quote's
  * `change` signatures via `wallet.createMeltChangeProofs()`. Anything else, eg invalid DLEQ or a
  * signature count mismatch, needs a NUT-09 restore on a seeded wallet. `outputData` and `quote` are
  * non-enumerable, so read them directly; a spread or `JSON.stringify` of the error will not carry

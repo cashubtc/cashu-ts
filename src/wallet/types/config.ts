@@ -156,7 +156,7 @@ export type OutputType =
  *       send: { type: 'random', denominations: [1, 2] },
  *       keep: { type: 'deterministic', counter: 0 },
  *     };
- *     await wallet.send(3, proofs, config, { includeFees: true });
+ *     await wallet.send(3, proofs, { includeFees: true }, config);
  */
 export interface OutputConfig {
   send: OutputType;

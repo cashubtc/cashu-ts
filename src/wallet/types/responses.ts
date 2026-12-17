@@ -9,8 +9,7 @@ export type MeltProofsResponse<
   TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse,
 > = {
   /**
-   * If false, the proofs have not been invalidated and the payment can be tried later again with
-   * the same proofs.
+   * The melt quote, updated with the mint's response.
    */
   quote: TQuote;
   /**
