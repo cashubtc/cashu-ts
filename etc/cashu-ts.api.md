@@ -1675,6 +1675,7 @@ export type MintQuoteBolt11Response = MintQuoteBaseResponse & {
 export type MintQuoteBolt12Request = MintQuoteBaseRequest & {
     amount?: AmountLike;
     description?: string;
+    pubkey: string;
 };
 
 // @public

@@ -16,6 +16,10 @@ export type MintQuoteBolt12Request = MintQuoteBaseRequest & {
    * Optional. Description for the invoice.
    */
   description?: string;
+  /**
+   * Public key the quote is locked to. NUT-25 requires it.
+   */
+  pubkey: string;
 };
 
 /**

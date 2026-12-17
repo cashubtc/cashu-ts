@@ -452,6 +452,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
       expiry: null,
       amount_paid: 21,
       amount_issued: 21,
+      pubkey: '02abcd',
     };
     const { req, calls } = makeRequestSpy(response);
     const mint = new Mint(mintUrl, { customRequest: req });

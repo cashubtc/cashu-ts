@@ -678,6 +678,7 @@ describe('Mint normalization', () => {
           amount_issued: 0,
           state: 'PAID',
           expiry: 123,
+          pubkey: '02abcd',
         },
       ];
     }) as RequestFn;

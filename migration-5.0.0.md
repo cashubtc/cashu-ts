@@ -1278,6 +1278,12 @@ await mint.getKeys(undefined, { customRequest: myRequestFn });
 
 ---
 
+## Low-level `Mint` BOLT12 and onchain mint quotes need a lock key
+
+`MintQuoteBolt12Request.pubkey` is required, as NUT-25 has it. `Mint.createMintQuoteBolt12` and `createMintQuoteOnchain` throw without one, and a BOLT12 or onchain mint quote response with no `pubkey` is refused. `Wallet` already required the key, so wallet-level calls are unchanged.
+
+---
+
 ## `Mint.getInfo()` returns the wire response
 
 `Mint.getInfo()` used to normalize the `/v1/info` response before returning it: `method_name` was derived when the mint sent none, and omitted `min_amount`/`max_amount` were coerced to `null`. It now returns the response exactly as the mint sent it, so those fields can be `null` or absent. `SwapMethod` declares all three optional now, matching the wire; code that read them without a null check no longer compiles.
