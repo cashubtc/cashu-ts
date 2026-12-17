@@ -3107,7 +3107,9 @@ export class Wallet {
     }): boolean;
     get keyChain(): KeyChain;
     get keysetId(): string;
-    loadMint(forceRefresh?: boolean, opts?: AbortOptions): Promise<void>;
+    loadMint(options?: boolean | (AbortOptions & {
+        forceRefresh?: boolean;
+    })): Promise<void>;
     loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void;
     // (undocumented)
     get logger(): Logger;

@@ -97,7 +97,7 @@ describe('constructor mutants', () => {
     const fetchInfo = vi.spyOn(wallet.mint, 'fetchMintInfo');
     const ac = new AbortController();
     ac.abort();
-    await expect(wallet.loadMint(false, { signal: ac.signal })).rejects.toThrow(CallerAbortError);
+    await expect(wallet.loadMint({ signal: ac.signal })).rejects.toThrow(CallerAbortError);
     expect(fetchInfo).not.toHaveBeenCalled();
   });
 

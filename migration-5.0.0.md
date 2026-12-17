@@ -1304,7 +1304,7 @@ Code that already null-checks those fields, or persists the response for `new Mi
 
 ## `Mint.getLazyMintInfo()` removed; use `Mint.fetchMintInfo()`
 
-`fetchMintInfo` returns the cached `MintInfo` as `getLazyMintInfo` did, and `forceRefresh: true` refetches over it. `Wallet.loadMint()` now goes through it too, so it reuses info the `Mint` already holds (eg a `Mint` shared between wallets, or one seeded with `setMintInfo`). Call `loadMint(true)` for a fresh fetch.
+`fetchMintInfo` returns the cached `MintInfo` as `getLazyMintInfo` did, and `forceRefresh: true` refetches over it. `Wallet.loadMint()` now goes through it too, so it reuses info the `Mint` already holds (eg a `Mint` shared between wallets, or one seeded with `setMintInfo`). Call `loadMint(true)` for a fresh fetch, or `loadMint({ forceRefresh: true, signal })` to pass an abort signal with it.
 
 ```ts
 // Before
