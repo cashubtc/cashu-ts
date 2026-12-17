@@ -283,6 +283,9 @@ export function buildNutrootSecret(internalKeyHex: string, leaves: NutrootLeaf[]
 };
 
 // @public
+export function buildP2PKSigAllMessageV0(inputs: Array<Pick<Proof, 'secret' | 'C'>>, outputs: Array<Pick<OutputDataLike, 'blindedMessage'>>, quoteId?: string): string;
+
+// @public
 export function bytesToHex(bytes: Uint8Array): string;
 
 // @public
@@ -2790,39 +2793,6 @@ export function sha256(message: Uint8Array): Uint8Array;
 export interface SharedOutputTypeProps {
     denominations?: AmountLike[];
 }
-
-// @public (undocumented)
-export const SigAll: SigAllApi;
-
-// @public
-export type SigAllApi = {
-    computeDigests: (inputs: Array<Pick<Proof, 'secret' | 'C'>>, outputs: SerializedBlindedMessage[], quoteId?: string) => SigAllDigests;
-    createSwapPackage: (preview: SwapPreview) => SigAllSigningPackage;
-    createMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(preview: MeltPreview<TQuote>) => SigAllSigningPackage;
-    serializePackage: (pkg: SigAllSigningPackage) => string;
-    deserializePackage: (input: string) => SigAllSigningPackage;
-    signPackage: (pkg: SigAllSigningPackage, privkey: string) => SigAllSigningPackage;
-    signDigest: (hexDigest: string, privkey: string) => string;
-    mergeSwapPackage: (pkg: SigAllSigningPackage, preview: SwapPreview) => SwapPreview;
-    mergeMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(pkg: SigAllSigningPackage, preview: MeltPreview<TQuote>) => MeltPreview<TQuote>;
-};
-
-// @public
-export type SigAllDigests = {
-    v0: string;
-};
-
-// @public
-export type SigAllSigningPackage = {
-    version: 'sigallA';
-    type: 'swap' | 'melt';
-    quote?: string;
-    inputs: Array<Pick<Proof, 'secret' | 'C'>>;
-    outputs: SerializedBlindedMessage[];
-    witness?: {
-        signatures: string[];
-    };
-};
 
 // @public (undocumented)
 export type SigFlag = (typeof SigFlags)[keyof typeof SigFlags];

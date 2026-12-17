@@ -4,7 +4,6 @@ import {
   Amount,
   KeyChain,
   ScriptPath,
-  SigAll,
   MeltQuoteState,
   Mint,
   OutputData,
@@ -361,7 +360,6 @@ describe('an output B_ that is not lowercase hex is refused before the mint is c
       { type: 'custom', data: outputs(15) },
     );
     const badSwap = { ...swap, keepOutputs: uppercased(outputs(15)) };
-    expect(() => SigAll.createSwapPackage(badSwap)).toThrow(refused);
     expect(() => ScriptPath.createSwapPackage(badSwap, [])).toThrow(refused);
   });
 

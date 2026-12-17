@@ -415,8 +415,8 @@ const message = buildP2PKSigAllMessageV0(inputs, outputs, quoteId);
 signP2PKProofs(proofs, privkey, logger, message);
 isP2PKSpendAuthorised(proof, logger, message);
 
-// After: `outputs` are the blinded messages
-const { v0: digest } = SigAll.computeDigests(inputs, outputs, quoteId);
+// After
+const digest = computeMessageDigest(buildP2PKSigAllMessageV0(inputs, outputs, quoteId));
 signP2PKProofs(proofs, privkey, logger, digest);
 isP2PKSpendAuthorised(proof, logger, digest);
 ```
@@ -1079,42 +1079,27 @@ const { proofs } = wallet.decodeToken(token);
 
 ---
 
-## SIG_ALL signing packages no longer carry digests
+## SIG_ALL signing packages removed
 
-`SigAll` is `@experimental`, so this changes without a deprecation cycle.
+`SigAll` and its types (`SigAllApi`, `SigAllDigests`, `SigAllSigningPackage`) are removed. They were `@experimental`, and the `sigallA` package format belongs to pre-v3 keysets only: a v3 keyset co-signs through [`ScriptPath`](./docs-src/wallet_ops/script_path.md) packages.
 
-The signing package no longer transports the digests to be signed. `SigAllSigningPackage.digests` is removed, and `signPackage` recomputes them from the package's own `inputs`, `outputs` and `quote`, so a signer only ever signs what the package shows. `deserializePackage` therefore drops its options argument: with nothing carried, there is nothing to validate against, and `validateDigest` has no meaning.
-
-`SigAllDigests` changes shape at the same time, from a `legacy`/`current` pair to a single `v0` field naming the transcript version it belongs to (the unframed concatenation format, CDK >= 0.14.0 and Nutshell > 0.20.2).
+`Wallet` still signs a pre-v3 `SIG_ALL` transaction with the keys it is given. To keep co-signing one across devices, copy `src/model/SigAll.ts` from the `v4-dev` branch into your project.
 
 ### Migration
 
 ```ts
 // Before
-const pkg = SigAll.deserializePackage(input, { validateDigest: true });
-const digest = pkg.digests.current;
+const { v0: digest } = SigAll.computeDigests(inputs, outputs, quoteId);
 
 // After
-const pkg = SigAll.deserializePackage(input);
-const digest = SigAll.computeDigests(pkg.inputs, pkg.outputs, pkg.quote).v0;
+const digest = computeMessageDigest(
+  buildP2PKSigAllMessageV0(
+    inputs,
+    outputs.map((blindedMessage) => ({ blindedMessage })),
+    quoteId,
+  ),
+);
 ```
-
-Callers that only round-trip packages through `serializePackage`/`deserializePackage` and sign with `signPackage` need no change: digests were an implementation detail of the transport and are now derived where they are used.
-
----
-
-## SIG_ALL `extract*Package` renamed to `create*Package`
-
-`SigAll` is `@experimental`, so this changes without a deprecation cycle. The package is built from the preview, so the verb is now `create`, matching the v3 `ScriptPath` packages.
-
-```ts
-// Before
-const pkg = SigAll.extractSwapPackage(preview);
-// After
-const pkg = SigAll.createSwapPackage(preview);
-```
-
-`extractMeltPackage` is now `createMeltPackage` the same way.
 
 ---
 

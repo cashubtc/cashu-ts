@@ -29,7 +29,7 @@ const pubkey = await CashuNip07.pubkey(nostr); // 02-prefixed, as locks list it
 const signed = await CashuNip07.signP2PK(nostr, proofs);
 ```
 
-Adds the extension's signature to every `SIG_INPUTS` proof that lists its key and does not already carry its signature. `nip60.signSecret` (or its older name `signString`) is preferred, and its reply is checked against the secret's hash and the extension's key; `signSchnorr` over the hash is the fallback. `SIG_ALL` proofs are skipped (that message covers the transaction: use the SigAll package), blinded (P2BK) keys never match, and v3 proofs pass through untouched, so one call serves a mixed token.
+Adds the extension's signature to every `SIG_INPUTS` proof that lists its key and does not already carry its signature. `nip60.signSecret` (or its older name `signString`) is preferred, and its reply is checked against the secret's hash and the extension's key; `signSchnorr` over the hash is the fallback. `SIG_ALL` proofs are skipped (that message covers the transaction), blinded (P2BK) keys never match, and v3 proofs pass through untouched, so one call serves a mixed token.
 
 ## Nutroot proofs (v3 keysets): `completesLeaf` and `cosign`
 
