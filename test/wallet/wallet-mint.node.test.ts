@@ -2870,6 +2870,11 @@ describe('generic mint/melt methods', () => {
       expect(response.change[0]).toMatchObject({ amount: Amount.from(1), id: '00bd033559de27d0' });
       // outputData is empty when change came back immediately — no recovery needed.
       expect(response.outputData).toEqual([]);
+
+      // A quote revived from JSON carries its amounts as strings.
+      const revived = JSON.parse(JSON.stringify(meltQuote)) as MeltQuoteOnchainResponse;
+      const again = await wallet.meltProofsOnchain(revived, proofsToSend, 1);
+      expect(again.quote.state).toBe(MeltQuoteState.PAID);
     });
 
     test('meltProofsOnchain rejects unknown fee_index option', async () => {

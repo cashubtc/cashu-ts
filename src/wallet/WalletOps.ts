@@ -916,7 +916,10 @@ export class MintBuilder<
     // BOLT 11
     if (this.method === 'bolt11') {
       const raw = this.quote as string | MintQuoteBolt11Response;
-      const quote = typeof raw === 'string' ? await this.wallet.checkMintQuoteBolt11(raw) : raw;
+      const quote =
+        typeof raw === 'string'
+          ? await this.wallet.checkMintQuoteBolt11(raw, { signal: this.config.signal })
+          : raw;
       assertQuoteUnit(quote, this.wallet.unit, this.wallet.logger);
       return this.wallet.prepareMint(
         this.method,
