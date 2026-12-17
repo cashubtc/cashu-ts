@@ -945,6 +945,25 @@ describe('requestTokens', () => {
       // The quote no key matches waits for its package; the other is signed.
       expect(batch.signatures?.[0]).toBeNull();
       expect(batch.signatures?.[1]).toMatch(/^[0-9a-f]{128}$/);
+      // A malformed key is an error, not a quote left for the package or the callback.
+      const entries = [{ amount: 1, quote: lockedQuote() }];
+      await expect(
+        wallet.prepareBatchMint('bolt11', entries, {
+          privkey: 'not-hex',
+          deferQuoteSignatures: true,
+        }),
+      ).rejects.toThrow(/hex/i);
+      const sign = vi.fn(async () => '00'.repeat(64));
+      await expect(
+        wallet.prepareMint('bolt11', 1, lockedQuote(), { privkey: 'not-hex', sign }),
+      ).rejects.toThrow(/hex/i);
+      expect(sign).not.toHaveBeenCalled();
+      // An empty key list is no key: refused before any counter is reserved.
+      const onCountersReserved = vi.fn();
+      await expect(
+        wallet.prepareBatchMint('bolt11', entries, { privkey: [], onCountersReserved }),
+      ).rejects.toThrow(/Can not sign locked quotes/);
+      expect(onCountersReserved).not.toHaveBeenCalled();
     });
 
     // A pre-v3 keyset beside the v3 one, so custom outputs can name a keyset the wallet did not
