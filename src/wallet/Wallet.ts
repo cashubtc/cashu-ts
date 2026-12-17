@@ -9,7 +9,6 @@ import { type AuthProvider } from '../auth/AuthProvider';
 import {
   schnorrSignDigest,
   schnorrVerifyDigest,
-  signMintQuote,
   findSigningKey,
   signP2PKProofs as cryptoSignP2PKProofs,
   hashToCurveHex,
@@ -29,7 +28,7 @@ import {
 // Internal transitional fallback — not part of crypto/index.ts
 import { getPubKeyFromPrivKey, isValidSecpPubkey, normalizeSecpPubkey } from '../crypto/curve_secp';
 import { serializeWitnessForMint } from '../crypto/NUT11';
-import { mintQuoteDigest, signMintQuoteLegacy } from '../crypto/NUT20';
+import { mintQuoteDigest } from '../crypto/NUT20';
 import {
   NUTROOT_NUMS_KEY,
   type KeyTrialCache,
@@ -192,6 +191,8 @@ const AFTER_LEAF_CLOCK_MARGIN_S = 60;
 
 // NUT-20 "Signature for mint request invalid"
 const MINT_QUOTE_SIGNATURE_INVALID_CODE = 20008;
+const BATCH_QUOTES_UNSIGNABLE =
+  'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)';
 
 /**
  * The complete-step options a one-shot send or receive config implies.
@@ -3874,7 +3875,6 @@ class Wallet {
     // Sign whenever a privkey or sign callback is provided — quote.pubkey may be absent if only
     // the quote ID was stored, but the caller still needs to produce a NUT-20 signature
     let signature: string | undefined;
-    let legacySignature: string | undefined;
     // The key is caller state, passed in config; nothing is recovered implicitly
     // (recoverQuoteLockKey is the explicit tool for a seeded wallet that lost it).
     const sign = config?.sign;
@@ -3934,11 +3934,6 @@ class Wallet {
       }
       if (signingKey) {
         signature = schnorrSignDigest(request.digest, signingKey);
-        // Keep a legacy (pre nuts#375) signature over the same outputs as a fallback for
-        // not-yet-upgraded mints — see completeMint(). Never on v3 keysets.
-        if (!v3) {
-          legacySignature = signMintQuoteLegacy(signingKey, resolvedQuote.quote, blindedMessages);
-        }
       } else {
         signature = await sign!(request);
         // A wrong signer fails here, not at the mint; without a quote pubkey there is nothing
@@ -3956,33 +3951,23 @@ class Wallet {
       quote: resolvedQuote,
       outputData: outputs,
       signature,
-      legacySignature,
       ...this.previewMint(),
     };
   }
 
   /**
-   * Send a mint request, retrying with the legacy NUT-20 signature for legacy mints.
-   *
-   * TODO: Remove this compat shim when legacy message support is dropped.
+   * Runs a mint request, logging the likely cause when the mint refuses the quote signature.
    */
-  private async withLegacyQuoteSigFallback(
-    hasLegacySignature: boolean,
+  private async withQuoteSignatureHint(
     attempt: () => Promise<MintResponse>,
-    retryWithLegacySignature: () => Promise<MintResponse>,
   ): Promise<MintResponse> {
     try {
       return await attempt();
     } catch (e) {
-      if (
-        hasLegacySignature &&
-        isMintOperationError(e) &&
-        e.code === MINT_QUOTE_SIGNATURE_INVALID_CODE
-      ) {
+      if (isMintOperationError(e) && e.code === MINT_QUOTE_SIGNATURE_INVALID_CODE) {
         this._logger.warn(
-          'Mint rejected the amended NUT-20 quote signature (20008); retrying with the legacy message.',
+          'Mint rejected the NUT-20 quote signature (20008). A mint older than Nutshell 0.20.3 or CDK 0.18.0 expects a message cashu-ts no longer signs.',
         );
-        return retryWithLegacySignature();
       }
       throw e;
     }
@@ -4003,20 +3988,15 @@ class Wallet {
     opts?: CompleteMintOptions,
   ): Promise<Proof[]> {
     this.assertPreviewMint(mintPreview);
-    const { quote, outputData, method, signature, legacySignature } = mintPreview;
+    const { quote, outputData, method, signature } = mintPreview;
     this.assertUniqueOutputSecrets(outputData);
     const request: MintRequest = {
       quote: quote.quote,
       outputs: outputsForWire(outputData),
       ...(signature !== undefined ? { signature } : {}),
     };
-    // TODO: Remove legacy message support
     const { signatures } = await this.withStaleKeysetRepair(() =>
-      this.withLegacyQuoteSigFallback(
-        legacySignature !== undefined,
-        () => this.mint.mint(method, request, opts),
-        () => this.mint.mint(method, { ...request, signature: legacySignature }, opts),
-      ),
+      this.withQuoteSignatureHint(() => this.mint.mint(method, request, opts)),
     );
     this.failIf(
       signatures.length !== outputData.length,
@@ -4032,6 +4012,138 @@ class Wallet {
     return mapInChunks(outputData, (d, i) =>
       d.toProof(signatures[i], this.keysetForSignature(signatures[i].id)),
     );
+  }
+
+  /**
+   * Validates a batch's quotes and reads back, in one request, those that are not a full mint
+   * response (as `prepareMint` does for one quote).
+   */
+  private async resolveBatchMintQuotes<TQuote extends Pick<MintQuoteBaseResponse, 'quote'>>(
+    method: string,
+    entries: Array<{ amount: AmountLike; quote: TQuote & Partial<MintQuoteBaseResponse> }>,
+    signal?: AbortSignal,
+  ): Promise<Array<{ amount: AmountLike; quote: TQuote & Partial<MintQuoteBaseResponse> }>> {
+    const unresolved: string[] = [];
+    for (const entry of entries) {
+      this.failIf(
+        typeof entry.quote !== 'object' || entry.quote === null,
+        `prepareBatchMint: expected a quote object, not a string ID. Pass { quote: id } and the wallet reads it from the mint.`,
+      );
+      this.failIf(
+        typeof entry.quote.quote !== 'string' || entry.quote.quote.length === 0,
+        'prepareBatchMint: every quote needs its id',
+      );
+      if (
+        entry.quote.unit != null &&
+        entry.quote.amount_paid != null &&
+        entry.quote.amount_issued != null
+      ) {
+        assertQuoteUnit(entry.quote, this.unit, this._logger);
+      } else {
+        unresolved.push(entry.quote.quote);
+      }
+    }
+    if (unresolved.length === 0) return entries;
+    const fetched = new Map<string, MintQuoteBaseResponse>();
+    for (const quote of await this.checkMintQuoteBatch<MintQuoteBaseResponse>(
+      method,
+      [...new Set(unresolved)],
+      { signal },
+    )) {
+      assertQuoteUnit(quote, this.unit, this._logger);
+      fetched.set(quote.quote, quote);
+    }
+    // As in prepareMint, the mint's values win and the caller's own fields survive.
+    return entries.map((entry) => {
+      const resolved = fetched.get(entry.quote.quote);
+      return resolved ? { ...entry, quote: { ...entry.quote, ...definedOnly(resolved) } } : entry;
+    });
+  }
+
+  /**
+   * Signs a batch's locked quotes over all its outputs (NUT-29), in quote order.
+   *
+   * @remarks
+   * A quote is signed by the `privkey` that matches its lock key, else by the `sign` callback. An
+   * entry is `null` for an unlocked quote, and for a v3 quote left to a signing package
+   * (`deferQuoteSignatures`).
+   */
+  private async signBatchMintQuotes(
+    quotes: Array<Pick<MintQuoteBaseResponse, 'quote'> & Partial<MintQuoteBaseResponse>>,
+    amounts: Amount[],
+    outputs: SerializedBlindedMessage[],
+    config?: MintProofsConfig,
+  ): Promise<Array<string | null>> {
+    const privkeys = config?.privkey ? [config.privkey].flat() : [];
+    const sign = config?.sign;
+    const v3 = this.mintsOntoV3(outputs);
+    // Only a v3 quote has a signing package to wait for.
+    const defer = v3 && !!config?.deferQuoteSignatures;
+    this.failIf(
+      !defer && privkeys.length === 0 && !sign && quotes.some((q) => q.pubkey),
+      BATCH_QUOTES_UNSIGNABLE,
+    );
+
+    // NUT-10: a v3 batch is one transaction, and each quote signs its own input digest.
+    let transaction: ReturnType<typeof inputsForPayload> | undefined;
+    if (v3) {
+      // NUT-29: every quote of a v3 batch is a signing input, so none may be unlocked.
+      const unlocked = quotes.findIndex((q) => !q.pubkey);
+      this.failIf(
+        unlocked >= 0,
+        `prepareBatchMint: quote #${unlocked + 1} is unlocked; every quote minting onto a v3 keyset must be locked`,
+      );
+      transaction = inputsForPayload({
+        mintQuotes: quotes.map((q, i) => ({
+          quoteId: q.quote,
+          amount: amounts[i],
+          lockKey: q.pubkey!,
+          issued: q.amount_issued!,
+        })),
+        outputs,
+      });
+    }
+
+    const signatures: Array<string | null> = [];
+    for (const [i, quote] of quotes.entries()) {
+      if (!quote.pubkey) {
+        if (privkeys.length > 0) {
+          this._logger.warn(
+            `prepareBatchMint: privkey supplied but quote #${i + 1} has no pubkey; treating as unlocked`,
+          );
+        }
+        signatures.push(null);
+        continue;
+      }
+      const input = transaction?.quotes.get(quote.quote);
+      const request: MintQuoteSignRequest = {
+        digest: input?.digest ?? mintQuoteDigest(quote.quote, outputs),
+        quoteId: quote.quote,
+        outputs,
+        ...(input && {
+          transactionMessage: transaction!.transactionMessage,
+          inputContainer: input.inputContainer,
+        }),
+      };
+      // With nothing else to sign the quote, a key that matches no quote is an error.
+      const key =
+        privkeys.length > 0
+          ? this.quoteSigningKey(quote.pubkey, privkeys, defer || !!sign)
+          : undefined;
+      if (key) {
+        signatures.push(schnorrSignDigest(request.digest, key));
+      } else if (sign) {
+        const signature = await sign(request);
+        this.failIf(
+          !schnorrVerifyDigest(signature, request.digest, quote.pubkey),
+          `prepareBatchMint: the sign callback returned a signature quote #${i + 1}'s pubkey does not verify`,
+        );
+        signatures.push(signature);
+      } else {
+        signatures.push(null);
+      }
+    }
+    return signatures;
   }
 
   /**
@@ -4074,66 +4186,19 @@ class Wallet {
 
     const { privkey, keysetId, proofsWeHave, onCountersReserved } = config ?? {};
 
-    let resolvedEntries: Array<{
-      amount: AmountLike;
-      quote: TQuote & Partial<MintQuoteBaseResponse>;
-    }> = entries;
-    // Validate every quote, and sort them: as in prepareMint, a mint response is used as given
-    // and anything the caller built is read back, all of those in one request.
-    const unresolved: string[] = [];
-    for (const entry of resolvedEntries) {
-      this.failIf(
-        typeof entry.quote !== 'object' || entry.quote === null,
-        `prepareBatchMint: expected a quote object, not a string ID. Pass { quote: id } and the wallet reads it from the mint.`,
-      );
-      this.failIf(
-        typeof entry.quote.quote !== 'string' || entry.quote.quote.length === 0,
-        'prepareBatchMint: every quote needs its id',
-      );
-      if (
-        entry.quote.unit != null &&
-        entry.quote.amount_paid != null &&
-        entry.quote.amount_issued != null
-      ) {
-        assertQuoteUnit(entry.quote, this.unit, this._logger);
-      } else {
-        unresolved.push(entry.quote.quote);
-      }
-    }
-    if (unresolved.length) {
-      const fetched = new Map<string, MintQuoteBaseResponse>();
-      for (const quote of await this.checkMintQuoteBatch<MintQuoteBaseResponse>(
-        method,
-        [...new Set(unresolved)],
-        { signal: config?.signal },
-      )) {
-        assertQuoteUnit(quote, this.unit, this._logger);
-        fetched.set(quote.quote, quote);
-      }
-      // As in prepareMint, the mint's values win and the caller's own fields survive.
-      resolvedEntries = resolvedEntries.map((entry) => {
-        const resolved = fetched.get(entry.quote.quote);
-        return resolved ? { ...entry, quote: { ...entry.quote, ...definedOnly(resolved) } } : entry;
-      });
-    }
+    const resolvedEntries = await this.resolveBatchMintQuotes(method, entries, config?.signal);
 
     const keyset = this.getOutputKeyset(keysetId);
-    // Keys are caller state, passed in config; findSigningKey matches each locked quote's pubkey.
-    const signingKeys = privkey ? [privkey].flat() : [];
-    // As in prepareMint: a key signs the quotes it matches, and the callback the rest.
-    const sign = config?.sign;
+    // Fail before any counter is reserved. With `deferQuoteSignatures` the check waits for the
+    // outputs, which show whether the batch is v3 (signBatchMintQuotes).
+    this.failIf(
+      !config?.deferQuoteSignatures &&
+        !privkey &&
+        !config?.sign &&
+        resolvedEntries.some((e) => e.quote.pubkey),
+      BATCH_QUOTES_UNSIGNABLE,
+    );
 
-    // Check locked quotes: require a privkey and verify it can sign
-    const hasLockedQuotes = resolvedEntries.some((e) => e.quote.pubkey);
-    // With config.deferQuoteSignatures this waits until the outputs show whether the batch is v3.
-    if (hasLockedQuotes && !config?.deferQuoteSignatures) {
-      this.failIf(
-        signingKeys.length === 0 && !sign,
-        'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)',
-      );
-    }
-
-    // Parse amounts and determine keyset
     const amounts = resolvedEntries.map(({ amount, quote }) => {
       const requestedAmount = this.parseAmount(amount, `prepareBatchMint: ${method}`);
       this.failIfNullish(quote.amount_paid, 'prepareBatchMint: quote accounting is unavailable');
@@ -4168,98 +4233,12 @@ class Wallet {
     // Create consolidated output data
     const outputs = this.createOutputData(totalAmount, keyset, mintOT);
     const blindedMessages = outputsForWire(outputs);
-    const v3 = this.mintsOntoV3(blindedMessages);
-
-    // Sign each locked quote over ALL blinded messages (NUT-29).
-    // Unlocked quotes get null. If no quotes are locked, omit signatures entirely.
-    // Each locked quote's pubkey is matched against the provided privkey(s).
-    const signatures: Array<string | null> = [];
-    const legacySignatures: Array<string | null> = []; // Temporary legacy message support
-    let hasSignatures = false;
-    // V3: the batch is one transaction; every locked quote signs its own input
-    // digest over the shared transcript covering all quote inputs (request order)
-    // and all outputs (NUT-10).
-    // Every quote in a v3 batch is a signing input, so an unlocked one has no witness and the
-    // mint must reject the batch (NUT-29). Fail here, before any request is built.
-    if (v3) {
-      const unlocked = resolvedEntries.findIndex((e) => !e.quote.pubkey);
-      this.failIf(
-        unlocked >= 0,
-        `prepareBatchMint: quote #${unlocked + 1} is unlocked; every quote minting onto a v3 keyset must be locked`,
-      );
-    }
-    const v3Batch = v3
-      ? inputsForPayload({
-          // Each quote input commits its quote_amounts entry (NUT-29).
-          mintQuotes: resolvedEntries.map((e, i) => ({
-            quoteId: e.quote.quote,
-            amount: amounts[i],
-            lockKey: e.quote.pubkey!,
-            issued: e.quote.amount_issued!,
-          })),
-          outputs: blindedMessages,
-        })
-      : undefined;
-    const v3BatchDigests = v3Batch?.quotes;
-    const deferUnmatched = !!config?.deferQuoteSignatures && v3;
-    this.failIf(
-      hasLockedQuotes && !!config?.deferQuoteSignatures && !v3 && signingKeys.length === 0 && !sign,
-      'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)',
+    const signatures = await this.signBatchMintQuotes(
+      resolvedEntries.map((e) => e.quote),
+      amounts,
+      blindedMessages,
+      config,
     );
-    const signerXOnly = signingKeys.map((key) =>
-      bytesToHex(getPubKeyFromPrivKey(hexToBytes(key))).slice(2),
-    );
-    // A quote no key matches is left for its signing package (config.deferQuoteSignatures).
-    const keyForQuote = (pubkey: string): string | undefined =>
-      deferUnmatched && !signerXOnly.includes(pubkey.toLowerCase().slice(2))
-        ? undefined
-        : this.quoteSigningKey(pubkey, signingKeys, !!sign);
-    for (const [i, entry] of resolvedEntries.entries()) {
-      const quotePubkey = entry.quote.pubkey;
-      const signingKey =
-        quotePubkey && signingKeys.length > 0 ? keyForQuote(quotePubkey) : undefined;
-      if (quotePubkey && signingKey) {
-        if (v3BatchDigests) {
-          signatures.push(
-            schnorrSignDigest(v3BatchDigests.get(entry.quote.quote)!.digest, signingKey),
-          );
-          legacySignatures.push(null);
-        } else {
-          signatures.push(signMintQuote(signingKey, entry.quote.quote, blindedMessages));
-          legacySignatures.push(
-            signMintQuoteLegacy(signingKey, entry.quote.quote, blindedMessages),
-          );
-        }
-        hasSignatures = true;
-      } else if (quotePubkey && sign) {
-        const input = v3BatchDigests?.get(entry.quote.quote);
-        const request: MintQuoteSignRequest = {
-          digest: input?.digest ?? mintQuoteDigest(entry.quote.quote, blindedMessages),
-          quoteId: entry.quote.quote,
-          outputs: blindedMessages,
-          ...(input && {
-            transactionMessage: v3Batch!.transactionMessage,
-            inputContainer: input.inputContainer,
-          }),
-        };
-        const signature = await sign(request);
-        this.failIf(
-          !schnorrVerifyDigest(signature, request.digest, quotePubkey),
-          `prepareBatchMint: the sign callback returned a signature quote #${i + 1}'s pubkey does not verify`,
-        );
-        signatures.push(signature);
-        legacySignatures.push(null);
-        hasSignatures = true;
-      } else {
-        if (privkey && !quotePubkey) {
-          this._logger.warn(
-            `prepareBatchMint: privkey supplied but quote #${i + 1} has no pubkey; treating as unlocked`,
-          );
-        }
-        signatures.push(null);
-        legacySignatures.push(null);
-      }
-    }
 
     this.throwIfAborted(config?.signal);
     return {
@@ -4267,8 +4246,8 @@ class Wallet {
       quotes: resolvedEntries.map((e) => e.quote),
       amounts,
       outputData: outputs,
-      // A v3 batch has no legacy message to fall back to.
-      ...(hasSignatures ? { signatures, ...(!v3 && { legacySignatures }) } : {}),
+      // Omitted when no quote is signed here.
+      ...(signatures.some((sig) => sig !== null) && { signatures }),
       ...this.previewMint(),
     };
   }
@@ -4288,7 +4267,7 @@ class Wallet {
     opts?: CompleteMintOptions,
   ): Promise<Proof[]> {
     this.assertPreviewMint(batchPreview);
-    const { method, quotes, amounts, outputData, signatures, legacySignatures } = batchPreview;
+    const { method, quotes, amounts, outputData, signatures } = batchPreview;
     this.assertUniqueOutputSecrets(outputData);
     const request: BatchMintRequest = {
       quotes: quotes.map((q) => q.quote),
@@ -4296,13 +4275,8 @@ class Wallet {
       outputs: outputsForWire(outputData),
       ...(signatures ? { signatures } : {}),
     };
-    // TODO: Remove legacy message support
     const { signatures: sigs } = await this.withStaleKeysetRepair(() =>
-      this.withLegacyQuoteSigFallback(
-        legacySignatures !== undefined,
-        () => this.mint.mintBatch(method, request, opts),
-        () => this.mint.mintBatch(method, { ...request, signatures: legacySignatures! }, opts),
-      ),
+      this.withQuoteSignatureHint(() => this.mint.mintBatch(method, request, opts)),
     );
     this.failIf(
       sigs.length !== outputData.length,
@@ -4971,7 +4945,8 @@ class Wallet {
     try {
       return findSigningKey(pubkey, privkeys);
     } catch (e) {
-      if (!optional) throw e;
+      // findSigningKey reports no match as a CTSError; a malformed key still throws.
+      if (!optional || !(e instanceof CTSError)) throw e;
       return undefined;
     }
   }

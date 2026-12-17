@@ -35,21 +35,6 @@ function constructMessage(quote: string, blindedMessages: SerializedBlindedMessa
   return transcript.digest();
 }
 
-/**
- * Legacy mint-quote signature message: `quote || B_0 || … || B_(n-1)`, hex strings concatenated as
- * UTF-8. Kept for mints that predate cashubtc/nuts#375 TODO: Remove legacy message support.
- */
-function constructLegacyMessage(
-  quote: string,
-  blindedMessages: SerializedBlindedMessage[],
-): Uint8Array {
-  let message = quote;
-  for (const blindedMessage of blindedMessages) {
-    message += blindedMessage.B_;
-  }
-  return sha256(utf8ToBytes(message));
-}
-
 // NUT-20 quote pubkeys are compressed 33-byte SEC1 (66 hex chars). Types are erased for JS
 // callers, so a value from JSON must fail closed rather than throw on the length read.
 function isCompressedPubkey(pubkey: string): boolean {
@@ -86,30 +71,6 @@ export function verifyMintQuoteSignature(
   // own error swallowing.
   try {
     return schnorrVerifyDigest(signature, constructMessage(quote, blindedMessages), pubkey);
-  } catch {
-    return false;
-  }
-}
-
-export function signMintQuoteLegacy(
-  privkey: string,
-  quote: string,
-  blindedMessages: SerializedBlindedMessage[],
-): string {
-  return schnorrSignDigest(constructLegacyMessage(quote, blindedMessages), privkey);
-}
-
-export function verifyMintQuoteSignatureLegacy(
-  pubkey: string,
-  quote: string,
-  blindedMessages: SerializedBlindedMessage[],
-  signature: string,
-): boolean {
-  if (!isCompressedPubkey(pubkey)) return false;
-  // See verifyMintQuoteSignature: malformed input must verify as false rather than throw
-  // past schnorrVerifyDigest's try/catch.
-  try {
-    return schnorrVerifyDigest(signature, constructLegacyMessage(quote, blindedMessages), pubkey);
   } catch {
     return false;
   }

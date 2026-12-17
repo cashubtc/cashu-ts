@@ -34,10 +34,6 @@ export interface MintPreview<
    */
   signature?: string;
   /**
-   * @deprecated Temporary compatibility for legacy mints.
-   */
-  legacySignature?: string;
-  /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.
    */
@@ -71,10 +67,6 @@ export interface BatchMintPreview<
    * NUT-20 signatures in `quotes` order, `null` for an unlocked quote; omitted when none is locked.
    */
   signatures?: Array<string | null>;
-  /**
-   * @deprecated Temporary compatibility for legacy mints.
-   */
-  legacySignatures?: Array<string | null>;
   /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.

@@ -1226,9 +1226,7 @@ describe('CDK Mint NUT-19 Cache Tests', () => {
     const nut19 = mintInfo.isSupported(19);
     expect(nut19.supported).toBe(true);
 
-    // Deliberately an unlocked quote (the generic escape hatch): a locked quote signs the
-    // amended NUT-20 message, and a mint without it (CDK) triggers the legacy-signature
-    // retry, adding a POST this test's call count would misread as a cache retry.
+    // An unlocked quote (the generic escape hatch) keeps this test about the cache alone.
     const request = await wallet.createMintQuote('bolt11', { amount: 100 });
     await untilMintQuotePaid(wallet, request);
 

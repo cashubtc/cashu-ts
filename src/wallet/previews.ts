@@ -49,7 +49,6 @@ export type SerializedMintPreview = {
   quote: string | SerializedMintQuote;
   outputData: SerializedOutputData[];
   signature?: string;
-  legacySignature?: string;
   mintPubkey?: string;
 };
 
@@ -66,7 +65,6 @@ export type SerializedBatchMintPreview = {
   amounts: string[];
   outputData: SerializedOutputData[];
   signatures?: Array<string | null>;
-  legacySignatures?: Array<string | null>;
   mintPubkey?: string;
 };
 
@@ -211,7 +209,6 @@ export function serializeMintPreview(
     quote: serializeMintQuote(preview.quote),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...(preview.signature !== undefined && { signature: preview.signature }),
-    ...(preview.legacySignature !== undefined && { legacySignature: preview.legacySignature }),
     ...mintPubkeyOf(preview),
   };
 }
@@ -231,9 +228,6 @@ export function deserializeMintPreview(
       quote: deserializeMintQuote(serialized.quote),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...(serialized.signature !== undefined && { signature: serialized.signature }),
-      ...(serialized.legacySignature !== undefined && {
-        legacySignature: serialized.legacySignature,
-      }),
       ...mintPubkeyOf(serialized),
     };
   });
@@ -255,7 +249,6 @@ export function serializeBatchMintPreview(
     amounts: preview.amounts.map((a) => a.toString()),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...(preview.signatures && { signatures: preview.signatures }),
-    ...(preview.legacySignatures && { legacySignatures: preview.legacySignatures }),
     ...mintPubkeyOf(preview),
   };
 }
@@ -273,12 +266,10 @@ export function deserializeBatchMintPreview(
     assertMaxEntries('amounts', serialized.amounts);
     assertMaxEntries('outputData', serialized.outputData);
     assertMaxEntries('signatures', serialized.signatures);
-    assertMaxEntries('legacySignatures', serialized.legacySignatures);
     // Each list is in `quotes` order, so a different length is a corrupt preview.
     const perQuote = {
       amounts: serialized.amounts,
       signatures: serialized.signatures,
-      legacySignatures: serialized.legacySignatures,
     };
     for (const [field, list] of Object.entries(perQuote)) {
       if (list && list.length !== serialized.quotes.length) {
@@ -291,7 +282,6 @@ export function deserializeBatchMintPreview(
       amounts: serialized.amounts.map((a) => Amount.from(a)),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...(serialized.signatures && { signatures: serialized.signatures }),
-      ...(serialized.legacySignatures && { legacySignatures: serialized.legacySignatures }),
       ...mintPubkeyOf(serialized),
     };
   });

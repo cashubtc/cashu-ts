@@ -109,13 +109,11 @@ describe('mint preview serde', () => {
       },
       outputData: [OutputData.createSingleRandomData(2, KEYSET)],
       signature: 'sig',
-      legacySignature: 'legacy',
     };
     const revived = deserializeMintPreview(roundTrip(serializeMintPreview(preview)));
     expect(revived).toMatchObject({
       method: 'bolt12',
       signature: 'sig',
-      legacySignature: 'legacy',
     });
     expect(revived.quote).toEqual({ quote: 'q', pubkey: '02ab', amount_issued: Amount.from(5) });
     expect(revived.outputData.map((o) => o.blindedMessage.B_)).toEqual(
@@ -215,12 +213,10 @@ describe('batch mint preview serde', () => {
         OutputData.createSingleRandomData(2, KEYSET),
       ],
       signatures: [null, 'sig'],
-      legacySignatures: [null, 'legacy'],
     };
     const revived = deserializeBatchMintPreview(roundTrip(serializeBatchMintPreview(preview)));
     expect(revived).toMatchObject({
       signatures: [null, 'sig'],
-      legacySignatures: [null, 'legacy'],
     });
     expect(revived.quotes).toEqual([{ quote: 'a' }, { quote: 'b', pubkey: '02ab' }]);
     expect(() =>
@@ -236,7 +232,10 @@ describe('batch mint preview serde', () => {
       outputData: [],
     };
     expect(deserializeBatchMintPreview(stored).quotes).toHaveLength(2);
-    const short = { amounts: ['1'], signatures: [null], legacySignatures: ['x', null, null] };
+    // A preview stored by an earlier version may carry legacy signatures: they are not revived.
+    const earlier = { ...stored, legacySignatures: ['x', null] } as SerializedBatchMintPreview;
+    expect(Object.keys(deserializeBatchMintPreview(earlier))).not.toContain('legacySignatures');
+    const short = { amounts: ['1'], signatures: [null] };
     for (const [field, list] of Object.entries(short)) {
       expect(() => deserializeBatchMintPreview({ ...stored, [field]: list })).toThrow(
         `Invalid SerializedBatchMintPreview: ${field} must have one entry per quote`,
@@ -339,7 +338,6 @@ describe('preview array limits', () => {
       amounts: many('1', atLimit),
       outputData: [],
       signatures: many(null, atLimit),
-      legacySignatures: many(null, atLimit),
     });
     expect(batch.quotes).toHaveLength(atLimit);
     const melt = deserializeMeltPreview({
@@ -389,7 +387,7 @@ describe('preview array limits', () => {
     expect(over).toThrow(tooMany('outputData'));
   });
 
-  test.each(['quotes', 'amounts', 'outputData', 'signatures', 'legacySignatures'] as const)(
+  test.each(['quotes', 'amounts', 'outputData', 'signatures'] as const)(
     'rejects a batch mint preview with oversized %s',
     (field) => {
       const entry = field === 'outputData' ? output : '1';

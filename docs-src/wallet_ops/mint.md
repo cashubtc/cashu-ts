@@ -59,7 +59,7 @@ const newProofs = await wallet.ops
 When the key lives elsewhere (a NIP-07 extension, a hardware signer), pass `.sign(fn)` instead:
 `fn` receives `{ digest, quoteId, outputs }` (plus `transactionMessage` and `inputContainer` for a
 v3 quote) and returns BIP-340 signature hex over `digest`. The wallet checks it against the quote's
-pubkey before sending. No legacy NUT-20 fallback signature is produced this way. See
+pubkey before sending. See
 [Browser Signers](../usage/nip07_signers.md#locked-mint-quotes-signquote) for the extension case.
 
 There are three ways to sign for a locked quote, all set in the mint config:
