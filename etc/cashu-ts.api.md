@@ -1330,7 +1330,7 @@ export class Mint {
         forceRefresh?: boolean;
     }): Promise<MintInfo>;
     getInfo(opts?: MintCallOptions): Promise<GetInfoResponse>;
-    getKeys(keysetId?: string, mintUrl?: string, opts?: MintCallOptions): Promise<GetKeysResponse>;
+    getKeys(keysetId?: string, opts?: MintCallOptions): Promise<GetKeysResponse>;
     getKeySets(opts?: MintCallOptions): Promise<GetKeysetsResponse>;
     get lastResponseMetadata(): ResponseMeta | undefined;
     melt<TRes extends Record<string, unknown> = Record<string, unknown>>(method: string, meltPayload: MeltRequest, options?: MintCallOptions & {

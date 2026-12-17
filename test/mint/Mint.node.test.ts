@@ -293,12 +293,34 @@ describe('Mint normalization', () => {
     await expect(mint.getKeySets()).rejects.toThrow('keyset.input_fee_ppk');
   });
 
-  it('getKeys() refuses an options object in the mintUrl slot', async () => {
+  it('getKeys() refuses the v4 mintUrl argument', async () => {
     const mint = new Mint(mintUrl);
-    const options = { signal: new AbortController().signal } as unknown as string;
-    await expect(mint.getKeys('00ad268c4d1f5826', options)).rejects.toThrow(
-      'options are the third argument',
+    const v4 = mint.getKeys as unknown as (...args: unknown[]) => Promise<unknown>;
+    for (const args of [
+      ['00ad268c4d1f5826', 'https://alt.example'],
+      ['00ad268c4d1f5826', undefined, { signal: new AbortController().signal }],
+    ]) {
+      await expect(v4.apply(mint, args)).rejects.toThrow('getKeys no longer takes a mintUrl');
+    }
+  });
+
+  it('getKeys() takes options second', async () => {
+    const customRequest = vi.fn(async () => ({ keysets: [] })) as RequestFn;
+    const mint = new Mint(mintUrl);
+    await expect(mint.getKeys('00ad268c4d1f5826', { customRequest })).resolves.toEqual({
+      keysets: [],
+    });
+    await expect(mint.getKeys(undefined, { customRequest })).resolves.toEqual({ keysets: [] });
+    expect(customRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['', null, 7])('getKeys() refuses the keyset id %j', async (id) => {
+    const customRequest = vi.fn(async () => ({ keysets: [] })) as RequestFn;
+    const mint = new Mint(mintUrl, { customRequest });
+    await expect(mint.getKeys(id as string)).rejects.toThrow(
+      'getKeys: keysetId must be a non-empty string',
     );
+    expect(customRequest).not.toHaveBeenCalled();
   });
 
   it('normalizes bigint fields in getKeys()', async () => {
@@ -1732,14 +1754,14 @@ describe('Mint normalization', () => {
     });
   });
 
-  it('sanitizes base64 keyset ids and honors an alternate mint URL in getKeys', async () => {
+  it('sanitizes base64 keyset ids in getKeys', async () => {
     const requestSpy = vi.fn(async (options: ReqArgs) => {
-      expect(options.endpoint).toBe('https://alt.example/v1/keys/ab_c-d');
+      expect(options.endpoint).toBe(`${mintUrl}/v1/keys/ab_c-d`);
       return { keysets: [] };
     }) as RequestFn;
     const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
-    const response = await mint.getKeys('ab/c+d', 'https://alt.example');
+    const response = await mint.getKeys('ab/c+d');
 
     expect(response).toEqual({ keysets: [] });
     expect(requestSpy).toHaveBeenCalledTimes(1);

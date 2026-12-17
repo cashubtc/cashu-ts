@@ -1256,6 +1256,16 @@ await mint.swap(payload, { customRequest: myRequestFn });
 await mint.swap(payload, { signal: controller.signal });
 ```
 
+`Mint.getKeys(keysetId?, opts?)` drops its `mintUrl` argument, so the options come second as everywhere else: build a `Mint` for the other URL instead. Only `undefined` fetches every active keyset; an empty or non-string id throws.
+
+```ts
+// Before
+await mint.getKeys(undefined, undefined, myRequestFn);
+
+// After
+await mint.getKeys(undefined, { customRequest: myRequestFn });
+```
+
 ---
 
 ## `Mint.getInfo()` returns the wire response
