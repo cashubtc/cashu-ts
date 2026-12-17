@@ -13,9 +13,9 @@ import {
 } from '../../src/crypto';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
 import {
-  createKeyPairDeriver,
+  createBip32KeyPairDeriver,
   createSecretAndBlindingFactorDeriver,
-  deriveKeyPair,
+  deriveBip32KeyPair,
   deriveLeafKey,
   deriveNumsOffset,
   deriveQuoteLockKey,
@@ -390,14 +390,14 @@ describe('seed length', () => {
   test('every seeded derivation takes 64 bytes and nothing else', () => {
     const seed = new Uint8Array(64).fill(7);
     expect(() => deriveSecretAndBlindingFactor(seed, v2KeysetId, 0)).not.toThrow();
-    expect(() => deriveKeyPair(seed, 'P2PK', 0)).not.toThrow();
+    expect(() => deriveBip32KeyPair(seed, 'P2PK', 0)).not.toThrow();
     expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).not.toThrow();
     for (const length of [0, 16, 32, 63, 65]) {
       const seed = new Uint8Array(length);
       expect(() => deriveSecretAndBlindingFactor(seed, v2KeysetId, 0)).toThrow(bad);
       expect(() => createSecretAndBlindingFactorDeriver(seed, v2KeysetId)).toThrow(bad);
-      expect(() => deriveKeyPair(seed, 'P2PK', 0)).toThrow(bad);
-      expect(() => createKeyPairDeriver(seed, 'QuoteLock')).toThrow(bad);
+      expect(() => deriveBip32KeyPair(seed, 'P2PK', 0)).toThrow(bad);
+      expect(() => createBip32KeyPairDeriver(seed, 'QuoteLock')).toThrow(bad);
       expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).toThrow(bad);
       expect(() => deriveNumsOffset(seed, v3KeysetId, 0)).toThrow(bad);
       expect(() => deriveLeafKey(seed, v3KeysetId, 0, 0)).toThrow(bad);
@@ -410,7 +410,7 @@ describe('seed length', () => {
   test('a seed that is not a Uint8Array is rejected the same way', () => {
     const notBytes = 'dd44ee516b0647e80b488e8dcc56d736' as unknown as Uint8Array;
     expect(() => deriveSecretAndBlindingFactor(notBytes, v2KeysetId, 0)).toThrow(bad);
-    expect(() => deriveKeyPair(notBytes, 'P2PK', 0)).toThrow(bad);
+    expect(() => deriveBip32KeyPair(notBytes, 'P2PK', 0)).toThrow(bad);
     expect(() => deriveQuoteLockKey(notBytes, MINT_PUBKEY, 0)).toThrow(bad);
   });
 });

@@ -9,7 +9,7 @@ import {
   PaymentRequestTransportType,
   Wallet,
   bytesToHex,
-  createKeyPairDeriver,
+  createBip32KeyPairDeriver,
   getPubKeyFromPrivKey,
   type CashuLockOptions,
   type P2PKTag,
@@ -248,9 +248,9 @@ describe('seed derivation', () => {
     fc.assert(
       fc.property(seed, counter, fc.constantFrom('P2PK', 'QuoteLock'), (pristine, c, purpose) => {
         const s = pristine.slice();
-        const derive = createKeyPairDeriver(s, purpose);
+        const derive = createBip32KeyPairDeriver(s, purpose);
         scribble(s);
-        expect(derive(c)).toEqual(createKeyPairDeriver(pristine, purpose)(c));
+        expect(derive(c)).toEqual(createBip32KeyPairDeriver(pristine, purpose)(c));
       }),
       { numRuns: runs(15) },
     );

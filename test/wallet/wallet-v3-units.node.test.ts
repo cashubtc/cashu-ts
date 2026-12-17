@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { CallerAbortError, Wallet, quoteCounterKey, type OperationCounters } from '../../src';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
-import { deriveKeyPair, deriveQuoteLockKey } from '../../src/crypto/NUT13';
+import { deriveBip32KeyPair, deriveQuoteLockKey } from '../../src/crypto/NUT13';
 import { Amount } from '../../src/model/Amount';
 import type { Proof } from '../../src/model/types';
 
@@ -183,7 +183,7 @@ describe('Wallet quote lock keys', () => {
     await wallet.loadMint();
     const events: OperationCounters[] = [];
     wallet.on.countersReserved((e) => events.push(e));
-    const lost = deriveKeyPair(SEED, 'QuoteLock', 4);
+    const lost = deriveBip32KeyPair(SEED, 'QuoteLock', 4);
     await expect(wallet.recoverQuoteLockKey(lost.pubkey, { derivation: 'bip32' })).resolves.toBe(
       lost.privkey,
     );
@@ -199,7 +199,7 @@ describe('Wallet quote lock keys', () => {
     const wallet = new Wallet(mintUrl, { unit: 'sat', bip39seed: SEED });
     await wallet.loadMint();
     // Past the default depth of 1024, on either derivation.
-    const far = deriveKeyPair(SEED, 'QuoteLock', 1500);
+    const far = deriveBip32KeyPair(SEED, 'QuoteLock', 1500);
     const bip32 = (range: { minCounter?: number; maxCounter?: number }) =>
       wallet.recoverQuoteLockKey(far.pubkey, { derivation: 'bip32', ...range });
     await expect(bip32({})).resolves.toBeUndefined();
@@ -247,7 +247,7 @@ describe('Wallet quote lock keys', () => {
   test('recoverQuoteLockKey keeps the two derivations apart', async () => {
     const wallet = new Wallet(mintUrl, { unit: 'sat', bip39seed: SEED });
     await wallet.loadMint();
-    const bip32Key = deriveKeyPair(SEED, 'QuoteLock', 0);
+    const bip32Key = deriveBip32KeyPair(SEED, 'QuoteLock', 0);
     await expect(wallet.recoverQuoteLockKey(bip32Key.pubkey)).resolves.toBeUndefined();
     await expect(
       wallet.recoverQuoteLockKey(bip32Key.pubkey, { derivation: 'hmac' }),

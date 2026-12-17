@@ -122,7 +122,7 @@ export function deriveSecretAndBlindingFactor(
  * does not issue on: use it to recover keys other wallets created, and derive new quote lock keys
  * with {@link deriveQuoteLockKey}. Both fields are hex: `pubkey` drops into the lock APIs and
  * `privkey` into `signP2PKProofs`. To scan many counters from the same seed, prefer
- * {@link createKeyPairDeriver}, which caches the shared parent.
+ * {@link createBip32KeyPairDeriver}, which caches the shared parent.
  *
  * The counter child is non-hardened so the parent xpub can derive counter pubkeys for watch-only
  * use. Consequently, never export the parent xpub alongside any counter's private key: with both,
@@ -134,12 +134,12 @@ export function deriveSecretAndBlindingFactor(
  * @throws {@link CTSError} If the seed is not 64 bytes, the counter is not a non-hardened index
  *   (integer below 2^31), or derivation produces an invalid private key.
  */
-export function deriveKeyPair(
+export function deriveBip32KeyPair(
   seed: Uint8Array,
   purpose: Bip32KeyPurpose,
   counter: number,
 ): { pubkey: string; privkey: string } {
-  const derive = createKeyPairDeriver(seed, purpose);
+  const derive = createBip32KeyPairDeriver(seed, purpose);
   return derive(counter);
 }
 
@@ -150,7 +150,7 @@ export function deriveKeyPair(
  * Caches the parent `m/129373'/{purpose}'/0'/0'` derivation once so each per-counter call is a
  * single non-hardened child derivation. This is ~5x faster than re-traversing the full path per
  * counter, so it is the path to use for restore loops scanning many counters. Each call returns a
- * ready-to-use hex keypair; for a single counter use {@link deriveKeyPair}.
+ * ready-to-use hex keypair; for a single counter use {@link deriveBip32KeyPair}.
  *
  * The counter child is non-hardened so the parent xpub can derive counter pubkeys for watch-only
  * use. Consequently, never export the parent xpub alongside any counter's private key: with both,
@@ -160,7 +160,7 @@ export function deriveKeyPair(
  * @returns A function mapping a non-hardened counter to its hex keypair.
  * @throws {@link CTSError} If the seed is not 64 bytes.
  */
-export function createKeyPairDeriver(
+export function createBip32KeyPairDeriver(
   seed: Uint8Array,
   purpose: Bip32KeyPurpose,
 ): (counter: number) => { pubkey: string; privkey: string } {

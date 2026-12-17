@@ -88,7 +88,7 @@ const collisions = findLegacyDerivationCollisions(
 ## `hexToBytes` and `bytesToHex`
 
 Most of the API speaks hex strings, but the crypto entry points take and return `Uint8Array`:
-`bip39seed`, the `seed` passed to `deriveKeyPair`, and the digests from `computeMessageDigest`.
+`bip39seed`, the `seed` passed to `deriveBip32KeyPair`, and the digests from `computeMessageDigest`.
 These two convert between the forms, so a seed you keep as hex in storage does not need a byte
 library of its own.
 

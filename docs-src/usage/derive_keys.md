@@ -33,11 +33,11 @@ A mint that publishes no NUT-06 `pubkey` gives the derivation nothing to scope t
 A key you publish for others to lock to has to exist before any proof does, so it is not tied to a keyset or a mint. It is derived on the BIP-32 path `m/129373'/10'/0'/0'/{counter}`, the same for every keyset version.
 
 ```typescript
-import { deriveKeyPair, getEncodedToken } from '@cashu/cashu-ts';
+import { deriveBip32KeyPair, getEncodedToken } from '@cashu/cashu-ts';
 
 // `seed` is the same Uint8Array you passed to `new Wallet(url, { bip39seed: seed })`.
 const counter = 0; // your next unused P2PK counter
-const { pubkey, privkey } = deriveKeyPair(seed, 'P2PK', counter);
+const { pubkey, privkey } = deriveBip32KeyPair(seed, 'P2PK', counter);
 
 const { send } = await wallet.ops
   .send(32, proofs)
@@ -46,7 +46,7 @@ const { send } = await wallet.ops
 const token = getEncodedToken({ mint: mintUrl, proofs: send });
 
 // Later: re-derive the same key from seed + counter to unlock the proofs:
-const { privkey: recovered } = deriveKeyPair(seed, 'P2PK', counter);
+const { privkey: recovered } = deriveBip32KeyPair(seed, 'P2PK', counter);
 const receiveProofs = await wallet.receive(token, { privkey: recovered });
 ```
 
@@ -71,12 +71,12 @@ A counter only tells you _how many_ keys exist, never _what each was for_, so th
 
 ### Restore scans
 
-To find which counter a recovered pubkey belongs to, scan counters and match. For tight loops use `createKeyPairDeriver`, which caches the shared parent derivation (one child derivation per counter instead of re-walking the full path):
+To find which counter a recovered pubkey belongs to, scan counters and match. For tight loops use `createBip32KeyPairDeriver`, which caches the shared parent derivation (one child derivation per counter instead of re-walking the full path):
 
 ```typescript
-import { createKeyPairDeriver } from '@cashu/cashu-ts';
+import { createBip32KeyPairDeriver } from '@cashu/cashu-ts';
 
-const derive = createKeyPairDeriver(seed, 'P2PK'); // cached; returns (counter) => { pubkey, privkey }
+const derive = createBip32KeyPairDeriver(seed, 'P2PK'); // cached; returns (counter) => { pubkey, privkey }
 for (let counter = 0; counter < gapLimit; counter++) {
   if (derive(counter).pubkey === targetPubkey) {
     // matched: counter found
@@ -98,7 +98,7 @@ const older = await wallet.recoverQuoteLockKey(pubkey, { mintPubkey: formerMintP
 const foreign = await wallet.recoverQuoteLockKey(pubkey, { derivation: 'bip32' });
 ```
 
-The BIP-32 path is `m/129373'/20'/0'/0'/{counter}`, the `'QuoteLock'` purpose of `deriveKeyPair`. This wallet never issues on it and keeps no counter for it, so it is for recovery only. Either scan covers 1024 counters by default; `{ minCounter, maxCounter }` set the range for a wallet with more quotes behind it.
+The BIP-32 path is `m/129373'/20'/0'/0'/{counter}`, the `'QuoteLock'` purpose of `deriveBip32KeyPair`. This wallet never issues on it and keeps no counter for it, so it is for recovery only. Either scan covers 1024 counters by default; `{ minCounter, maxCounter }` set the range for a wallet with more quotes behind it.
 
 ## v3 proof and leaf keys
 

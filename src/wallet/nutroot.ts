@@ -13,7 +13,7 @@ import {
   maybeDeriveP2BKPrivateKeys,
   p2pkToSpendLeaves,
 } from '../crypto/NUT11';
-import { createKeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
+import { createBip32KeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
 import { verifyHTLCHash } from '../crypto/NUT14';
 import {
   assertPreimageOpensLeaf,
@@ -645,7 +645,7 @@ export async function scanQuoteLockKey(
   const mintPubkey = quoteLockScanScope(publishedMintPubkey, options, state.logger);
   const derive = mintPubkey
     ? (counter: number) => deriveQuoteLockKey(seed, mintPubkey, counter)
-    : createKeyPairDeriver(seed, 'QuoteLock');
+    : createBip32KeyPairDeriver(seed, 'QuoteLock');
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
   const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;
   const next = counterKey ? await state.counters.peekNext(counterKey) : 0;
