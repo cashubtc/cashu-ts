@@ -49,9 +49,18 @@ describe('AbortSignal on wallet operations', () => {
     const ac = new AbortController();
     const spy = vi.spyOn(wallet.mint, 'getInfo').mockResolvedValue(mintInfoResp);
 
-    await wallet.loadMint(true, { signal: ac.signal });
+    await wallet.loadMint({ forceRefresh: true, signal: ac.signal });
 
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ signal: ac.signal }));
+  });
+
+  test('loadMint refuses a second argument and a non-object', async () => {
+    const wallet = new Wallet(mint, { unit });
+    const loose = wallet.loadMint.bind(wallet) as unknown as (...args: unknown[]) => Promise<void>;
+    for (const args of [[true, {}], ['yes'], [1]]) {
+      await expect(loose(...args)).rejects.toThrow('loadMint takes true or one options object');
+    }
+    await expect(wallet.loadMint({ forceRefresh: false })).resolves.toBeUndefined();
   });
 
   test('a one-shot send honours the signal while preparing, not for the commit', async () => {

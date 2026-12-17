@@ -88,7 +88,7 @@ export async function newWallet(
     denominationTarget: 1,
     ...options,
   });
-  await wallet.loadMint(false, { signal });
+  await wallet.loadMint({ signal });
   return wallet;
 }
 

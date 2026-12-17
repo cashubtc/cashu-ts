@@ -535,11 +535,20 @@ class Wallet {
    * Must be called before other methods, unless loading from cache (`loadMintFromCache`). With
    * `forceRefresh`, metadata refreshes, held keys are kept, and an auto-bound wallet re-applies
    * cheapest-keyset selection on every refresh; pinned wallets stay pinned.
-   * @param forceRefresh If true, re-fetches data even if the wallet or its `Mint` already holds it.
+   * @param options `true` or `{ forceRefresh: true }` re-fetches data even if the wallet or its
+   *   `Mint` already holds it. `signal` aborts the requests.
    * @throws If fetching mint info, keysets, or keys fails.
    */
-  async loadMint(forceRefresh?: boolean, opts?: AbortOptions): Promise<void> {
-    this.throwIfAborted(opts?.signal);
+  async loadMint(options?: boolean | (AbortOptions & { forceRefresh?: boolean })): Promise<void> {
+    // An earlier v5 build took the signal as a second argument, which would now be ignored.
+    this.failIf(
+      arguments.length > 1 ||
+        (options != null && typeof options !== 'boolean' && !isRecord(options)),
+      'loadMint takes true or one options object: { forceRefresh, signal }',
+    );
+    const opts = typeof options === 'object' && options !== null ? options : {};
+    const forceRefresh = typeof options === 'boolean' ? options : opts.forceRefresh;
+    this.throwIfAborted(opts.signal);
     const promises = [];
 
     // Load mint info
