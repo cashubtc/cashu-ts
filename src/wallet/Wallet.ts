@@ -2485,6 +2485,9 @@ class Wallet {
     const seen = new Set<string>();
     for (const [i, p] of proofs.entries()) {
       // Report the position, never the secret: it is the spending material.
+      this.failIf(typeof p?.secret !== 'string', `Proof at index ${i} needs a secret`, {
+        index: i,
+      });
       this.failIf(
         hasLoneSurrogate(p.secret),
         `Proof secret at index ${i} must be well-formed UTF-16`,
@@ -2664,12 +2667,13 @@ class Wallet {
    * its keys are covered and the preimage opens its hash. An `after` leaf that opened within the
    * last minute is used only when no other leaf is satisfiable. Leaf choice is policy: name plans
    * yourself when a later leaf is preferable (eg a cheaper key roster).
-   * @throws If `opts.preimage` is not 64 hex characters.
+   * @throws If `proofs` is not an array, or `opts.preimage` is not 64 hex characters.
    */
   planScriptPaths(
     proofs: ProofLike[],
     opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ScriptPathPlan[] {
+    this.failIf(!Array.isArray(proofs), 'planScriptPaths takes an array of proofs');
     const preimage = opts?.preimage;
     this.failIf(
       preimage !== undefined && !/^[0-9a-f]{64}$/i.test(preimage),
@@ -5219,6 +5223,14 @@ class Wallet {
     proofs: Array<Pick<ProofLike, 'secret' | 'id'>>,
     opts?: AbortOptions & { budgetMs?: number },
   ): Promise<ProofState[]> {
+    this.failIf(!Array.isArray(proofs), 'checkProofsStates takes an array of proofs');
+    proofs.forEach((p, i) => {
+      this.failIf(
+        typeof p?.secret !== 'string' || typeof p.id !== 'string',
+        `Proof at index ${i} needs its secret and keyset id`,
+        { index: i },
+      );
+    });
     const Ys = await mapInChunks(proofs, (p) => this.computeY(p.secret, p.id), {
       signal: opts?.signal,
       budgetMs: opts?.budgetMs,
