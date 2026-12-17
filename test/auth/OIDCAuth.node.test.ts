@@ -1333,11 +1333,13 @@ describe('OIDCAuth: endpoint schemes', () => {
     await expect(new OIDCAuth(SECURE_DISCOVERY).loadConfig()).rejects.toThrow(
       'OIDCAuth: token_endpoint must be https when discovery is https',
     );
-    // A URL scheme is case-insensitive.
-    const shouted = SECURE_DISCOVERY.replace('https:', 'HTTPS:');
-    await expect(new OIDCAuth(shouted).loadConfig()).rejects.toThrow(
-      'OIDCAuth: token_endpoint must be https when discovery is https',
-    );
+    // The scheme is read as fetch reads it: any case, and without the whitespace a URL drops.
+    for (const spelling of ['HTTPS:', ' https:', 'ht\ttps:']) {
+      const url = SECURE_DISCOVERY.replace('https:', spelling);
+      await expect(new OIDCAuth(url).loadConfig()).rejects.toThrow(
+        'OIDCAuth: token_endpoint must be https when discovery is https',
+      );
+    }
   });
 
   test('an https discovery document with https endpoints loads', async () => {
