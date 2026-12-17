@@ -199,7 +199,7 @@ export const CashuNip07: CashuNip07Api = {
   },
 
   async signP2PK(nostr, proofs) {
-    const pubkey = await this.pubkey(nostr);
+    const pubkey = await CashuNip07.pubkey(nostr);
     const x = xOnly(pubkey);
     const signSecret = nostr.nip60?.signSecret ?? nostr.signString;
     const out: Proof[] = [];
@@ -329,6 +329,10 @@ export const CashuNip07: CashuNip07Api = {
       const container = hexToBytes(inputContainerHex);
       if (!records.some((record) => equalBytes(record, container))) {
         throw new CTSError('Refusing to sign: input container is not part of this transaction');
+      }
+      // NUT-00: the high nibble of a container type is its section, and 0x1n is an input.
+      if (container[0] >> 4 !== 1) {
+        throw new CTSError('Refusing to sign: container is not a transaction input');
       }
       let hash = inputDigest(sha256(message), container);
       if (leafHex !== undefined) {

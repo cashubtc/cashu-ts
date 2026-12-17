@@ -13,7 +13,11 @@ import {
   serializeNutrootLeaf,
   type NutrootLeaf,
 } from '../../src/crypto/nutroot';
-import { inputsForPayload, proofInputContextKey } from '../../src/crypto/transcript';
+import {
+  inputsForPayload,
+  proofInputContextKey,
+  readTranscriptContainers,
+} from '../../src/crypto/transcript';
 import { Amount } from '../../src/model/Amount';
 import { CashuNip07, type Nip07Like } from '../../src/model/CashuNip07';
 import type { Proof } from '../../src/model/types';
@@ -221,6 +225,10 @@ describe('CashuNip07', () => {
     await expect(sign(messageHex, '01000411223344')).rejects.toThrow(
       'not part of this transaction',
     );
+    // An output container is part of the message, but there is no input digest to sign for it.
+    const output = readTranscriptContainers(MESSAGE).find((record) => record[0] >> 4 === 2);
+    expect(output).toBeDefined();
+    await expect(sign(messageHex, bytesToHex(output!))).rejects.toThrow('not a transaction input');
     const signed = await sign(messageHex, inputContainerHex);
     expect(signed.hash).toBe(bytesToHex(DIGEST));
     expect(signed.pubkey).toBe(XONLY);
@@ -293,6 +301,16 @@ describe('CashuNip07', () => {
     }
     expect(CashuNip07.canSignP2PK(secretSigner)).toBe(true);
     expect(CashuNip07.canSignP2PK({ getPublicKey: async () => XONLY })).toBe(false);
+  });
+
+  test('the adapter methods work destructured, without a receiver', async () => {
+    const { pubkey, signP2PK } = CashuNip07;
+    const nostr: Nip07Like = {
+      getPublicKey: async () => XONLY,
+      signSchnorr: async (hash) => bytesToHex(schnorr.sign(hexToBytes(hash), hexToBytes(PRIV))),
+    };
+    await expect(pubkey(nostr)).resolves.toBe(`02${XONLY}`);
+    await expect(signP2PK(nostr, [])).resolves.toEqual([]);
   });
 
   test('signP2PK drops existing witness entries no listed key signed', async () => {
