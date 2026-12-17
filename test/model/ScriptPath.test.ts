@@ -32,6 +32,7 @@ import { ScriptPath } from '../../src/model/ScriptPath';
 import type { ScriptPathSigningPackage } from '../../src/model/ScriptPath';
 import type { MintQuoteBaseResponse, Proof } from '../../src/model/types';
 import { bytesToUtf8, decodeBase64UrlToUint8, encodeUint8ToBase64Url } from '../../src/utils';
+import { MAX_PAYLOAD_LENGTH } from '../../src/utils/limits';
 import {
   deserializeBatchMintPreview,
   deserializeMeltPreview,
@@ -480,6 +481,10 @@ describe('ScriptPath signing packages', () => {
   test('extract refuses plans it cannot honour', () => {
     const { preview, proof } = fixture();
     expect(() => ScriptPath.createSwapPackage(preview, [])).toThrow(/at least one plan/);
+    const plan = { secret: proof.secret, leafIndex: 1 };
+    expect(() => ScriptPath.createSwapPackage(preview, [plan, plan])).toThrow(
+      /one unique transaction input/,
+    );
     expect(() => ScriptPath.createSwapPackage(preview, [{ secret: pub(9), leafIndex: 0 }])).toThrow(
       /not in this transaction/,
     );
@@ -570,6 +575,15 @@ describe('ScriptPath signing packages', () => {
     const pkg = ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 1 }]);
     expect(() => ScriptPath.deserializePackage('cashuA0000')).toThrow(/must start with/);
     expect(() => ScriptPath.deserializePackage('nutspA!!!not-base64!!!')).toThrow(/parse/);
+    for (const input of [null, undefined, 42, {}]) {
+      expect(() => ScriptPath.deserializePackage(input as string)).toThrow(/must start with/);
+    }
+    expect(() => ScriptPath.deserializePackage('nutspA' + 'A'.repeat(MAX_PAYLOAD_LENGTH))).toThrow(
+      /parse/,
+    );
+    expect(() =>
+      ScriptPath.deserializePackage('nutspA' + 'A'.repeat(MAX_PAYLOAD_LENGTH + 1)),
+    ).toThrow(/exceeds/);
     const dupKeyPackage =
       'nutspA' + encodeUint8ToBase64Url(utf8ToBytes('{"version":"nutspA","version":"nutspA"}'));
     expect(() => ScriptPath.deserializePackage(dupKeyPackage)).toThrow(/parse/);
@@ -687,6 +701,9 @@ describe('ScriptPath melt packages', () => {
     // Same inputs and outputs; the melt quote container moves the transcript (NUT-10).
     expect(melt.transcript).not.toBe(ScriptPath.createSwapPackage(swapPreview, plans).transcript);
     expect(melt.transcript).toContain(bytesToHex(utf8ToBytes('quote-1')));
+    expect(() => ScriptPath.createMeltPackage(meltPreview, [...plans, ...plans])).toThrow(
+      /one unique transaction input/,
+    );
   });
 
   test('a melt preview revived from storage takes part in the round', () => {

@@ -42,7 +42,7 @@ import {
   JSONInt,
   encodeUint8ToBase64Url,
 } from '../utils';
-import { NUTROOT_MAX_SLOTS } from '../utils/limits';
+import { MAX_PAYLOAD_LENGTH, NUTROOT_MAX_SLOTS } from '../utils/limits';
 import { orderOutputsForPayload } from '../wallet/_internal';
 import type {
   BatchMintPreview,
@@ -219,7 +219,14 @@ function buildPackage(
       signatures: [],
     };
   });
-  return { version: SCRIPT_PATH_PREFIX, transcript: bytesToHex(transcript), spends };
+  const pkg: ScriptPathSigningPackage = {
+    version: SCRIPT_PATH_PREFIX,
+    transcript: bytesToHex(transcript),
+    spends,
+  };
+  // Catches what the decoder would refuse, such as two plans for one input.
+  assertValidPackage(pkg);
+  return pkg;
 }
 
 /**
@@ -351,8 +358,11 @@ function serializePackage(pkg: ScriptPathSigningPackage): string {
 }
 
 function deserializePackage(input: string): ScriptPathSigningPackage {
-  if (!input.startsWith(SCRIPT_PATH_PREFIX)) {
+  if (typeof input !== 'string' || !input.startsWith(SCRIPT_PATH_PREFIX)) {
     throw new CTSError(`Invalid signing package: must start with "${SCRIPT_PATH_PREFIX}"`);
+  }
+  if (input.length - SCRIPT_PATH_PREFIX.length > MAX_PAYLOAD_LENGTH) {
+    throw new CTSError(`Signing package exceeds ${MAX_PAYLOAD_LENGTH} characters`);
   }
   let data: unknown;
   try {
