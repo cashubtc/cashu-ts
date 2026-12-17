@@ -57,6 +57,10 @@ const id = preview.keysetId;
 const id = preview.outputData[0].blindedMessage.id; // or sendOutputs / keepOutputs for a SwapPreview
 ```
 
+## `SendResponse.serialized` removed
+
+`SendResponse` no longer declares the optional `serialized` field. Nothing in the library ever set it, so it was always `undefined`: read `keep` and `send`.
+
 ## `prepareSwapToSend` returns the unselected proofs beside the preview
 
 `prepareSwapToSend` and the `wallet.ops.send(...).prepare()` builder now return `{ preview, unselected }` instead of a bare `SwapPreview`. `SwapPreview.unselectedProofs` is gone, and `completeSwap` returns only what the swap produced: the merge of unselected proofs into `keep` on a live preview no longer happens. One-shot `send()` and `run()` are unchanged and still return the full remainder in `keep`.

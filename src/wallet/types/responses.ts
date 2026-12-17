@@ -37,7 +37,6 @@ export type SendResponse = {
    * Proofs to be sent, matching the chosen amount.
    */
   send: Proof[];
-  serialized?: Array<{ proof: Proof; keep: boolean }>;
 };
 
 /**
