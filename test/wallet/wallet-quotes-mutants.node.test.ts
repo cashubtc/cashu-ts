@@ -1039,13 +1039,15 @@ describe('validateMintQuoteAvailableAmount mutants', () => {
           amount_paid: 3,
           amount_issued: 0,
           expiry: null,
+          pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
         }),
       ),
     );
+    const privkey = '0000000000000000000000000000000000000000000000000000000000000001';
     // The real signal is that prepareMint resolves (the guard early-returns); .method is
     // just the echoed argument.
-    await expect(wallet.prepareMint('bolt12', 3, quote)).resolves.toBeDefined();
-    const preview = await wallet.prepareMint('bolt12', 3, quote);
+    await expect(wallet.prepareMint('bolt12', 3, quote, { privkey })).resolves.toBeDefined();
+    const preview = await wallet.prepareMint('bolt12', 3, quote, { privkey });
     expect(preview.method).toBe('bolt12');
   });
 });

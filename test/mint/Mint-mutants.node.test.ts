@@ -10,6 +10,7 @@ import {
   injectWebSocketImpl,
   type Logger,
   type AuthProvider,
+  type MintQuoteOnchainRequest,
   type RequestFn,
 } from '../../src';
 
@@ -89,6 +90,7 @@ const mintQuoteBolt12Resp = {
   expiry: 1,
   amount_paid: 0,
   amount_issued: 0,
+  pubkey: '02abcd',
 };
 
 const mintQuoteOnchainResp = {
@@ -593,12 +595,36 @@ describe('quote responses answer the request', () => {
     ).rejects.toThrow('Melt quote is for a different payment request');
   });
 
-  it('checks nothing it was not asked for: no request sent, or no pubkey sent', async () => {
-    const { pubkey: _pubkey, ...unlocked } = mintQuoteOnchainResp;
+  it('checks nothing it was not asked for: no request sent', async () => {
     await expect(
       mintWith(meltBaseResp).createMeltQuote('bank', { unit: 'sat' }),
     ).resolves.toBeDefined();
-    await expect(mintWith(unlocked).createMintQuoteBolt12({ unit: 'sat' })).resolves.toBeDefined();
+  });
+
+  it.each(['createMintQuoteBolt12', 'createMintQuoteOnchain'] as const)(
+    '%s refuses a request with no lock key before sending it',
+    async (op) => {
+      const customRequest = vi.fn(async () => mintQuoteOnchainResp) as RequestFn;
+      const mint = new Mint(mintUrl, { customRequest });
+      for (const pubkey of [undefined, '', null]) {
+        const payload = { unit: 'sat', pubkey } as unknown as MintQuoteOnchainRequest;
+        await expect(mint[op](payload)).rejects.toThrow(`${op}: pubkey is required`);
+      }
+      expect(customRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['checkMintQuoteBolt12', (m: Mint) => m.checkMintQuoteBolt12(mintQuoteOnchainResp.quote)],
+    ['checkMintQuoteOnchain', (m: Mint) => m.checkMintQuoteOnchain(mintQuoteOnchainResp.quote)],
+    [
+      'checkMintQuoteBatchBolt12',
+      (m: Mint) => m.checkMintQuoteBatchBolt12([mintQuoteOnchainResp.quote]),
+    ],
+  ])('%s rejects a quote with no lock key', async (name, call) => {
+    const keyless = { ...mintQuoteOnchainResp, pubkey: null };
+    const response = name.includes('Batch') ? [keyless] : keyless;
+    await expect(call(mintWith(response))).rejects.toThrow('Mint returned unlocked mint quote');
   });
 
   it('compares a bech32 address without case, and a base58 one exactly', async () => {

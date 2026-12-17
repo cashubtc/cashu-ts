@@ -347,6 +347,7 @@ class Mint {
     mintQuotePayload: MintQuoteBolt12Request,
     opts?: MintCallOptions,
   ): Promise<MintQuoteBolt12Response> {
+    this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteBolt12');
     const body: Record<string, unknown> = { ...mintQuotePayload };
     if (mintQuotePayload.amount !== undefined) {
       body.amount = Amount.from(mintQuotePayload.amount).toBigInt();
@@ -370,6 +371,7 @@ class Mint {
     mintQuotePayload: MintQuoteOnchainRequest,
     opts?: MintCallOptions,
   ): Promise<MintQuoteOnchainResponse> {
+    this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteOnchain');
     const response = await this.createMintQuote<MintQuoteOnchainResponse>(
       'onchain',
       mintQuotePayload,
@@ -380,11 +382,21 @@ class Mint {
   }
 
   /**
+   * Refuses a BOLT12 or onchain quote request with no lock key, which both NUTs require.
+   */
+  private requireQuoteLockKey(payload: { pubkey?: unknown }, op: string): void {
+    failIf(
+      typeof payload?.pubkey !== 'string' || payload.pubkey === '',
+      `${op}: pubkey is required`,
+      this._logger,
+    );
+  }
+
+  /**
    * Fails unless a quote is locked to the requested key: NUT-25 and NUT-30 make the lock mandatory,
    * and a quote locked to another key cannot be redeemed by the caller.
    */
-  private assertLockedTo(response: { pubkey?: unknown }, requested: string | undefined): void {
-    if (requested === undefined) return;
+  private assertLockedTo(response: { pubkey?: unknown }, requested: string): void {
     failIf(typeof response.pubkey !== 'string', 'Mint returned unlocked mint quote', this._logger);
     failIf(
       (response.pubkey as string).toLowerCase() !== requested.toLowerCase(),
@@ -1537,6 +1549,12 @@ class Mint {
     }
     const data: Record<string, unknown> = { ...response };
     this.normalizeMintBaseFields(data, method, op);
+    // NUT-25 and NUT-30: these quotes are always locked.
+    failIf(
+      (method === 'bolt12' || method === 'onchain') && typeof data.pubkey !== 'string',
+      'Mint returned unlocked mint quote',
+      this._logger,
+    );
     if (method === 'bolt11') {
       this.normalizeMintQuoteBolt11Fields(data);
     } else if (method === 'bolt12') {
