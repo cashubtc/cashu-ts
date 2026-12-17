@@ -110,7 +110,7 @@ Explicit offline modes forward existing proofs without unlocking them. They reje
 ```ts
 const { keep, send } = await wallet.ops
   .send(7, myProofs)
-  .offlineExactOnly(/* requireDleq? */ false)
+  .offlineExactOnly()
   .includeFees(true) // optional; applied to the offline selection rules
   .run();
 ```
@@ -120,7 +120,7 @@ const { keep, send } = await wallet.ops
 ```ts
 const { keep, send } = await wallet.ops
   .send(7, myProofs)
-  .offlineCloseMatch(/* requireDleq? */ true) // only proofs with valid DLEQ
+  .offlineCloseMatch({ requireDleq: true }) // only proofs with valid DLEQ
   .run();
 ```
 

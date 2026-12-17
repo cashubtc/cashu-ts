@@ -720,7 +720,7 @@ describe('WalletOps builders', () => {
     });
 
     it('offlineExactOnly respects requireDleq=true', async () => {
-      await ops.send(5, proofs).offlineExactOnly(true).run();
+      await ops.send(5, proofs).offlineExactOnly({ requireDleq: true }).run();
 
       const [, , cfg] = wallet.sendOffline.mock.calls[0];
       expect(cfg).toEqual({ includeFees: undefined, exactMatch: true, requireDleq: true });
