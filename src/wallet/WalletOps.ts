@@ -457,8 +457,9 @@ export class SendBuilder {
    *
    * @remarks
    * Call `wallet.completeSwap(preview, options)` to complete the send; `.privkey()` and
-   * `.scriptPath()` set on this builder are not applied here, so pass them there. `unselected` take
-   * no part in the swap and are not in its `keep`: return them to storage.
+   * `.scriptPath()` set on this builder are not applied here, so pass them there, with any
+   * `.preimage()`. `unselected` take no part in the swap and are not in its `keep`: return them to
+   * storage.
    * @returns The swap preview (inputs, outputs, amount, fee) and the proofs not selected.
    * @throws If an offline mode is set: an offline selection has no swap to complete.
    */
@@ -710,7 +711,8 @@ export class ReceiveBuilder {
    *
    * @remarks
    * Call `wallet.completeSwap(preview, options)` to complete the receive; `.privkey()` and
-   * `.scriptPath()` set on this builder are not applied here, so pass them there.
+   * `.scriptPath()` set on this builder are not applied here, so pass them there, with any
+   * `.preimage()`.
    * @returns A SwapPreview containing inputs, outputs, amount, and fee.
    */
   async prepare() {

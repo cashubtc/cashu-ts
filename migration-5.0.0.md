@@ -311,7 +311,9 @@ try {
 } catch (e) {
   if (!(e instanceof MeltChangeError)) throw e;
   const sigs = e.quote.change ?? [];
-  await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // change may span keysets
+  // change may span keysets; a zero-value signature needs no keys
+  const valued = sigs.filter((s) => !s.amount.isZero());
+  await wallet.ensureOperableKeysets(valued.map((s) => s.id));
   const change = wallet.createMeltChangeProofs(e.outputData, sigs);
 }
 ```
@@ -405,7 +407,7 @@ The entry point now exports only the names in its type definitions. Helpers tagg
 
 `signP2PKProofs`, `signP2PKProof`, `hasP2PKSignedProof`, `verifyP2PKSpendingConditions`, `isP2PKSpendAuthorised`, `verifyHTLCSpendingConditions`, `isHTLCSpendAuthorised`, `getValidSigners` and `meetsSignerThreshold` now take the 32-byte digest that is signed (`DigestInput`, hex or bytes) where they previously took a message string.
 
-SIG_INPUTS callers are unaffected: with no digest the functions still hash the proof secret. SIG_ALL callers hash the aggregated message themselves. Every SIG_ALL format ends in a 32-byte BIP-340 input, and the framed NUT-11 format signs a tagged hash rather than a plain SHA-256, so message construction now lives in the format helper and the signing functions only see the digest, as `signMintQuote` already does.
+SIG_INPUTS callers are unaffected: with no digest the functions still hash the proof secret. `getValidSigners` and `meetsSignerThreshold` take no proof, so pass them `computeMessageDigest(proof.secret)`. SIG_ALL callers hash the aggregated message themselves. Every SIG_ALL format ends in a 32-byte BIP-340 input, and the framed NUT-11 format signs a tagged hash rather than a plain SHA-256, so message construction now lives in the format helper and the signing functions only see the digest, as `signMintQuote` already does.
 
 ### Migration
 
@@ -652,7 +654,7 @@ NUT-12 splits the work: the mint issues `{e, s}`, because it never sees the blin
 
 So a `Proof` either has no DLEQ at all, or has a complete one. A two-field DLEQ on a proof is no longer representable, because it can never be verified by the next holder and costs its owner privacy.
 
-Encoding a proof whose DLEQ has no `r` throws, for binary tokens as well as `cashuB`. Decoding a token that carries one drops the block rather than crashing, leaving the verify-if-present behavior above. `hasValidDleq` reports one as invalid instead of verifying against a zero blinding factor.
+Encoding a proof whose DLEQ has no `r` throws, for binary tokens as well as `cashuB`. Decoding a token that carries one drops the block rather than crashing, leaving the verify-if-present behavior above. `verifyMintSignatures` reports one as invalid instead of verifying against a zero blinding factor.
 
 ### Migration
 

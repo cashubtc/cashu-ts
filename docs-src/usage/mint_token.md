@@ -153,7 +153,7 @@ Mints that support NUT-29 can check and mint multiple quotes in single requests.
 ```ts
 const checked = await wallet.checkMintQuoteBatchBolt11(['quote-1', 'quote-2']);
 
-// prepareBatchMint() fails if any quote is unpaid, so batch the paid ones only
+// an unpaid quote cannot be minted, so batch the paid ones only
 const paid = checked.filter((quote) => quote.state === MintQuoteState.PAID);
 
 const preview = await wallet.prepareBatchMint(

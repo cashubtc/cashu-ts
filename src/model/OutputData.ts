@@ -555,9 +555,11 @@ export class OutputData implements OutputDataLike {
    * const restored = (JSON.parse(stored) as SerializedOutputData[]).map((s) =>
    *   OutputData.deserialize(s),
    * );
-   * // zero-value entries carry no ecash (NUT-08); Amount.from also covers a quote rehydrated from JSON
-   * const sigs = (paidQuote.change ?? []).filter((s) => !Amount.from(s.amount).isZero());
-   * await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // change may be on a rotated-in keyset
+   * // Pass the signatures as the mint returned them: they pair with the outputs by position.
+   * const sigs = paidQuote.change ?? [];
+   * // Only value-bearing signatures need keys; Amount.from also covers a quote rehydrated from JSON.
+   * const valued = sigs.filter((s) => !Amount.from(s.amount).isZero());
+   * await wallet.ensureOperableKeysets(valued.map((s) => s.id)); // may be a rotated-in keyset
    * const change = wallet.createMeltChangeProofs(restored, sigs);
    * ```
    */

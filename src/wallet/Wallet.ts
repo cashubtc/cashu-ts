@@ -3289,12 +3289,13 @@ class Wallet {
    * counter. Returns undefined for a pubkey this seed never derived.
    *
    * @remarks
-   * Offline disaster recovery for a lost quote `privkey`; the happy path is persisting the key the
-   * quote response carries. Targeted, not discovery: one HMAC and one point multiply per counter.
-   * Keys are scoped to the mint identity, not a keyset (NUT-13 type `0x04`), so a rotation cannot
-   * strand the key but only this mint's quotes are found. A key found at or past the quote counter
-   * moves the counter past it, reported through `countersReserved`. The scan yields every few
-   * frames; `signal` stops it with `CallerAbortError`.
+   * Offline disaster recovery for a lost quote `privkey`; the happy path is persisting the
+   * `privkey` that `createQuoteLockKey` returns, beside the quote. Targeted, not discovery: one
+   * HMAC and one point multiply per counter. Keys are scoped to the mint identity, not a keyset
+   * (NUT-13 type `0x04`), so a rotation cannot strand the key but only this mint's quotes are
+   * found. A key found at or past the quote counter moves the counter past it, reported through
+   * `countersReserved`. The scan yields every few frames; `signal` stops it with
+   * `CallerAbortError`.
    * @param options.mintPubkey - Scan under this NUT-06 identity key instead of the mint's current
    *   one, for a quote created before the mint changed it.
    * @param options.derivation - `'bip32'` scans the NUT-20 BIP-32 path instead, for a quote locked
@@ -4448,8 +4449,8 @@ class Wallet {
    * to pay a BOLT12 offer.
    *
    * @param offer BOLT12 offer that needs to get a fee estimate.
-   * @param options.amountMsat Amount in millisatoshis for amount-less offers. If this is defined
-   *   and the offer has an amount, they **MUST** be equal.
+   * @param options.amountMsat Amount in millisatoshis for an amount-less offer. A quote above it,
+   *   after rounding up to the wallet unit, is refused.
    * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the offer with an amount and fee
    *   reserve.

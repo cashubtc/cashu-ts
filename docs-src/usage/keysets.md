@@ -107,8 +107,9 @@ try {
 } catch (e) {
   if (!(e instanceof MeltChangeError)) throw e;
   const sigs = e.quote.change ?? [];
-  // a permissive mint may sign change across keysets, so cover every id
-  await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // or persist e.outputData for later
+  // a permissive mint may sign change across keysets; a zero-value signature needs no keys
+  const valued = sigs.filter((s) => !s.amount.isZero());
+  await wallet.ensureOperableKeysets(valued.map((s) => s.id)); // or persist e.outputData for later
   const change = wallet.createMeltChangeProofs(e.outputData, sigs);
 }
 ```

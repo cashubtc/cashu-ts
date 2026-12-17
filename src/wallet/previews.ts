@@ -294,6 +294,7 @@ export function deserializeBatchMintPreview(
  * Persist the result before `completeMelt` to support NUT-19 replay safety. A preview rehydrated
  * with {@link deserializeMeltPreview} replays the same melt request, except that `completeMelt`
  * signs v3 inputs (and P2PK inputs, given a key) afresh, so those replays miss the mint's cache.
+ * `preferAsync` and `extraPayload` are not part of the preview: pass them to `completeMelt` again.
  *
  * The result holds `inputs` in the clear, so it is spendable bearer material: store it as carefully
  * as the proof database.

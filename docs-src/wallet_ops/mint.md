@@ -24,7 +24,7 @@ const preview = await wallet.ops
 const newProofs = await wallet.completeMint(preview);
 ```
 
-- `prepare()` builds the outputs and signs the quote without calling the mint yet.
+- `prepare()` builds the outputs and signs the quote without issuing proofs yet. Given a quote id, it fetches the quote first.
 - `run()` is equivalent to `const preview = await prepare(); await wallet.completeMint(preview)`.
 
 ## 3) Deterministic mint with keyset + callback
