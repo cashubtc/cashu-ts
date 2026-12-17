@@ -1464,12 +1464,7 @@ describe('async melt preference body', () => {
     // These four build their own request rather than going through requestWithAuth.
     test.each([
       ['getInfo', 'get', '/v1/info', () => mint.getInfo({ requestTimeout: 20 })],
-      [
-        'getKeys',
-        'get',
-        '/v1/keys',
-        () => mint.getKeys(undefined, undefined, { requestTimeout: 20 }),
-      ],
+      ['getKeys', 'get', '/v1/keys', () => mint.getKeys(undefined, { requestTimeout: 20 })],
       ['getKeySets', 'get', '/v1/keysets', () => mint.getKeySets({ requestTimeout: 20 })],
       [
         'restore',

@@ -1124,22 +1124,24 @@ class Mint {
   /**
    * Get the mint's public keys.
    *
-   * @param keysetId Optional param to get the keys for a specific keyset. If not specified, the
-   *   keys from all active keysets are fetched.
-   * @param mintUrl Optional alternative mint URL to use for this request.
+   * @param keysetId The keyset to get keys for. Only `undefined` fetches the keys of all active
+   *   keysets.
    * @param opts Per-call `customRequest` override, `signal` and `requestTimeout`.
    * @returns The mint's public keys.
-   * @throws If `mintUrl` is not a string.
+   * @throws If `keysetId` is given and is not a non-empty string.
    */
-  async getKeys(
-    keysetId?: string,
-    mintUrl?: string,
-    opts?: MintCallOptions,
-  ): Promise<GetKeysResponse> {
-    if (mintUrl != null && typeof mintUrl !== 'string') {
-      throw new CTSError('getKeys: mintUrl must be a string; options are the third argument');
-    }
-    const targetUrl = mintUrl || this._mintUrl;
+  async getKeys(keysetId?: string, opts?: MintCallOptions): Promise<GetKeysResponse> {
+    // v4 took a mint URL second; read as options it would be ignored.
+    failIf(
+      arguments.length > 2 || typeof opts === 'string',
+      'getKeys no longer takes a mintUrl: options are the second argument (see the v5 migration guide)',
+      this._logger,
+    );
+    failIf(
+      keysetId !== undefined && (typeof keysetId !== 'string' || keysetId === ''),
+      'getKeys: keysetId must be a non-empty string',
+      this._logger,
+    );
     // backwards compatibility for base64 encoded keyset ids
     if (keysetId) {
       // make the keysetId url safe
@@ -1150,8 +1152,8 @@ class Mint {
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
       endpoint: keysetId
-        ? joinUrls(targetUrl, '/v1/keys', keysetId)
-        : joinUrls(targetUrl, '/v1/keys'),
+        ? joinUrls(this._mintUrl, '/v1/keys', keysetId)
+        : joinUrls(this._mintUrl, '/v1/keys'),
       onResponseMeta: this._captureResponseMetadata,
       logger: this._logger,
     });
