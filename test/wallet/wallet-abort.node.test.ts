@@ -258,6 +258,18 @@ test('the complete steps refuse a key in the options slot, the v4 positional for
   ).rejects.toThrow(/passed in options/);
 });
 
+test('the complete steps refuse an argument after the options, which v4 took there', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const swap = { inputs: [], keepOutputs: [], sendOutputs: [] } as unknown as SwapPreview;
+  type V4 = (...args: unknown[]) => Promise<unknown>;
+  // A v4 call with no key: the options sat third, where they would now be ignored.
+  for (const step of [wallet.completeSwap, wallet.signSwapPreview, wallet.completeMelt]) {
+    const v4 = step.bind(wallet) as unknown as V4;
+    await expect(v4(swap, undefined, { preferAsync: true })).rejects.toThrow(/passed in options/);
+  }
+});
+
 test('a one-shot melt hands its script path plans to the complete step', async () => {
   const wallet = new Wallet(mint, { unit });
   await wallet.loadMint();

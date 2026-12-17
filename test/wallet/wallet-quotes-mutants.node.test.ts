@@ -2319,7 +2319,11 @@ describe('public argument guards', () => {
   test('batchRestore refuses the v4 positional form', async () => {
     const wallet = new Wallet(mint, { unit, bip39seed: new Uint8Array(64).fill(1) });
     await wallet.loadMint();
-    const v4 = wallet.batchRestore.bind(wallet) as unknown as (n: number) => Promise<unknown>;
+    const v4 = wallet.batchRestore.bind(wallet) as unknown as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
     await expect(v4(300)).rejects.toThrow(/one options object/);
+    // Defaulted first argument, then a batch size: nothing in the options slot to refuse.
+    await expect(v4(undefined, 100)).rejects.toThrow(/one options object/);
   });
 });

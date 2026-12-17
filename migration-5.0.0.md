@@ -780,7 +780,7 @@ await wallet.signSwapPreview(preview, { scriptPath });
 await wallet.completeMelt(meltPreview, { privkey, preferAsync: true });
 ```
 
-A call that passes only the preview needs no change. A key left in the second slot throws.
+A call that passes only the preview needs no change. A key left in the second slot throws, and so does any third argument.
 
 ---
 
