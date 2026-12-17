@@ -272,7 +272,7 @@ export function buildMintBackupPayload(mints: string[], timestamp: number): stri
 
 // @public
 export function buildNutrootSecret(internalKeyHex: string, leaves: NutrootLeaf[], opts?: {
-    u?: string;
+    numsOffset?: string;
 }): {
     secret: string;
     spendInfo: {
