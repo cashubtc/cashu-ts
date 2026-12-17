@@ -100,7 +100,7 @@ describe('CashuNip07', () => {
   });
 
   test('cosign prefers signTransaction and verifies over the digest', async () => {
-    const [sig] = await CashuNip07.cosign(safeSigner)({
+    const [sig] = await CashuNip07.cosigner(safeSigner)({
       digest: SCRIPT_DIGEST,
       leaf: LEAF,
       transactionMessage: MESSAGE,
@@ -110,7 +110,7 @@ describe('CashuNip07', () => {
   });
 
   test('cosign falls back to signSchnorr, and refuses with neither', async () => {
-    const [sig] = await CashuNip07.cosign(rawSigner)({
+    const [sig] = await CashuNip07.cosigner(rawSigner)({
       digest: SCRIPT_DIGEST,
       leaf: LEAF,
       transactionMessage: MESSAGE,
@@ -118,7 +118,7 @@ describe('CashuNip07', () => {
     });
     expect(schnorr.verify(hexToBytes(sig), SCRIPT_DIGEST, hexToBytes(XONLY))).toBe(true);
     await expect(
-      CashuNip07.cosign({})({
+      CashuNip07.cosigner({})({
         digest: SCRIPT_DIGEST,
         leaf: LEAF,
         transactionMessage: MESSAGE,
@@ -132,7 +132,7 @@ describe('CashuNip07', () => {
       nip60: { signTransaction: async () => ({ hash: '00'.repeat(32), sig: '', pubkey: XONLY }) },
     };
     await expect(
-      CashuNip07.cosign(liar)({
+      CashuNip07.cosigner(liar)({
         digest: SCRIPT_DIGEST,
         leaf: LEAF,
         transactionMessage: MESSAGE,
@@ -144,7 +144,7 @@ describe('CashuNip07', () => {
       nip60: { signTransaction: async (m, c) => CashuNip07.transactionSigner(PRIV)(m, c) },
     };
     await expect(
-      CashuNip07.cosign(leafless)({
+      CashuNip07.cosigner(leafless)({
         digest: SCRIPT_DIGEST,
         leaf: LEAF,
         transactionMessage: MESSAGE,
@@ -153,7 +153,7 @@ describe('CashuNip07', () => {
     ).rejects.toThrow('different message');
   });
 
-  test('signQuote signs a v3 quote through signTransaction and a legacy one through signSchnorr', async () => {
+  test('quoteSigner signs a v3 quote through signTransaction and a legacy one through signSchnorr', async () => {
     const quote = inputsForPayload({
       mintQuotes: [{ quoteId: 'q1', amount: 1, lockKey: `02${'11'.repeat(32)}`, issued: 0 }],
       outputs: [{ amount: 1, id: KEYSET, B_: 'bb'.repeat(48) }],
@@ -166,26 +166,26 @@ describe('CashuNip07', () => {
       transactionMessage: quote.transactionMessage,
       inputContainer,
     };
-    const sig = await CashuNip07.signQuote(safeSigner)(v3);
+    const sig = await CashuNip07.quoteSigner(safeSigner)(v3);
     expect(schnorr.verify(hexToBytes(sig), digest, hexToBytes(XONLY))).toBe(true);
     // A legacy quote carries no transcript, so only a raw digest signer can help.
     const legacy = { digest: hexToBytes('cc'.repeat(32)), quoteId: 'q2', outputs: [] };
     expect(
       schnorr.verify(
-        hexToBytes(await CashuNip07.signQuote(rawSigner)(legacy)),
+        hexToBytes(await CashuNip07.quoteSigner(rawSigner)(legacy)),
         legacy.digest,
         hexToBytes(XONLY),
       ),
     ).toBe(true);
-    await expect(CashuNip07.signQuote(safeSigner)(legacy)).rejects.toThrow(
+    await expect(CashuNip07.quoteSigner(safeSigner)(legacy)).rejects.toThrow(
       /cannot sign a mint quote/,
     );
-    await expect(CashuNip07.signQuote(secretSigner)(v3)).rejects.toThrow(
+    await expect(CashuNip07.quoteSigner(secretSigner)(v3)).rejects.toThrow(
       /cannot sign a mint quote/,
     );
   });
 
-  test('signQuote rejects a signer that hashed something else', async () => {
+  test('quoteSigner rejects a signer that hashed something else', async () => {
     const quote = inputsForPayload({
       mintQuotes: [{ quoteId: 'q1', amount: 1, lockKey: `02${'11'.repeat(32)}`, issued: 0 }],
       outputs: [{ amount: 1, id: KEYSET, B_: 'bb'.repeat(48) }],
@@ -201,7 +201,7 @@ describe('CashuNip07', () => {
       },
     };
     await expect(
-      CashuNip07.signQuote(liar)({
+      CashuNip07.quoteSigner(liar)({
         digest,
         quoteId: 'q1',
         outputs: [],

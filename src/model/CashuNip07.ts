@@ -100,16 +100,16 @@ export type CashuNip07Api = {
    * Prefers `nip60.signTransaction` (the signer sees the tagged message and checks it), falling
    * back to `signSchnorr` over the digest. Throws if the extension offers neither.
    */
-  cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
+  cosigner(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
   /**
    * A {@link MintProofsConfig.sign} callback that signs a locked mint quote through the extension.
    *
    * @remarks
-   * Same preference as `cosign`: `nip60.signTransaction` when the quote is a v3 transaction input
+   * Same preference as `cosigner`: `nip60.signTransaction` when the quote is a v3 transaction input
    * (the request carries the transaction message and input container), else `signSchnorr` over the
    * digest. The extension can only sign for a quote locked to its own key.
    */
-  signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
+  quoteSigner(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
   /**
    * Whether one signature from `pubkey` turns this leaf satisfiable: the leaf lists the key
    * verbatim (matched by x-coordinate; a blinded slot never matches), it is not already held, and
@@ -264,7 +264,7 @@ export const CashuNip07: CashuNip07Api = {
     return out;
   },
 
-  cosign(nostr) {
+  cosigner(nostr) {
     return async ({ digest, transactionMessage, inputContainer, leaf }) => [
       await signDigest(
         nostr,
@@ -277,7 +277,7 @@ export const CashuNip07: CashuNip07Api = {
     ];
   },
 
-  signQuote(nostr) {
+  quoteSigner(nostr) {
     return ({ digest, transactionMessage, inputContainer }) =>
       signDigest(nostr, digest, transactionMessage, inputContainer, 'a mint quote');
   },
