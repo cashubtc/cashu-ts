@@ -172,7 +172,7 @@ await wallet.mintProofsBolt12(amount, quote, privkey, { keysetId });
 
 // After
 await wallet.mintProofsBolt12(amount, quote, { privkey, keysetId });
-await wallet.mintProofsOnchain(amount, quote, { sign: CashuNip07.signQuote(nostr) });
+await wallet.mintProofsOnchain(amount, quote, { sign: CashuNip07.quoteSigner(nostr) });
 ```
 
 `wallet.ops.mintBolt12()` and `mintOnchain()` accept `.sign(fn)` as well as `.privkey(k)`. With both set, `sign` is called for each locked quote no `privkey` matches, in `prepareMint` and `prepareBatchMint` alike.

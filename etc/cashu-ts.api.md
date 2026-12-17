@@ -320,8 +320,8 @@ export type CashuNip07Api = {
     canSignTransaction(nostr: Nip07Like): boolean;
     canSignP2PK(nostr: Nip07Like): boolean;
     signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
-    cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
-    signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
+    cosigner(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
+    quoteSigner(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
     completesLeaf(option: LeafSpendOption, pubkey: string): boolean;
     nip60Keys(nostr: Nip07Like, pubkey: string, content: string): Promise<{
         privkeys: string[];
