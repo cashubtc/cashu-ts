@@ -322,9 +322,9 @@ export type MintProofsConfig = {
   privkey?: string | string[];
   /**
    * Signs a locked quote whose key is not in the page (eg a NIP-07 extension): BIP-340 signature
-   * hex over `request.digest`. Ignored when `privkey` is given. The quote's single signer, unlike a
-   * script path `cosign`, which adds signatures beside the wallet's own. No legacy NUT-20 fallback
-   * signature is produced this way, so the mint must accept the amended message.
+   * hex over `request.digest`. Called only for a quote no `privkey` matches. The quote's single
+   * signer, unlike a script path `cosign`, which adds signatures beside the wallet's own. No legacy
+   * NUT-20 fallback signature is produced this way, so the mint must accept the amended message.
    */
   sign?: (request: MintQuoteSignRequest) => Promise<string>;
   /**
