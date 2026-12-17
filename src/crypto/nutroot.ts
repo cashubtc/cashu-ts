@@ -663,26 +663,29 @@ export function numsOffsetKey(u: Uint8Array): Uint8Array {
  * (NUT-10) so the internal key is unique per proof while nobody holds its scalar. `u` is returned
  * for disclosure in spend info; there is no way to ask for the base verbatim, because a repeated
  * NUMS key repeats the secret whenever the tree does.
- * @param opts.u - The NUMS offset (32-byte hex) to use rather than a random one, for a seed-derived
- *   proof (NUT-13 type `0x02`). Only meaningful for a NUMS internal key.
+ * @param opts.numsOffset - The NUMS offset `u` (32-byte hex) to use rather than a random one, for a
+ *   seed-derived proof (NUT-13 type `0x02`). Only meaningful for a NUMS internal key.
  * @returns The 33-byte secret hex and its spend info: the serialized tree, the internal key `K`,
  *   and `u` when `K` is a NUMS offset.
  */
 export function buildNutrootSecret(
   internalKeyHex: string,
   leaves: NutrootLeaf[],
-  opts?: { u?: string },
+  opts?: { numsOffset?: string },
 ): { secret: string; spendInfo: { K: string; tree: string[]; u?: string } } {
   if (leaves.length === 0) {
     throw new CTSError('A locked secret requires at least one leaf');
   }
   const isNums = internalKeyHex.toLowerCase() === NUTROOT_NUMS_KEY;
-  if (opts?.u !== undefined && !isNums) {
+  if (opts?.numsOffset !== undefined && !isNums) {
     throw new CTSError('A NUMS offset applies only to the NUMS base key');
   }
   let u: Uint8Array | undefined;
   if (isNums) {
-    u = opts?.u !== undefined ? hexToBytes(opts.u) : secp256k1.utils.randomSecretKey();
+    u =
+      opts?.numsOffset !== undefined
+        ? hexToBytes(opts.numsOffset)
+        : secp256k1.utils.randomSecretKey();
   }
   const internalKey = u ? numsOffsetKey(u) : hexToBytes(internalKeyHex);
   enumerateLeafKeySlots(leaves);

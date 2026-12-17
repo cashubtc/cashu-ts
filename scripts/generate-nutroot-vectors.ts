@@ -267,7 +267,7 @@ tv.shapes.bearer_k.spend_info.k = d.nut13_v3.outputs[0].secret_key;
     parseNutrootLeafHex(leaf),
   ) as NutrootLeaf[];
   const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, {
-    u: hexToBytes(d.nut13_v3.outputs[0].nums_offset),
+    numsOffset: hexToBytes(d.nut13_v3.outputs[0].nums_offset),
   });
   if (built.tree.join() !== base.spend_info.tree.join()) {
     throw new Error('script_only_u: tree did not round-trip through the leaf parser');
@@ -641,7 +641,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     parseNutrootLeafHex(d.leaf_forms.threshold_1of1),
     { type: 'commit', hash: commitHash },
   ];
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, { u: U7 });
+  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, { numsOffset: U7 });
   const [leafThreshold, leafCommit] = built.tree!;
   const hashes = [leafThreshold, leafCommit].map((l) =>
     taggedHash('Cashu_NutrootLeaf', hexToBytes(l)),
@@ -686,7 +686,9 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
 // offset u = 7 with threshold_1of1 (key 3), so the quote input spends through that leaf.
 {
   const leaf = d.leaf_forms.threshold_1of1;
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], { u: U7 });
+  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], {
+    numsOffset: U7,
+  });
   const tx = structuredClone(d.transcript.mint.tx);
   tx.mint_quote_inputs[0].lock_pubkey = built.secret;
   const shape = fromVectorTx(tx);
@@ -808,7 +810,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
   const built = buildNutrootSecret(
     NUTROOT_NUMS_KEY,
     [parseNutrootLeafHex(refund.leaf_after.replace(refund.alice_refund_pub, payerKey))],
-    { u: U7 },
+    { numsOffset: U7 },
   );
   const substituted = {
     E: refund.ephemeral_pub,
