@@ -1324,6 +1324,12 @@ describe('OIDCAuth: endpoint schemes', () => {
     );
   });
 
+  test('only a plain http discovery URL lifts the https rule', () => {
+    expect(new OIDCAuth(DISCOVERY)['secureDiscovery']).toBe(false);
+    expect(new OIDCAuth(SECURE_DISCOVERY)['secureDiscovery']).toBe(true);
+    expect(new OIDCAuth('not a url')['secureDiscovery']).toBe(true);
+  });
+
   test('an https discovery document must not name an http token_endpoint', async () => {
     server.use(
       http.get(SECURE_DISCOVERY, () =>
