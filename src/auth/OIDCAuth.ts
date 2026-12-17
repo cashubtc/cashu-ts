@@ -143,7 +143,7 @@ export class OIDCAuth {
 
   constructor(discoveryUrl: string, opts?: OIDCAuthOptions) {
     this.discoveryUrl = discoveryUrl;
-    this.secureDiscovery = discoveryUrl.startsWith('https:');
+    this.secureDiscovery = /^https:/i.test(discoveryUrl);
     this.logger = opts?.logger ?? NULL_LOGGER;
     this.clientId = opts?.clientId ?? 'cashu-client';
     this.scope = opts?.scope ?? 'openid';
@@ -268,7 +268,10 @@ export class OIDCAuth {
       throw new CTSError('OIDCAuth: discovery lacks authorization_endpoint');
     }
     this.assertEndpoint(cfg.authorization_endpoint, 'authorization_endpoint');
-    return `${cfg.authorization_endpoint}?${params.toString()}`;
+    // The endpoint may carry its own query (RFC 6749 3.1), which is kept.
+    const url = new URL(cfg.authorization_endpoint);
+    params.forEach((value, key) => url.searchParams.set(key, value));
+    return url.toString();
   }
 
   /**
