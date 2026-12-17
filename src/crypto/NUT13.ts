@@ -505,14 +505,15 @@ export function recoverNutrootLeafKeys(
  *
  * @remarks
  * A self-owned plain v3 proof needs no stored spend info: `k` re-derives from the seed (type
- * `0x00`). Legacy proofs without their bearer key require scanning counters `[0, maxCounter)` and
+ * `0x00`). Legacy proofs without their bearer key require scanning counters `0` to `maxCounter` and
  * trial-matching each derived `K` against the wanted secrets. Returns a map of secret hex to its
  * private key hex; unmatched secrets are absent. Yields every few frames; `signal` stops a long
  * scan with `CallerAbortError`.
  * @param seed - Wallet seed.
  * @param keysetId - V3 (`02…`) keyset id.
  * @param secretsHex - The 66-char hex secrets to resolve.
- * @param maxCounter - Exclusive scan bound; use the wallet's current counter for the keyset.
+ * @param maxCounter - Last counter scanned (inclusive), as in `batchRestore`; the wallet's current
+ *   counter for the keyset covers every secret issued.
  */
 export async function recoverNutrootSecretKeys(
   seed: Uint8Array,
@@ -530,7 +531,7 @@ export async function recoverNutrootSecretKeys(
   const wanted = new Set(secretsHex);
   const found = new Map<string, string>();
   const step = budgetedYield(options?.signal);
-  for (let counter = 0; counter < maxCounter && found.size < wanted.size; counter++) {
+  for (let counter = 0; counter <= maxCounter && found.size < wanted.size; counter++) {
     await step();
     const secretKey = deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.secretKey);
     const secretHex = bytesToHex(getPubKeyFromPrivKey(secretKey));

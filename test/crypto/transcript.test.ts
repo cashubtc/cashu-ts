@@ -762,6 +762,16 @@ describe('transcript input guards', () => {
     );
   });
 
+  test('recoverNutrootSecretKeys scans up to and including maxCounter', async () => {
+    const { seed_hex, keyset_id, outputs } = vectors.nut13_v3;
+    const last = outputs[outputs.length - 1];
+    const at = Number(last.counter);
+    const scan = (maxCounter: number) =>
+      recoverNutrootSecretKeys(hexToBytes(seed_hex), keyset_id, [last.secret], maxCounter);
+    expect((await scan(at)).get(last.secret)).toBe(last.secret_key);
+    expect((await scan(at - 1)).size).toBe(0);
+  });
+
   test('recoverNutrootSecretKeys guards its keyset and scan bound', async () => {
     const seed = seed64('seed');
     await expect(recoverNutrootSecretKeys(seed, `00${'11'.repeat(32)}`, [], 4)).rejects.toThrow(

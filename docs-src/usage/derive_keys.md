@@ -99,3 +99,17 @@ const foreign = await wallet.recoverQuoteLockKey(pubkey, { derivation: 'bip32' }
 ```
 
 The BIP-32 path is `m/129373'/20'/0'/0'/{counter}`, the `'QuoteLock'` purpose of `deriveKeyPair`. This wallet never issues on it and keeps no counter for it, so it is for recovery only. Either scan covers 1024 counters by default; `{ minCounter, maxCounter }` set the range for a wallet with more quotes behind it.
+
+## v3 proof and leaf keys
+
+On a v3 keyset a proof's own keys derive from the seed and the proof counter ([NUT-13](https://github.com/cashubtc/nuts/blob/main/13.md)), and the wallet does that for the outputs it builds. These exports are for code that builds or recovers nutroot secrets itself:
+
+| Export                                                             | What it gives you                                                                       |
+| :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
+| `deriveLeafKey(seed, keysetId, counter, index)`                    | A leaf key the seed owns, for a tree you build (type `0x03`).                           |
+| `deriveNumsOffset(seed, keysetId, counter)`                        | The offset `u` of a script-only secret (type `0x02`), as `buildNutrootSecret` takes it. |
+| `recoverNutrootLeafKeys(seed, keysetId, counter, keysHex)`         | The private keys behind the leaf keys of a tree that this seed derived at that counter. |
+| `recoverNutrootSecretKeys(seed, keysetId, secretsHex, maxCounter)` | The private keys behind plain v3 secrets, scanning counters `0` to `maxCounter`.        |
+| `DERIVATION_TYPE`                                                  | The NUT-13 type bytes, by name.                                                         |
+
+A leaf key's `index` has no fixed meaning: leaf order is not committed, so recover by value with `recoverNutrootLeafKeys`, never by position. All of these share the keyset's proof counter, so take counters from the wallet's `CounterSource` (see [Deterministic counters](../deterministic_counters.md)).
