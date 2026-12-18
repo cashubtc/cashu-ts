@@ -110,6 +110,5 @@ On a v3 keyset a proof's own keys derive from the seed and the proof counter ([N
 | `deriveNumsOffset(seed, keysetId, counter)`                        | The offset `u` of a script-only secret (type `0x02`), as `buildNutrootSecret` takes it. |
 | `recoverNutrootLeafKeys(seed, keysetId, counter, keysHex)`         | The private keys behind the leaf keys of a tree that this seed derived at that counter. |
 | `recoverNutrootSecretKeys(seed, keysetId, secretsHex, maxCounter)` | The private keys behind plain v3 secrets, scanning counters `0` to `maxCounter`.        |
-| `DERIVATION_TYPE`                                                  | The NUT-13 type bytes, by name.                                                         |
 
 A leaf key's `index` has no fixed meaning: leaf order is not committed, so recover by value with `recoverNutrootLeafKeys`, never by position. All of these share the keyset's proof counter, so take counters from the wallet's `CounterSource` (see [Deterministic counters](../deterministic_counters.md)).

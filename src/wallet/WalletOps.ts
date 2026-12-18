@@ -758,7 +758,7 @@ export class ReceiveBuilder {
  */
 export class MintBuilder<
   M extends MintMethod,
-  HasPrivKey extends boolean = M extends 'bolt12' | 'onchain' ? false : true,
+  HasSigner extends boolean = M extends 'bolt12' | 'onchain' ? false : true,
 > {
   private outputType?: OutputType;
   private config: MintProofsConfig = {};
@@ -774,7 +774,7 @@ export class MintBuilder<
   private amount: Amount;
 
   // phantom field to satisfy linter (erased at emit)
-  private readonly _hasPrivkey!: HasPrivKey;
+  private readonly _hasSigner!: HasSigner;
 
   constructor(
     private wallet: Wallet,
@@ -783,7 +783,7 @@ export class MintBuilder<
     private quote: MintQuoteFor<M>,
   ) {
     this.amount = Amount.from(amount);
-    void this._hasPrivkey; // intentionally unused (phantom field)
+    void this._hasSigner; // intentionally unused (phantom field)
   }
 
   /**

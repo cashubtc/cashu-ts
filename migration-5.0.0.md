@@ -852,10 +852,10 @@ Absent and empty are equivalent, and neither is encoded.
 
 ## `P2PKOptions` is now a `kind` + `data` spending condition
 
-`P2PKOptions` drops `pubkey: string | string[]` and `hashlock?`. It is now the NUT-10 envelope (`kind` + `data`) plus the shared NUT-11 `LockConditions` tags:
+`P2PKOptions` drops `pubkey: string | string[]` and `hashlock?`. It is now the NUT-10 envelope (`kind` + `data`) plus the shared NUT-11 `P2PKConditions` tags:
 
 ```ts
-type P2PKOptions = SpendingConditionsBase & LockConditions & { kind: 'P2PK' | 'HTLC' };
+type P2PKOptions = SpendingConditionsBase & P2PKConditions & { kind: 'P2PK' | 'HTLC' };
 ```
 
 `data` is the lock pubkey (`'P2PK'`) or the hashlock (`'HTLC'`); extra signers move from the old `pubkey` array to the `pubkeys` tag. In v5 `P2PKOptions` is a wire-level type: it appears where NUT-11 is the actual format (`PaymentRequestBuilder.lock()`, `PaymentRequest.toP2PKOptions()`, `OutputData.createP2PKData()`, proof verification). Locks themselves are authored as `CashuLockOptions` (next section); convert stored or wire `P2PKOptions` with `p2pkToLockOptions()`.

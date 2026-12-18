@@ -63,7 +63,7 @@ export type P2PKTag = [key: string, ...values: string[]];
  * keys) is _always_ optional (a keyless HTLC spends by preimage alone). The mandatory lock material
  * lives in {@link SpendingConditionsBase.data}.
  */
-export type LockConditions = {
+export type P2PKConditions = {
   pubkeys?: string[];
   locktime?: number;
   refundKeys?: string[];
@@ -79,9 +79,9 @@ export type LockConditions = {
  *
  * @remarks
  * Comprises the NUT-10 {@link SpendingConditionsBase} envelope plus NUT-11 family
- * {@link LockConditions} tags. `data` is a pubkey for `'P2PK'`, a hashlock for `'HTLC'`.
+ * {@link P2PKConditions} tags. `data` is a pubkey for `'P2PK'`, a hashlock for `'HTLC'`.
  */
-export type P2PKOptions = SpendingConditionsBase & LockConditions & { kind: 'P2PK' | 'HTLC' };
+export type P2PKOptions = SpendingConditionsBase & P2PKConditions & { kind: 'P2PK' | 'HTLC' };
 
 /**
  * Signature info for a single spending path (main or refund).
@@ -372,7 +372,7 @@ export function assertValidTagKey(key: string) {
  * @throws If an additional tag uses a reserved or invalid key.
  * @internal
  */
-export function buildP2PKTags(lock: LockConditions): string[][] {
+export function buildP2PKTags(lock: P2PKConditions): string[][] {
   const tags: string[][] = [];
   const pubkeys = lock.pubkeys ?? [];
   const refund = lock.refundKeys ?? [];
