@@ -38,8 +38,34 @@ function useSleepFakeTimers(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
+type SleepSpy = { mock: { calls: unknown[][] } };
+
+/**
+ * Spies on the poll's sleep, so a test can wait for each one before advancing the clock.
+ */
+function spyOnSleep(oidc: OIDCAuth): SleepSpy {
+  return vi.spyOn(oidc as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep');
+}
+
+/**
+ * Lets the mocked request finish until the poll has started its `n`th sleep.
+ *
+ * @remarks
+ * The mock answers on real ticks, so advancing the fake clock alone can outrun it.
+ */
+async function untilSleep(spy: SleepSpy, n: number): Promise<void> {
+  for (let i = 0; i < 1000 && spy.mock.calls.length < n; i++) {
+    await new Promise((r) => setImmediate(r));
+  }
+  expect(spy.mock.calls.length).toBe(n);
+}
+
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  // A timed-out test never reaches its own finally.
+  vi.useRealTimers();
+});
 afterAll(() => server.close());
 
 // ---------- fromMintInfo ----------
@@ -866,16 +892,20 @@ test('startDeviceAuth.poll handles slow_down by increasing delay', async () => {
       }),
     );
     const o = new OIDCAuth(DISCOVERY);
+    const sleep = spyOnSleep(o);
     const start = await o.startDeviceAuth(1); // max(2,1)=2 initial delay
     const p = start.poll();
     // 1st sleep: 2s → POST → slow_down
+    await untilSleep(sleep, 1);
     await vi.advanceTimersByTimeAsync(2000);
     // slow_down bumps delay to max(2+5, 2*2) = 7s
     // 2nd sleep: 7s → POST → success
+    await untilSleep(sleep, 2);
     await vi.advanceTimersByTimeAsync(7000);
     const tok = await p;
     expect(tok.access_token).toBe('ok');
     expect(polls).toBe(2);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([2000, 7000]);
   } finally {
     vi.useRealTimers();
   }
@@ -918,16 +948,21 @@ describe('OIDCAuth: startDeviceAuth.poll compact mix', () => {
       );
 
       const o = new OIDCAuth(DISC);
+      const sleep = spyOnSleep(o);
       const start = await o.startDeviceAuth(1);
       const p = start.poll();
 
+      await untilSleep(sleep, 1);
       await vi.advanceTimersByTimeAsync(1000); // slow_down → delay becomes max(1+5, 2)=6
+      await untilSleep(sleep, 2);
       await vi.advanceTimersByTimeAsync(6000); // authorization_pending, keep 6
+      await untilSleep(sleep, 3);
       await vi.advanceTimersByTimeAsync(6000); // success
 
       const tok = await p;
       expect(tok.access_token).toBe('ok');
       expect(polls).toBe(3);
+      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 6000, 6000]);
     } finally {
       vi.useRealTimers();
     }
