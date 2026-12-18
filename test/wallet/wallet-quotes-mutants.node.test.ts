@@ -162,8 +162,9 @@ describe('finishInit / getKeyset mutants', () => {
   });
 
   test('a constructor-bound keyset with a mismatched unit is rejected on load', () => {
-    const wallet = new Wallet(mint, { unit: 'eur', keysetId: KEYSET_ID });
+    const wallet = new Wallet(mint, { unit, keysetId: '00ffffffffffffff' });
     const cache = KeyChain.mintToCacheDTO(mintUrl, dummyKeysetResp.keysets, dummyKeysResp.keysets);
+    vi.spyOn(wallet.keyChain, 'getKeyset').mockReturnValue(ks('00ffffffffffffff', 'eur'));
     expect(() => wallet.loadMintFromCache(mintInfoResp, cache)).toThrow(
       'Keyset unit does not match wallet unit',
     );

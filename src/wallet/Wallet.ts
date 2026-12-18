@@ -290,7 +290,7 @@ class Wallet {
   private _keyChain: KeyChain;
   private _seed: Uint8Array | undefined = undefined;
   private _unit = 'sat';
-  private _mintInfoState: { info?: MintInfo; ready: boolean } = { ready: false };
+  private _mintInfo: MintInfo | undefined = undefined;
   private _denominationTarget = 3;
   private _secretsPolicy: SecretsPolicy = 'auto';
   private _counterSource: CounterSource;
@@ -549,19 +549,21 @@ class Wallet {
     const opts = typeof options === 'object' && options !== null ? options : {};
     const forceRefresh = typeof options === 'boolean' ? options : opts.forceRefresh;
     this.throwIfAborted(opts.signal);
-    // Each wallet keeps the latest info it received, independent of slower or failed key
-    // requests. The first load must pass pin validation before that info is usable.
-    const state = this._mintInfoState;
-    await Promise.all([
+    const promises = [];
+
+    // Load mint info
+    promises.push(
       this.mint.fetchMintInfo({ ...opts, forceRefresh }).then((info) => {
-        state.info = info;
+        this._mintInfo = info;
         return null;
       }),
-      this._keyChain.init(forceRefresh),
-    ]);
-    if (state !== this._mintInfoState) return; // a cache import replaced both info and keys
+    );
+
+    // Load KeyChain
+    promises.push(this._keyChain.init(forceRefresh));
+
+    await Promise.all(promises);
     this.finishInit();
-    state.ready = true;
   }
 
   /**
@@ -574,18 +576,20 @@ class Wallet {
    * The `cache` argument should usually come from `wallet.keyChain.cache`.
    */
   loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void {
-    const info = new MintInfo(mintInfo, this._logger);
-    this._keyChain._loadWalletCache(cache, (candidate) => this.finishInit(candidate));
-    this._mintInfoState = { info, ready: true };
-    this.mint.setMintInfo(info);
+    // The keychain load is the step that can reject the cache, so it goes first and a rejected
+    // cache leaves the wallet untouched.
+    this._keyChain.loadFromCache(cache);
+    this._mintInfo = new MintInfo(mintInfo, this._logger);
+    this.mint.setMintInfo(this._mintInfo);
+    this.finishInit();
   }
 
   /**
    * Finishes wiring up the wallet instance and checks we are "Go for launch".
    */
-  private finishInit(keyChain = this._keyChain): void {
+  private finishInit(): void {
     // A per-keyset summary; the full cache with every key is `wallet.keyChain.cache`.
-    const { keysets, mintUrl, savedAt } = keyChain.cache;
+    const { keysets, mintUrl, savedAt } = this._keyChain.cache;
     this._logger.debug('KeyChain loaded', {
       mintUrl,
       savedAt,
@@ -602,7 +606,7 @@ class Wallet {
     if (this._boundKeysetId === PENDING_KEYSET_ID) {
       try {
         // Bind the cheapest active keyset
-        this._boundKeysetId = keyChain.getCheapestKeyset().id;
+        this._boundKeysetId = this._keyChain.getCheapestKeyset().id;
       } catch (e) {
         // Edge case: mint has no active keysets, so leave wallet unbound
         // May happen if a mint is closing down and unwinding liabilities
@@ -615,7 +619,7 @@ class Wallet {
       // Keyset ID was pinned by the caller, so ensure it exists and unit
       // matches, but do NOT require keys yet. It may be an inactive keyset for
       // restore, and if so, keys will be fetched async later.
-      const k = keyChain.getKeyset(this._boundKeysetId);
+      const k = this._keyChain.getKeyset(this._boundKeysetId);
       this.failIf(k.unit !== this._unit, 'Keyset unit does not match wallet unit', {
         keyset: k.id,
         unit: k.unit,
@@ -625,11 +629,11 @@ class Wallet {
     } else {
       // Auto-bound: re-apply keyset selection so the binding tracks mint truth.
       // getCheapestKeyset prefers the newest version, then lowest fee, then latest expiry.
-      const current = keyChain.hasKeyset(this._boundKeysetId)
-        ? keyChain.getKeyset(this._boundKeysetId)
+      const current = this._keyChain.hasKeyset(this._boundKeysetId)
+        ? this._keyChain.getKeyset(this._boundKeysetId)
         : undefined;
       try {
-        const next = keyChain.getCheapestKeyset().id;
+        const next = this._keyChain.getCheapestKeyset().id;
         if (next !== this._boundKeysetId) {
           this._boundKeysetId = next;
           this._logger.info('Wallet rebound to cheapest active keyset after refresh', {
@@ -648,6 +652,9 @@ class Wallet {
         });
       }
     }
+
+    // Go Mintinfo?
+    this.getMintInfo();
   }
 
   // -----------------------------------------------------------------
@@ -672,10 +679,6 @@ class Wallet {
     return this._unit;
   }
 
-  private get _mintInfo(): MintInfo | undefined {
-    return this._mintInfoState.ready ? this._mintInfoState.info : undefined;
-  }
-
   /**
    * Get information about the mint.
    *
@@ -698,8 +701,7 @@ class Wallet {
    * info is loaded.
    */
   private get maxArrayLength(): number {
-    // State checks need no bound keys, so honor the limit even if pin validation failed.
-    return this._mintInfoState.info?.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
+    return this._mintInfo?.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
   }
 
   /**
@@ -1171,7 +1173,7 @@ class Wallet {
     // Share our MintInfo rather than rebuild it from `cache`, which would also replace the shared
     // Mint's copy.
     newWallet._keyChain.loadFromCache(this._keyChain.cache);
-    newWallet._mintInfoState = { info: this.getMintInfo(), ready: true };
+    newWallet._mintInfo = this.getMintInfo();
     newWallet.finishInit();
     return newWallet;
   }

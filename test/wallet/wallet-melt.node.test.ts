@@ -615,8 +615,8 @@ describe('melt proofs', () => {
       );
     });
 
-    test('a wallet must finish loading even when it needs no change', async () => {
-      const wallet = new Wallet(mintUrl, { keysetId: '00ffffffffffffff' });
+    test('an unloaded wallet cannot melt even when it needs no change', async () => {
+      const wallet = new Wallet(mintUrl);
       const config = { nut08Change: false };
       const check = vi
         .spyOn(wallet, 'checkMeltQuote')
@@ -626,11 +626,25 @@ describe('melt proofs', () => {
         'Mint info not initialized',
       );
       expect(check).not.toHaveBeenCalled();
+    });
 
+    test('a restarted wallet can forfeit change when the mint dropped its pin', async () => {
+      retireSat();
+      const wallet = new Wallet(mintUrl, { keysetId: '00ffffffffffffff' });
       await expect(wallet.loadMint()).rejects.toThrow(/not found/);
-      await expect(wallet.prepareMelt('bolt11', quote, overpaid, config)).rejects.toThrow(
-        'Mint info not initialized',
-      );
+
+      const preview = await wallet.prepareMelt('bolt11', quote, overpaid, { nut08Change: false });
+      expect(preview.outputData).toEqual([]);
+    });
+
+    test('unexpected errors selecting change propagate unchanged', async () => {
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      const failure = new Error('unexpected keyset error');
+      vi.spyOn(wallet, 'getKeyset').mockImplementationOnce(() => {
+        throw failure;
+      });
+      await expect(wallet.prepareMelt('bolt11', quote, overpaid)).rejects.toBe(failure);
     });
   });
 
