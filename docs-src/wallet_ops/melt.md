@@ -53,16 +53,18 @@ import { OutputData, type SerializedOutputData } from '@cashu/cashu-ts';
 
 const preview = await wallet.ops.meltBolt11(meltQuote, myProofs).asDeterministic().prepare();
 const stored = JSON.stringify(preview.outputData.map((o) => OutputData.serialize(o)));
-await wallet.completeMelt(preview, undefined, { preferAsync: true });
+await wallet.completeMelt(preview, { preferAsync: true });
 
 // ... later, once the quote is paid ...
 const restored = (JSON.parse(stored) as SerializedOutputData[]).map((s) =>
   OutputData.deserialize(s),
 );
-// zero-value entries carry no ecash (NUT-08); the rest may sit on a keyset rotated in meanwhile.
-// Amount.from also covers a paid quote that arrived over WebSocket or was rehydrated from JSON.
-const sigs = (paidQuote.change ?? []).filter((s) => !Amount.from(s.amount).isZero());
-await wallet.ensureOperableKeysets(sigs.map((s) => s.id));
+// Pass the signatures as the mint returned them: they pair with the outputs by position.
+const sigs = paidQuote.change ?? [];
+// A value-bearing signature may sit on a keyset rotated in meanwhile. Amount.from also covers a
+// paid quote that arrived over WebSocket or was rehydrated from JSON.
+const valued = sigs.filter((s) => !Amount.from(s.amount).isZero());
+await wallet.ensureOperableKeysets(valued.map((s) => s.id));
 const change = wallet.createMeltChangeProofs(restored, sigs);
 ```
 

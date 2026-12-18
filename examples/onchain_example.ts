@@ -63,11 +63,9 @@ const runOnchainExample = async () => {
   console.log(`\n✅ Mint detected payment: amount_paid=${credited.amount_paid.toString()} sats\n`);
 
   console.log(`💎 Minting proofs for ${credited.amount_paid.toString()} sats...`);
-  const proofs = await wallet.mintProofsOnchain(
-    credited.amount_paid,
-    credited,
-    bytesToHex(privateKey),
-  );
+  const proofs = await wallet.mintProofsOnchain(credited.amount_paid, credited, {
+    privkey: bytesToHex(privateKey),
+  });
   const minted = sumProofs(proofs);
   console.log(`✅ Minted ${proofs.length} proofs totalling ${minted.toString()} sats\n`);
 

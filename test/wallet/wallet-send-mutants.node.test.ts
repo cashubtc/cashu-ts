@@ -488,7 +488,7 @@ describe('verifyMintSignatures', () => {
     expect(invalid.map((i) => i.proof)).toEqual([alien]);
     expect(invalid[0].error.message).toMatch(/00ffffffffffffff/);
     expect(seen).toEqual([3]);
-    const strict = await wallet.verifyMintSignatures([makeProof(1)], { require: true });
+    const strict = await wallet.verifyMintSignatures([makeProof(1)], { requireDleq: true });
     expect(strict.invalid).toHaveLength(1);
   });
 });

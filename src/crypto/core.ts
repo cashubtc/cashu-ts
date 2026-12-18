@@ -254,9 +254,14 @@ export function getValidSigners(
     const xOnly = toXOnlyPubkey(pubkey);
     if (!uniquePubs.has(xOnly)) uniquePubs.set(xOnly, pubkey);
   }
-  return Array.from(uniquePubs.values()).filter((pubkey) =>
-    signatures.some((sig) => schnorrVerifyDigest(sig, digest, pubkey)),
-  );
+  // A signature verifies under one key only, so a repeat or an already matched entry is not retried.
+  const pool = new Set(signatures);
+  return Array.from(uniquePubs.values()).filter((pubkey) => {
+    for (const sig of pool) {
+      if (schnorrVerifyDigest(sig, digest, pubkey)) return pool.delete(sig);
+    }
+    return false;
+  });
 }
 
 /**

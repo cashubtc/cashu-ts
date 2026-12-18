@@ -10,7 +10,7 @@
 
 Proofs on v3 keysets gain an optional `spend_info` field (`{ k?, E?, K?, u?, tree? }`): the bearer or receiver key material and the disclosed condition tree. It is local-only (the wallet strips it from every mint payload), so nothing on the wire reminds you it exists, but for a locked proof it is the only thing that can spend it. Storage that serializes a fixed list of proof fields, or a schema that drops unknown keys, silently discards spending power: the proof survives, the ability to spend it does not.
 
-Persist and back up proof objects whole, `spend_info` included, and sweep received tokens promptly (receiving swaps them to your own seed-derived secrets). The full semantics are in [docs: Spending Locked Proofs](./docs-src/wallet_ops/spend_locked.md).
+Persist and back up proof objects whole, `spend_info` included (and `spendInfo` on any `OutputData` you store before minting; `OutputData.serialize` keeps it), and sweep received tokens promptly (receiving swaps them to your own seed-derived secrets). The full semantics are in [docs: Spending Locked Proofs](./docs-src/wallet_ops/spend_locked.md).
 
 **2. Every new mint quote is locked, and the lock key is yours to hold.**
 
@@ -56,6 +56,10 @@ const id = preview.keysetId;
 // After
 const id = preview.outputData[0].blindedMessage.id; // or sendOutputs / keepOutputs for a SwapPreview
 ```
+
+## `SendResponse.serialized` removed
+
+`SendResponse` no longer declares the optional `serialized` field. Nothing in the library ever set it, so it was always `undefined`: read `keep` and `send`.
 
 ## `prepareSwapToSend` returns the unselected proofs beside the preview
 
@@ -132,7 +136,7 @@ The typed methods (`createMintQuoteBolt11` etc.) already required `loadMint()` (
 
 ## Every new mint quote is locked; `createLockedMintQuote` merged into `createMintQuoteBolt11`
 
-`createMintQuoteBolt11(amount, pubkey, description?)` now requires a pubkey, taking the signature `createLockedMintQuote` had; that method is removed as redundant. This matches `createMintQuoteBolt12` and `createMintQuoteOnchain`, which always required one. Minting onto a v3 keyset requires a locked quote (NUT-04); on pre-v3 keysets the lock is NUT-20. The wallet verifies the mint echoed the lock before returning the quote, so a mint that cannot lock fails the call and nothing is payable. Unlocked quotes were an insecure legacy: anyone who learns a quote id can race you for the funds. For the rare mint without NUT-20, the generic `createMintQuote('bolt11', { amount })` (or the bare `Mint` class) can still create an unlocked legacy quote.
+`createMintQuoteBolt11(amount, pubkey, options?)` now requires a pubkey, as `createLockedMintQuote` did; that method is removed as redundant. The description moves into `options` (`{ description?, signal? }`), where `createMintQuoteBolt12` takes it. This matches `createMintQuoteBolt12` and `createMintQuoteOnchain`, which always required one. Minting onto a v3 keyset requires a locked quote (NUT-04); on pre-v3 keysets the lock is NUT-20. The wallet verifies the mint echoed the lock before returning the quote, so a mint that cannot lock fails the call and nothing is payable. Unlocked quotes were an insecure legacy: anyone who learns a quote id can race you for the funds. For the rare mint without NUT-20, the generic `createMintQuote('bolt11', { amount })` (or the bare `Mint` class) can still create an unlocked legacy quote.
 
 The lock key is yours to hold. The wallet stores nothing and recovers nothing implicitly: minting signs with `config.privkey`, and a locked quote with no key throws.
 As with the other locking methods, ensure you keep the key out of anything that logs or serializes quotes.
@@ -148,35 +152,30 @@ const proofs = await wallet.mintProofsBolt11(64, quote);
 
 // After
 const { pubkey, privkey } = await wallet.createQuoteLockKey(); // store privkey!
-const quote = await wallet.createMintQuoteBolt11(64, pubkey, 'coffee');
+const quote = await wallet.createMintQuoteBolt11(64, pubkey, { description: 'coffee' });
 const proofs = await wallet.mintProofsBolt11(64, quote, { privkey });
 ```
 
-`createLockedMintQuote` callers rename the method and keep their arguments. A seedless wallet that drops the key has lost the quote, the same way it loses a dropped proof; a seeded wallet can call `recoverQuoteLockKey(quote.pubkey)`.
+`createLockedMintQuote` callers rename the method; a description they passed third goes in `{ description }`. A seedless wallet that drops the key has lost the quote, the same way it loses a dropped proof; a seeded wallet can call `recoverQuoteLockKey(quote.pubkey)`.
 
-The seed derivation behind `createQuoteLockKey` and `recoverQuoteLockKey` is experimental: it follows draft NUT-13 (type `0x04`) and draft NUT-06 identity scoping, and may change before GA, in which case keys derived earlier are no longer found by scan. Persist the `privkey` with its quote regardless; the scan is disaster recovery, not storage.
+The seed derivation behind `createQuoteLockKey` and `recoverQuoteLockKey` is NUT-13 type `0x04`, scoped to the mint's NUT-06 `pubkey`. The wallet does not issue keys on the NUT-20 BIP-32 path; `recoverQuoteLockKey(pubkey, { derivation: 'bip32' })` scans it for a quote another wallet locked on the same seed, and `{ mintPubkey }` scans under an identity key the mint has since changed. Persist the `privkey` with its quote regardless; the scan is disaster recovery, not storage.
 
 ---
 
-## Minting on a v3 keyset needs the quote object, not the quote id
+## `mintProofsBolt12` and `mintProofsOnchain` take the quote key in config
 
-`mintProofs`/`mintProofsBolt11` and `prepareMint` accept a quote id string for the pre-v3 NUT-20 signature, which covers the id and the outputs. A v3 keyset signs the transaction instead (NUT-10) and its digest commits the quote's face amount, so an id alone cannot be signed: bolt11 mints throw `prepareMint: quote object lacks its amount; pass the full mint quote`, and `prepareBatchMint` names the offending quote.
-
-Wallets that poll a quote and mint from the id are the ones this catches, since the full quote is already in hand at the polling call.
-
-### Migration
+Both took the key as a third positional argument, which left no way to use a `sign` callback. They now match `mintProofsBolt11`: pass `privkey` or `sign` in the config.
 
 ```ts
 // Before
-const quote = await wallet.createMintQuoteBolt11(64, pubkey);
-const paid = await wallet.checkMintQuoteBolt11(quote.quote);
-await wallet.mintProofsBolt11(64, quote.quote, { privkey }); // v3: throws
+await wallet.mintProofsBolt12(amount, quote, privkey, { keysetId });
 
-// After: pass the quote object the check returned
-await wallet.mintProofsBolt11(64, paid, { privkey });
+// After
+await wallet.mintProofsBolt12(amount, quote, { privkey, keysetId });
+await wallet.mintProofsOnchain(amount, quote, { sign: CashuNip07.quoteSigner(nostr) });
 ```
 
-Pre-v3 keysets are unaffected, so code that never touches a v3 mint needs no change.
+`wallet.ops.mintBolt12()` and `mintOnchain()` accept `.sign(fn)` as well as `.privkey(k)`. With both set, `sign` is called for each locked quote no `privkey` matches, in `prepareMint` and `prepareBatchMint` alike.
 
 ---
 
@@ -184,7 +183,9 @@ Pre-v3 keysets are unaffected, so code that never touches a v3 mint needs no cha
 
 When the mint rejects an operation with a NUT-00 keyset error (the 12xxx class: `12001` unknown, `12002` inactive, `12003` expired), `completeSwap`, `completeMint`, `completeBatchMint` and `completeMelt` no longer surface the raw `MintOperationError`. The wallet reads the rejection as evidence that its keyset snapshot is stale, refreshes it once, and throws `StaleKeysetError` with the mint's error as `cause`. Every other mint error is untouched.
 
-The class hierarchy changes with it. `MintOperationError` extends `HttpResponseError` and carries a `status`, while `StaleKeysetError` extends `CTSError` directly. A handler that caught `HttpResponseError` around these four ops, or read `.status` off the error, sees neither now: reach them through `e.cause`, which still holds the original `MintOperationError`.
+`StaleKeysetError` extends `MintOperationError` and carries the mint's `code` and `status`, so `instanceof MintOperationError`, `isMintOperationError` and the code predicates all still match. Only `name` and `message` differ: the mint's `detail` is on `e.cause.message`.
+
+Coming from v4.9 or later, where `StaleKeysetError` extended `CTSError`? Reading `e.cause.code` still works, and the code is now on the error itself. Check the order of your handlers: a `MintOperationError` or `HttpResponseError` test placed ahead of a `StaleKeysetError` test now matches first.
 
 `repaired: true` means the refresh ran and the snapshot is current again, so running your call a second time should succeed. `repaired: false` means nothing changed (`strictCachedKeysets`, a failed refresh, or the internal repair rate limit) and recovery is yours to decide. Nothing retries for you: the rejected outputs were built on the stale keyset, so only a fresh prepare can fix them.
 
@@ -213,7 +214,7 @@ try {
 }
 ```
 
-Code that never branched on those codes needs no change beyond expecting `StaleKeysetError` instead of `MintOperationError`; the original is still available as `e.cause`.
+Catching the new type is optional. A handler that branches on the code alone keeps working, but does its own refresh on top of the wallet's unless it checks `repaired`.
 
 ---
 
@@ -255,13 +256,13 @@ The generic `createMintQuote` now rejects any supplied invalid pubkey, including
 
 `prepareMelt` (and the `meltProofs*` wrappers) never looked up the keyset of an input proof, so proofs on an id the wallet did not hold were melted anyway. v5 resolves those ids first, exactly as `receive` does: unknown ids trigger one `loadMint(true)`.
 
-What happens next depends on the method. `meltProofsOnchain`, which prices its inputs from the keyset's `input_fee_ppk`, throws `UnknownKeysetError` for an id the mint does not know. The bolt11 and bolt12 paths never consult the input keyset (no keys, no fee metadata), so an id still unknown after the refresh proceeds with a warning instead of refusing: the mint is the judge of whether it honors proofs on a keyset it no longer lists.
+What happens next depends on the method. `meltProofsOnchain`, which prices its inputs from the keyset's `input_fee_ppk`, throws `UnknownKeysetError` for an id the mint does not know. The bolt11 and bolt12 paths, and `prepareMelt` itself for any method, never consult the input keyset (no keys, no fee metadata), so an id still unknown after the refresh proceeds with a warning instead of refusing: the mint is the judge of whether it honors proofs on a keyset it no longer lists.
 
 ### Migration
 
 Melting proofs from an external or restored source, on a wallet whose snapshot may predate them, needs no change: the refresh finds the rotated-in keyset and the melt proceeds.
 
-If the mint has pruned the keyset, no refresh resolves it and none of this helps. Bolt11 and bolt12 melts go through anyway, logging a warning. An onchain melt of those proofs cannot be priced, so it throws `UnknownKeysetError` and keeps throwing; melt them over bolt11 or bolt12 instead if you need them out.
+If the mint has pruned the keyset, no refresh resolves it and none of this helps. Bolt11 and bolt12 melts go through anyway, logging a warning. `meltProofsOnchain` cannot price those proofs, so it throws `UnknownKeysetError` and keeps throwing; melt them over bolt11 or bolt12 instead if you need them out. A two-step `prepareMelt('onchain', ...)` prices nothing, so it proceeds with the warning like the others.
 
 Under `strictCachedKeysets` nothing is fetched for you, so resolve the ids yourself before melting. The same call is useful outside strict mode when you want to choose the moment the network call happens:
 
@@ -310,7 +311,9 @@ try {
 } catch (e) {
   if (!(e instanceof MeltChangeError)) throw e;
   const sigs = e.quote.change ?? [];
-  await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // change may span keysets
+  // change may span keysets; a zero-value signature needs no keys
+  const valued = sigs.filter((s) => !s.amount.isZero());
+  await wallet.ensureOperableKeysets(valued.map((s) => s.id));
   const change = wallet.createMeltChangeProofs(e.outputData, sigs);
 }
 ```
@@ -365,6 +368,18 @@ follow NUT-00; those tokens no longer decode here.
 
 ---
 
+## Token encoders normalize the mint URL
+
+`getEncodedToken` and `getEncodedTokenBinary` now run `token.mint` through `normalizeMintUrl` before encoding, as NUT-00 requires the mint URL to be normalized. The host is lowercased and trailing slashes are dropped, so `https://Mint.Example.com/` encodes as `https://mint.example.com`.
+
+A mint that is not a valid http(s) URL now throws `CTSError`. `normalizeMintUrl` itself also refuses a non-string argument and a URL over 2048 characters, which applies to `new Mint()` as well.
+
+### Migration
+
+No code change for a token built from `wallet.mint.mintUrl`. Test fixtures that use a placeholder such as `'mint'` need a real URL, eg `https://mint.example.com`.
+
+---
+
 ## Crypto deep imports were reorganized
 
 The internal crypto module layout changed to separate curve-specific primitives from shared
@@ -384,13 +399,15 @@ import { blindMessage, hashToCurve } from '@cashu/cashu-ts';
 
 If you were relying on a symbol that is not exported by the package entry point in v5, treat it as internal implementation detail and open an issue before depending on it.
 
+The entry point now exports only the names in its type definitions. Helpers tagged `@internal` in v4 (eg `isValidHex`, `joinUrls`, `bigIntStringify`) were still importable at runtime and no longer are. `hexToNumber` and `numberToHexPadded64` are public again; `numberToHexPadded64` throws for a scalar outside 32 bytes.
+
 ---
 
 ## P2PK and HTLC signing functions take a digest, not a message string
 
 `signP2PKProofs`, `signP2PKProof`, `hasP2PKSignedProof`, `verifyP2PKSpendingConditions`, `isP2PKSpendAuthorised`, `verifyHTLCSpendingConditions`, `isHTLCSpendAuthorised`, `getValidSigners` and `meetsSignerThreshold` now take the 32-byte digest that is signed (`DigestInput`, hex or bytes) where they previously took a message string.
 
-SIG_INPUTS callers are unaffected: with no digest the functions still hash the proof secret. SIG_ALL callers hash the aggregated message themselves. Every SIG_ALL format ends in a 32-byte BIP-340 input, and the framed NUT-11 format signs a tagged hash rather than a plain SHA-256, so message construction now lives in the format helper and the signing functions only see the digest, as `signMintQuote` already does.
+SIG_INPUTS callers are unaffected: with no digest the functions still hash the proof secret. `getValidSigners` and `meetsSignerThreshold` take no proof, so pass them `computeMessageDigest(proof.secret)`. SIG_ALL callers hash the aggregated message themselves. Every SIG_ALL format ends in a 32-byte BIP-340 input, and the framed NUT-11 format signs a tagged hash rather than a plain SHA-256, so message construction now lives in the format helper and the signing functions only see the digest, as `signMintQuote` already does.
 
 ### Migration
 
@@ -410,13 +427,13 @@ isP2PKSpendAuthorised(proof, logger, digest);
 
 ## `signMintQuote` / `verifyMintQuoteSignature` now use the amended NUT-20 message
 
-These functions now produce and verify the hardened mint-quote signature message introduced by cashubtc/nuts#375. Legacy signing is supported as an internal transitional fallback and is not exported.
+These functions now produce and verify the hardened mint-quote signature message introduced by cashubtc/nuts#375. The earlier message is gone from v5: nothing signs or verifies it, and `MintPreview.legacySignature` and `BatchMintPreview.legacySignatures` are removed with their serialized fields.
 
-For most consumers this is transparent: `Wallet` signs the amended message by default and automatically retries with the legacy message if a legacy mint rejects it (NUT error 20008), so wallet-level minting needs no changes.
+For most consumers this is transparent: `Wallet` signs the amended message, which Nutshell accepts from 0.20.3 and CDK from 0.18.0. An older mint refuses a locked quote's signature with NUT error 20008; the quote stays paid and can be minted once the mint upgrades, or from v4.
 
 ### Migration
 
-If you call `signMintQuote`/`verifyMintQuoteSignature` only to mint against a mint, no change is required — current mints verify the amended message and the wallet's fallback covers older ones. If you depended on the **old** byte format directly, it is no longer reachable from the package entry point: rely on the wallet's built-in fallback rather than calling the primitive, or pin v4 if you must emit the legacy bytes yourself.
+If you call `signMintQuote`/`verifyMintQuoteSignature` only to mint against a mint, no change is required. A stored preview that carries `legacySignature(s)` still deserializes; the fields are dropped. If you depended on the **old** byte format, pin v4.
 
 ---
 
@@ -454,6 +471,39 @@ class MyCounterSource implements CounterSource {
 
 The check and the update must be one atomic step. Reading the cursor and then bumping it in two
 calls reintroduces the window this closes.
+
+---
+
+## `OutputDataCreator` builds locked outputs with `createLockedData`
+
+Only affects you if you implement `OutputDataCreator` or call one directly. Locked outputs go through the creator on v3 keysets too, so the interface takes the lock itself and the keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it. `createP2PKData`, `createSingleP2PKData` and `createSingleRandomData` leave the interface (the wallet never called the two singles); the `OutputData` statics of those names stay.
+
+### Migration
+
+```ts
+class MyCreator implements OutputDataCreator {
+  // New: replaces createP2PKData and createSingleP2PKData.
+  createLockedData(
+    lock: CashuLockOptions,
+    amount: AmountLike,
+    keyset: HasKeysetKeys,
+    customSplit?: AmountLike[],
+  ) {
+    return OutputData.createLockedData(lock, amount, keyset, customSplit);
+  }
+
+  // Delete createSingleRandomData; the other methods keep their signatures.
+}
+```
+
+Code that called `creator.createP2PKData(p2pk, ...)` directly passes `p2pkToLockOptions(p2pk)` to `createLockedData`, which then also serves v3 keysets where the lock fits. `OutputData.createLockedData` refuses a lock the keyset cannot express; the mint checks (listed leaf types, NUT-11/14 support) are the wallet's, so run `wallet.validateLock` first when building outputs outside it.
+
+If you implement the interface, also note:
+
+- The wallet refuses a creator missing any of the four methods when it is constructed.
+- It checks what a creator returns (keyset, amounts, and that a lock is the one asked for) and refuses anything else.
+- `createDeterministicData` returns output `i` for `counter + i`. `createSingleDeterministicData` is now called by `batchRestore`, and must return the NUT-13 secret for its counter.
+- Every method now receives v3 keysets as well (`isBlsKeyset(keyset.id)`), where each output must carry `spendInfo`. Delegate those to the `OutputData` statics until your creator supports them.
 
 ---
 
@@ -497,9 +547,11 @@ If you were already passing full `Proof` objects (the normal case — `wallet.ch
 
 ---
 
-## `isPaymentRequestSatisfied` now requires `secret` on every proof
+## `isPaymentRequestSatisfied` is now `assertPaymentRequestSatisfied`, and requires `secret` on every proof
 
-`Wallet.isPaymentRequestSatisfied` previously accepted `Array<Pick<Proof, 'id' | 'amount'>>`. v5 also requires `secret`: `Array<Pick<Proof, 'id' | 'amount' | 'secret'>>`.
+The check returned `false` only for an amount shortfall and threw for every other mismatch (wrong lock, a proof the payee cannot spend, a mint outside a strict list). It now throws for a shortfall too and returns nothing, under a name that says so. Replace `if (!wallet.isPaymentRequestSatisfied(...))` with a `try`/`catch` around `wallet.assertPaymentRequestSatisfied(...)`; the error says why.
+
+It previously accepted `Array<Pick<Proof, 'id' | 'amount'>>`. v5 also requires `secret`: `Array<Pick<Proof, 'id' | 'amount' | 'secret'>>`.
 
 A proof is bearer value redeemable once, and the mint keys spent state on `Y = hash_to_curve(secret)` (NUT-07), so two copies sharing a secret are one proof rather than two. The check now rejects duplicates before totalling, which it cannot do without the secret. Otherwise the same proof passed twice would count twice and a request could look settled on half the value.
 
@@ -510,12 +562,22 @@ A proof is bearer value redeemable once, and the mint keys spent state on `Y = h
 wallet.isPaymentRequestSatisfied(pr, [{ id: '00bd033559de27d0', amount: Amount.from(4) }]);
 
 // After
-wallet.isPaymentRequestSatisfied(pr, [
+wallet.assertPaymentRequestSatisfied(pr, [
   { id: '00bd033559de27d0', amount: Amount.from(4), secret: '…' },
 ]);
 ```
 
 If you were already passing the proofs you received (the normal case — `proofs: Proof[]`), no change is required.
+
+The expected amount and the payee key now share one trailing options object, and `privkeys` is renamed `privkey`. The v4 positional call throws.
+
+```ts
+// Before
+wallet.isPaymentRequestSatisfied(pr, proofs, 100, { privkeys: myPrivkey });
+
+// After
+wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey: myPrivkey });
+```
 
 ---
 
@@ -523,8 +585,8 @@ If you were already passing the proofs you received (the normal case — `proofs
 
 `Wallet.batchRestore(gapLimit?, batchSize?, counter?, keysetId?)` is now `batchRestore(config?: BatchRestoreConfig)`. Behavior changes ride along:
 
-- Batches are fetched through a bounded request pool (4 in flight), cutting restore wall-clock to roughly a quarter; the request count is nearly unchanged.
-- `batchSize` now defaults to the mint's advertised `max_array_length` (NUT-06), or 500 when it advertises none (was a fixed 300). `checkProofsStates` sizes its batches the same way.
+- Batches are fetched through a bounded request pool (2 in flight), cutting restore wall-clock; the request count is nearly unchanged.
+- `batchSize` now defaults by keyset kind (500 for HMAC, 200 for BIP32, 300 for BLS; was a fixed 300), capped at the mint's advertised `max_array_length` (NUT-06). `checkProofsStates` batches by that limit, or 500 when the mint advertises none.
 - Spent proofs are dropped by default via a NUT-07 state check before returning; pending proofs are kept. The raw NUT-09 replay of a range is `restore(start, count)`. `lastCounterWithSignature` always reflects all found signatures, so counter advancement is unaffected by filtering.
 - `gapLimit` is now a floor rather than an exact ceiling: batches already in flight when the gap closes are still processed, so proofs sitting shortly past the gap limit may still be recovered.
 - New `maxCounter` option: an inclusive scan ceiling, nothing above it is probed. Combine with `gapLimit: Infinity` to fetch a known counter range wall to wall; `gapLimit: Infinity` without it is rejected.
@@ -557,7 +619,7 @@ Both are removed. One async engine replaces them, chunked so a large batch yield
 - `verifyMintSignatures(proofs, getKeyset, opts?)`: did the mint sign each proof. For signatures the mint just returned, or a store audit. `Wallet.verifyMintSignatures(proofs, opts?)` is the same with the wallet's keysets loaded on demand.
 - `verifyReceivedProofs(proofs, getKeyset, opts?)`: the same plus the nutroot spend-info cascade on v3 proofs. What `receive` runs.
 
-Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ require, chunkSize, signal, onProgress }`; `require: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
+Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ requireDleq, chunkSize, budgetMs, signal, onProgress }`; `requireDleq: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
 
 ### Migration
 
@@ -574,8 +636,8 @@ import { verifyMintSignatures, verifyReceivedProofs } from '@cashu/cashu-ts';
 
 const { invalid } = await verifyMintSignatures([proof], () => keyset);
 if (invalid.length > 0) throw invalid[0].error;
-const strict = await verifyMintSignatures([proof], () => keyset, { require: true });
-const received = await verifyReceivedProofs(proofs, getKeyset, { require: true });
+const strict = await verifyMintSignatures([proof], () => keyset, { requireDleq: true });
+const received = await verifyReceivedProofs(proofs, getKeyset, { requireDleq: true });
 if (received.invalid.length > 0) throw received.invalid[0].error;
 ```
 
@@ -594,7 +656,7 @@ NUT-12 splits the work: the mint issues `{e, s}`, because it never sees the blin
 
 So a `Proof` either has no DLEQ at all, or has a complete one. A two-field DLEQ on a proof is no longer representable, because it can never be verified by the next holder and costs its owner privacy.
 
-Encoding a proof whose DLEQ has no `r` throws, for binary tokens as well as `cashuB`. Decoding a token that carries one drops the block rather than crashing, leaving the verify-if-present behavior above. `hasValidDleq` reports one as invalid instead of verifying against a zero blinding factor.
+Encoding a proof whose DLEQ has no `r` throws, for binary tokens as well as `cashuB`. Decoding a token that carries one drops the block rather than crashing, leaving the verify-if-present behavior above. `verifyMintSignatures` reports one as invalid instead of verifying against a zero blinding factor.
 
 ### Migration
 
@@ -677,7 +739,7 @@ try {
 
 ## The seed is exactly 64 bytes
 
-`new Wallet(mint, { bip39seed })` and the NUT-13 derivation helpers called directly (`deriveSecretAndBlindingFactor`, `deriveKeyPair`, `deriveQuoteLockKey` and the v3 helpers) now require a 64-byte seed, the output of a BIP-39 derivation (`mnemonicToSeedSync(mnemonic)`), as NUT-13 specifies, and throw a `CTSError` for any other length; v4 accepts 16 to 64 bytes. Wallets that already pass the BIP-39 seed, which is every known one, are unaffected. A wallet that had been passing raw entropy of another length cannot convert it: no 64-byte seed derives the same secrets, so its existing proofs are reachable only on v4. Restore them there (NUT-09), sweep them into a wallet built on a BIP-39 seed, and retire the old bytes.
+`new Wallet(mint, { bip39seed })` and the NUT-13 derivation helpers called directly (`deriveSecretAndBlindingFactor`, `deriveBip32KeyPair`, `deriveQuoteLockKey` and the v3 helpers) now require a 64-byte seed, the output of a BIP-39 derivation (`mnemonicToSeedSync(mnemonic)`), as NUT-13 specifies, and throw a `CTSError` for any other length; v4 accepts 16 to 64 bytes. Wallets that already pass the BIP-39 seed, which is every known one, are unaffected. A wallet that had been passing raw entropy of another length cannot convert it: no 64-byte seed derives the same secrets, so its existing proofs are reachable only on v4. Restore them there (NUT-09), sweep them into a wallet built on a BIP-39 seed, and retire the old bytes.
 
 ---
 
@@ -704,21 +766,45 @@ If you only need one of the two values, destructure just that field — `const {
 
 ---
 
-## `completeMelt` no longer accepts a boolean third argument
+## The complete steps take one options object
 
-`Wallet.completeMelt`'s deprecated boolean `preferAsync` parameter is removed. Pass the option on the `CompleteMeltOptions` object instead.
+`completeSwap`, `signSwapPreview` and `completeMelt` took the signing key as a second positional argument and everything else in a third. The key now sits in the options with the script path plans and preimage, so a complete step takes the same fields as the prepare step before it, and each is `(preview, options?)` like `completeMint`. `completeMelt`'s deprecated boolean `preferAsync` argument is removed too.
 
 ### Migration
 
 ```ts
 // Before
+await wallet.completeSwap(preview, privkey);
+await wallet.signSwapPreview(preview, undefined, { scriptPath });
 await wallet.completeMelt(meltPreview, privkey, true);
 
 // After
-await wallet.completeMelt(meltPreview, privkey, { preferAsync: true });
+await wallet.completeSwap(preview, { privkey });
+await wallet.signSwapPreview(preview, { scriptPath });
+await wallet.completeMelt(meltPreview, { privkey, preferAsync: true });
 ```
 
-Calls that already pass a `CompleteMeltOptions` object (or omit the third argument) need no change.
+A call that passes only the preview needs no change. A key left in the second slot throws, and so does any third argument.
+
+---
+
+## Melt quote creators take `amountMsat` in options
+
+`createMeltQuoteBolt11` and `createMeltQuoteBolt12` took the millisat amount as an optional second argument, so a caller passing only a `signal` had to write `undefined` first. The amount now sits in the options beside `signal`, as it does for `createMintQuoteBolt12`. `createMeltQuoteOnchain` and `createMultiPathMeltQuote` are unchanged: their amount is required.
+
+### Migration
+
+```ts
+// Before
+await wallet.createMeltQuoteBolt11(invoice, 5000);
+await wallet.createMeltQuoteBolt12(offer, undefined, { signal });
+
+// After
+await wallet.createMeltQuoteBolt11(invoice, { amountMsat: 5000 });
+await wallet.createMeltQuoteBolt12(offer, { signal });
+```
+
+A call that passes only the invoice or offer needs no change. An amount left in the second slot throws.
 
 ---
 
@@ -772,16 +858,16 @@ Absent and empty are equivalent, and neither is encoded.
 type P2PKOptions = SpendingConditionsBase & LockConditions & { kind: 'P2PK' | 'HTLC' };
 ```
 
-`data` is the lock pubkey (`'P2PK'`) or the hashlock (`'HTLC'`); extra signers move from the old `pubkey` array to the `pubkeys` tag. In v5 `P2PKOptions` is a wire-level type: it appears where NUT-11 is the actual format (`PaymentRequestBuilder.lock()`, `PaymentRequest.toP2PKOptions()`, `OutputData.createP2PKData()`, proof verification). Locks themselves are authored as `LockOptions` (next section); convert stored or wire `P2PKOptions` with `p2pkToLockOptions()`.
+`data` is the lock pubkey (`'P2PK'`) or the hashlock (`'HTLC'`); extra signers move from the old `pubkey` array to the `pubkeys` tag. In v5 `P2PKOptions` is a wire-level type: it appears where NUT-11 is the actual format (`PaymentRequestBuilder.lock()`, `PaymentRequest.toP2PKOptions()`, `OutputData.createP2PKData()`, proof verification). Locks themselves are authored as `CashuLockOptions` (next section); convert stored or wire `P2PKOptions` with `p2pkToLockOptions()`.
 
 ---
 
-## Locks are semantic: `LockBuilder`, `LockOptions`, `asLocked()`
+## Locks are semantic: `LockBuilder`, `CashuLockOptions`, `asLocked()`
 
-v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 (BLS) keysets. In v5 you no longer author an encoding. You state the spending conditions as `LockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
+v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 (BLS) keysets. In v5 you no longer author an encoding. You state the spending conditions as `CashuLockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
 
 ```ts
-type LockOptions = {
+type CashuLockOptions = {
   mainKeys?: string[]; // main-path keys; requiredMainSignatures of them must sign (default 1)
   requiredMainSignatures?: number;
   hashlock?: string; // SHA-256; a preimage is then required alongside signatures
@@ -792,6 +878,7 @@ type LockOptions = {
   blindKeys?: boolean | string[]; // true = every key; a list = exactly those keys (v3 only)
   additionalTags?: P2PKTag[]; // extra NUT-11 secret tags; pre-v3 only
   sigAll?: boolean; // NUT-11 SIG_ALL; on v3 this is the default and only behavior
+  scriptOnly?: boolean; // v3 only: a single main key goes in a 1-of-1 leaf, off the key path
 };
 ```
 
@@ -802,11 +889,13 @@ type LockOptions = {
 | `P2PKBuilder`                             | `LockBuilder`                             |
 | `.addLockPubkey()`                        | `.addMainPubkey()`                        |
 | `.requireLockSignatures()`                | `.requireMainSignatures()`                |
-| `.toOptions(): P2PKOptions`               | `.toOptions(): LockOptions`               |
+| `.toOptions(): P2PKOptions`               | `.toOptions(): CashuLockOptions`          |
 | `.asP2PK(p2pk)` / `.keepAsP2PK(p2pk)`     | `.asLocked(lock)` / `.keepAsLocked(lock)` |
 | `{ type: 'p2pk', options }` output config | `{ type: 'lock', options }`               |
 
-`asLocked()` accepts `LockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`); main/refund is now the one vocabulary across the builder, the type, and verification results.
+`asLocked()` accepts `CashuLockOptions` or a `LockBuilder` directly. Refund and hashlock methods keep their names (`addRefundPubkey`, `requireRefundSignatures`, `addHashlock`, `lockUntil`, `sigAll`), and `scriptOnly()` and `addCommitment(hash)` are new for v3 keysets; main/refund is now the one vocabulary across the builder, the type, and verification results.
+
+A lock object takes only the `CashuLockOptions` fields: any other key throws `Unknown lock option: <key>`, which is how a v4 `P2PKOptions` passed by mistake is caught. Strip app fields (eg a label) from a stored lock before passing it.
 
 ### Migration
 
@@ -826,11 +915,11 @@ Pre-v3 keysets refuse `leaves` and a `blindKeys` list (NUT-11 blinds all keys or
 
 ### Payment requests carry both encodings
 
-`PaymentRequestBuilder.lock()` accepts the same semantic forms (`LockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and emits `nutroot` plus, by default, the legacy `nut10` option so payers that predate v3 can pay; `lock(x, { legacy: false })` emits the current spec alone. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `requestNutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
+`PaymentRequestBuilder.lock()` accepts the same semantic forms (`CashuLockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { only: 'nutroot' })` writes `nutroot` alone and `lock(x, { only: 'p2pk' })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs `only`. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `assertPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
 
 ### New in the semantic surface
 
-`LockBuilder.addLeaf()` adds explicit tree leaves beyond the NUT-11 vocabulary (eg multiple `after` leaves for staged reclaim), and `blindKeys(['02…'])` blinds a chosen subset of keys; both are v3-only shapes and refuse on a pre-v3 keyset. Converters bridge the boundaries: `p2pkToLockOptions()` for stored or wire `P2PKOptions`, `lockToP2PKOptions()` where NUT-11 is the required format, and `nutrootToLockOptions()` to read a proof's disclosed tree back as lock conditions.
+`LockBuilder.addLeaf()` adds explicit tree leaves beyond the NUT-11 vocabulary (eg multiple `after` leaves for staged reclaim), and `blindKeys(['02…'])` blinds a chosen subset of keys; both are v3-only shapes and refuse on a pre-v3 keyset. Converters bridge the boundaries: `p2pkToLockOptions()` for stored or wire `P2PKOptions`, `lockToP2PKOptions()` where NUT-11 is the required format, and `nutrootToLockOptions()` to read a nutroot lock (a payment request's `nutroot` option, or one you stored) back as lock conditions. It needs the receiver key, which a proof does not carry: to read a proof, use `wallet.spendOptions()`.
 
 ---
 
@@ -902,7 +991,7 @@ Generic mint quote responses (custom payment methods) are now base-validated lik
 
 ## Bolt11 mint quotes are checked against the requested amount
 
-`createMintQuoteBolt11` and `createLockedMintQuote` now throw when the mint's response does not carry the amount that was asked for. For `sat` and `msat` quotes the BOLT11 invoice's HRP amount must also equal the quoted amount (converted to millisatoshis for sat quotes); amountless or unreadable invoices fail the same check. The `checkMintQuoteBolt11` and `checkMintQuoteBatchBolt11` lookups apply the invoice check against each returned quote's own amount. Other units are not directly comparable to an invoice, so only the quoted amount is verified there.
+`createMintQuoteBolt11` now throws when the mint's response does not carry the amount that was asked for. For `sat` and `msat` quotes the BOLT11 invoice's HRP amount must also equal the quoted amount (converted to millisatoshis for sat quotes); amountless or unreadable invoices fail the same check. The `checkMintQuoteBolt11` and `checkMintQuoteBatchBolt11` lookups apply the invoice check against each returned quote's own amount. Other units are not directly comparable to an invoice, so only the quoted amount is verified there.
 
 Apps talking to conforming mints need no change. Tests that stub bolt11 mint quote responses must give the invoice an HRP that matches the quoted amount, e.g. `request: 'lnbc10u1pfake'` for a 1,000 sat quote; the raw `createMintQuote('bolt11', …)` escape hatch remains unvalidated.
 
@@ -996,27 +1085,30 @@ const { proofs } = wallet.decodeToken(token);
 
 ---
 
-## SIG_ALL signing packages no longer carry digests
+## SIG_ALL signing packages removed
 
-`SigAll` is `@experimental`, so this changes without a deprecation cycle.
+`SigAll` and its types (`SigAllApi`, `SigAllDigests`, `SigAllSigningPackage`) are removed. They were `@experimental`, and the `sigallA` package format belongs to pre-v3 keysets only: a v3 keyset co-signs through [`ScriptPath`](./docs-src/wallet_ops/script_path.md) packages.
 
-The signing package no longer transports the digests to be signed. `SigAllSigningPackage.digests` is removed, and `signPackage` recomputes them from the package's own `inputs`, `outputs` and `quote`, so a signer only ever signs what the package shows. `deserializePackage` therefore drops its options argument: with nothing carried, there is nothing to validate against, and `validateDigest` has no meaning.
-
-`SigAllDigests` changes shape at the same time, from a `legacy`/`current` pair to a single `v0` field naming the transcript version it belongs to (the unframed concatenation format, CDK >= 0.14.0 and Nutshell > 0.20.2).
+`Wallet` still signs a pre-v3 `SIG_ALL` transaction with the keys it is given. To keep co-signing one across devices, copy `src/model/SigAll.ts` from the `v5.0.0-rc.15` tag into your project. The `v4-dev` copy orders swap outputs differently from the v5 payload, so its signatures would not verify.
 
 ### Migration
 
 ```ts
 // Before
-const pkg = SigAll.deserializePackage(input, { validateDigest: true });
-const digest = pkg.digests.current;
+const { v0: digest } = SigAll.computeDigests(inputs, outputs, quoteId);
 
-// After
-const pkg = SigAll.deserializePackage(input);
-const digest = SigAll.computeDigests(pkg.inputs, pkg.outputs, pkg.quote).v0;
+// After: pass `true` for the hex string `v0` was
+const digest = computeMessageDigest(
+  buildP2PKSigAllMessageV0(
+    inputs,
+    outputs.map((blindedMessage) => ({ blindedMessage })),
+    quoteId,
+  ),
+  true,
+);
 ```
 
-Callers that only round-trip packages through `serializePackage`/`deserializePackage` and sign with `signPackage` need no change: digests were an implementation detail of the transport and are now derived where they are used.
+`buildP2PKSigAllMessageV0` joins what it is given: pass each `B_` as lowercase hex, as the mint receives it.
 
 ---
 
@@ -1108,6 +1200,8 @@ URL, which is how local development setups run.
 
 `codeChallengeMethod` narrows from `'S256' | 'plain'` to `'S256'`. The parameter can be omitted (S256 is already the default), and `generatePKCE()` always produces an S256 challenge, so no caller following the built-in flow needs to change. A TS caller passing `'plain'` fails to compile; a plain-JS caller gets a thrown `OIDCAuth: only the S256 PKCE method is supported`.
 
+The returned URL is built through `URL`: a query already on the authorization endpoint is kept, and the string is normalized (eg a bare host gains a trailing `/`).
+
 ---
 
 ## `Amount` refuses implicit numeric coercion
@@ -1145,7 +1239,7 @@ const oidc = OIDCAuth.fromMintInfo(await mint.fetchMintInfo(), opts);
 
 ## Lock families are named by encoding, not version
 
-`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`. Nothing else changes: `nutroot` runs the BLS keyset encoder, `p2pk` the NUT-10 one.
+`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`: `nutroot` runs the BLS keyset encoder, `p2pk` the NUT-10 one. It also throws the first refusal instead of returning a `CTSError[]`, as `wallet.validateLock` does.
 
 ```ts
 // Before
@@ -1161,7 +1255,7 @@ builder.validate('p2pk');
 
 ## `Mint` methods take an options object instead of a positional `customRequest`
 
-Every `Mint` method that accepted a trailing `customRequest` function now takes `MintCallOptions`, `{ customRequest?, signal? }`. `signal` aborts the request and rejects with `CallerAbortError`. The constructor option is unchanged.
+Every `Mint` method that accepted a trailing `customRequest` function now takes `MintCallOptions`, `{ customRequest?, signal?, requestTimeout? }`. `signal` aborts the request and rejects with `CallerAbortError`; `requestTimeout` is a per-attempt timeout in milliseconds. The constructor option is unchanged.
 
 ```ts
 // Before
@@ -1171,6 +1265,22 @@ await mint.swap(payload, myRequestFn);
 await mint.swap(payload, { customRequest: myRequestFn });
 await mint.swap(payload, { signal: controller.signal });
 ```
+
+`Mint.getKeys(keysetId?, opts?)` drops its `mintUrl` argument, so the options come second as everywhere else: build a `Mint` for the other URL instead. Only `undefined` fetches every active keyset; an empty or non-string id throws.
+
+```ts
+// Before
+await mint.getKeys(undefined, undefined, myRequestFn);
+
+// After
+await mint.getKeys(undefined, { customRequest: myRequestFn });
+```
+
+---
+
+## Low-level `Mint` BOLT12 and onchain mint quotes need a lock key
+
+`MintQuoteBolt12Request.pubkey` is required, as NUT-25 has it. `Mint.createMintQuoteBolt12` and `createMintQuoteOnchain` throw without one, and a BOLT12 or onchain mint quote response with no `pubkey` is refused. `Wallet` already required the key, so wallet-level calls are unchanged.
 
 ---
 
@@ -1196,7 +1306,7 @@ Code that already null-checks those fields, or persists the response for `new Mi
 
 ## `Mint.getLazyMintInfo()` removed; use `Mint.fetchMintInfo()`
 
-`fetchMintInfo` returns the cached `MintInfo` as `getLazyMintInfo` did, and `forceRefresh: true` refetches over it. `Wallet.loadMint()` now goes through it too, so it reuses info the `Mint` already holds (eg a `Mint` shared between wallets, or one seeded with `setMintInfo`). Call `loadMint(true)` for a fresh fetch.
+`fetchMintInfo` returns the cached `MintInfo` as `getLazyMintInfo` did, and `forceRefresh: true` refetches over it. `Wallet.loadMint()` now goes through it too, so it reuses info the `Mint` already holds (eg a `Mint` shared between wallets, or one seeded with `setMintInfo`). Call `loadMint(true)` for a fresh fetch, or `loadMint({ forceRefresh: true, signal })` to pass an abort signal with it.
 
 ```ts
 // Before

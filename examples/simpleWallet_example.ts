@@ -56,7 +56,9 @@ const runWalletExample = async () => {
       // The mint will return a request, that we have to fullfil in order for the ecash to be issued.
       // (in most cases this will be a lightning invoice that needs to be paid)
       console.log('Requesting a mint quote for' + mintAmount + 'satoshis.');
-      const quote = await wallet.createMintQuoteBolt11(mintAmount);
+      // Every v5 mint quote is locked to a key: keep the private key, minting signs with it.
+      const { pubkey, privkey } = await wallet.createQuoteLockKey();
+      const quote = await wallet.createMintQuoteBolt11(mintAmount, pubkey);
 
       console.log('Invoice to pay, in order to fullfill the quote: ' + quote.request);
 
@@ -69,7 +71,7 @@ const runWalletExample = async () => {
         const quote = await wallet.checkMintQuoteBolt11(q.quote);
         if (quote.state === MintQuoteState.PAID) {
           //if the quote was paid, we can ask the mint to issue the signatures for the ecash
-          const response = await wallet.mintProofsBolt11(mintAmount, quote.quote);
+          const response = await wallet.mintProofsBolt11(mintAmount, quote, { privkey });
           console.log(`minted proofs: ${response.map((p) => p.amount.toString()).join(', ')} sats`);
 
           // let's store the proofs in the storage we previously created

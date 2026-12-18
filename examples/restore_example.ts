@@ -38,7 +38,7 @@ import {
   MeltQuoteState,
   MintQuoteState,
   Wallet,
-  createSecretAndBlindingFactorDeriver,
+  deriveSecretAndBlindingFactor,
   sumProofs,
   type Proof,
   type RestoreProgress,
@@ -201,11 +201,13 @@ async function meltSats(wallet: Wallet, invoice: string) {
  * have to cover, so it says whether that stop is worth having.
  */
 function liveWindow(walletSeed: Uint8Array, keysetId: string, found: Proof[], T: number) {
-  const derive = createSecretAndBlindingFactorDeriver(walletSeed, keysetId);
   const counterBySecret = new Map<string, number>();
   for (let c = 0; c <= T; c++) {
     try {
-      counterBySecret.set(bytesToHex(derive(c).secret), c);
+      counterBySecret.set(
+        bytesToHex(deriveSecretAndBlindingFactor(walletSeed, keysetId, c).secret),
+        c,
+      );
     } catch {
       continue;
     }

@@ -452,6 +452,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
       expiry: null,
       amount_paid: 21,
       amount_issued: 21,
+      pubkey: '02abcd',
     };
     const { req, calls } = makeRequestSpy(response);
     const mint = new Mint(mintUrl, { customRequest: req });
@@ -465,7 +466,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
     expect(calls[0].endpoint).toMatch(/\/v1\/mint\/quote\/bolt12\/q1$/);
   });
 
-  it('wallet.createMeltQuoteBolt12(offer, amountMsat?) delegates to mint', async () => {
+  it('wallet.createMeltQuoteBolt12(offer, { amountMsat }) delegates to mint', async () => {
     const response = {
       quote: 'm1',
       request: 'lno1offer...',
@@ -479,7 +480,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
     const mint = new Mint(mintUrl, { customRequest: req });
     const wallet = new Wallet(mint);
     wallet.loadMintFromCache(MINTCACHE.mintInfo, MINTCACHE.keychainCache);
-    const res = await wallet.createMeltQuoteBolt12('lno1offer...', 100_000); // 100k msat
+    const res = await wallet.createMeltQuoteBolt12('lno1offer...', { amountMsat: 100_000 }); // 100k msat
     expect(res.quote).toBe(response.quote);
     expect(res.amount).toEqual(Amount.from(response.amount));
     expect(res.fee_reserve).toEqual(Amount.from(response.fee_reserve));
@@ -583,7 +584,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
           request: 'lno1offer...',
           pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
         } as any,
-        '',
+        {},
       ),
     ).rejects.toThrow('Can not sign locked quote without private key');
     // Test successful path with privkey (valid secp256k1 private key)
@@ -598,7 +599,7 @@ describe('Wallet (BOLT12) – wrappers', () => {
         request: 'lno1offer...',
         pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
       } as any,
-      privkey,
+      { privkey },
     );
     expect(proofs).toHaveLength(3);
     expect(calls).toHaveLength(1);

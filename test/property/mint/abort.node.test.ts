@@ -143,7 +143,7 @@ describe('wallet ops under an abort signal', () => {
         const wallet = new Wallet(mintUrl, { unit, requestFetch: mint.fetch });
         const abort = armAbort(mint, t);
         let failure: unknown;
-        await wallet.loadMint(false, { signal: abort.signal }).catch((e: unknown) => {
+        await wallet.loadMint({ signal: abort.signal }).catch((e: unknown) => {
           failure = e;
         });
         expectNothingAfter(mint, abort.firedAt);

@@ -10,8 +10,9 @@ Cashu-TS reads NUT-19 support from the mint's `/v1/info` response and automatica
 - Only retryable failures:
   - network errors
   - timed out requests
-  - HTTP `5xx` responses
-- `4xx` responses are returned immediately
+  - HTTP `502`, `503` and `504` responses
+- Other responses, `429` and `500` included, are returned immediately
+- At most 3 retries, about 0.5, 1 and 2 seconds apart, and never past the mint's `ttl`
 
 The mint advertises `ttl` in seconds. Cashu-TS converts it to milliseconds in the public API.
 
@@ -107,18 +108,25 @@ import { deserializeMintPreview, serializeMintPreview } from '@cashu/cashu-ts';
 
 const mintQuote = await wallet.checkMintQuoteBolt11(quoteId);
 
-const mintPreview = await wallet.prepareMint('bolt11', 64, mintQuote, undefined, {
-  type: 'deterministic',
-  counter: 0,
-});
+// privkey: the key the quote is locked to
+const mintPreview = await wallet.prepareMint(
+  'bolt11',
+  64,
+  mintQuote,
+  { privkey },
+  {
+    type: 'deterministic',
+    counter: 0,
+  },
+);
 
 // Persist the JSON-safe form, then rehydrate it to replay after a restart.
 const stored = JSON.stringify(serializeMintPreview(mintPreview));
 const proofs = await wallet.completeMint(deserializeMintPreview(JSON.parse(stored)));
 ```
 
-The serialized form keeps only the quote id, which is all `completeMint` needs; keep the quote
-itself in your own storage. `serializeBatchMintPreview` / `deserializeBatchMintPreview` do the same
+The serialized form keeps the quote's id, lock key and issued amount, which covers `completeMint`
+and a deferred `ScriptPath` signing; keep the quote itself in your own storage. `serializeBatchMintPreview` / `deserializeBatchMintPreview` do the same
 for `prepareBatchMint`.
 
 ### Melt

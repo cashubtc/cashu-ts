@@ -1,6 +1,12 @@
 import { attachHTLCPreimage, isBlsKeyset } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
+import {
+  lockOptionsOf,
+  nutrootToLockOptions,
+  p2pkToLockOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { type OutputDataLike, type OutputDataFactory } from '../model/OutputData';
 import type { PaymentRequest } from '../model/PaymentRequest';
 import {
@@ -16,8 +22,7 @@ import type { ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 
 import { assertQuoteUnit } from './_internal';
-import { nutrootToLockOptions, p2pkToLockOptions, type LockOptions } from './lock';
-import { LockBuilder, type LockFamily } from './LockBuilder';
+import { type LockBuilder, type LockFamily } from './LockBuilder';
 import {
   type OutputType,
   type OutputConfig,
@@ -106,36 +111,36 @@ export class WalletOps {
       }
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
-    // A nut10 kind toP2PKOptions cannot express would otherwise send unlocked; fail instead.
-    const lock = pr.toP2PKOptions();
-    if (pr.nut10 && !lock) {
-      throw new CTSError(`cannot honour the request's nut10 lock kind '${pr.nut10.kind}'`);
-    }
-    // Both options are one condition in two encodings (NUT-18): follow the one this wallet's
-    // keyset takes, preferring nutroot on a v3 keyset.
+    // An unlocked request may use any keyset; a locked one is tied to this wallet's keyset.
+    const send = (family?: LockFamily) => {
+      const builder = new SendBuilder(wallet, base.add(fee), proofs);
+      requestTerms.set(builder, { lockFamily: family });
+      if (family) builder.keyset(wallet.keysetId);
+      return builder.includeFees(true);
+    };
     const nutroot = pr.toNutrootOptions();
-    // Net of input fees (NUT-18): the payee must net the requested amount after swapping.
-    const v3 = isBlsKeyset(wallet.keysetId);
-    // Only a locked request negotiates an encoding; an unlocked one may use any keyset.
-    const family = lock || nutroot ? (v3 ? 'nutroot' : 'p2pk') : undefined;
-    const builder = new SendBuilder(wallet, base.add(fee), proofs, family, true).includeFees(true);
-    if (family) builder.keyset(wallet.keysetId);
-    if (nutroot && v3) {
-      return builder.asLocked(nutrootToLockOptions(nutroot));
+
+    // NUT-18: each proof follows the option for its keyset.
+    if (isBlsKeyset(wallet.keysetId)) {
+      if (nutroot) return send('nutroot').asLocked(nutrootToLockOptions(nutroot));
+      if (pr.nut10) {
+        throw new CTSError(
+          "the request's nut10 lock is pre-v3 only; this wallet's v3 keyset needs a nutroot option",
+        );
+      }
+      return send();
     }
-    // Nutroot alone asks for v3 outputs only (NUT-18): a payer that cannot
-    // produce them must refuse, never lock to the key verbatim.
-    if (nutroot && !lock) {
+    if (pr.nut10) {
+      const nut10Lock = pr.toP2PKOptions();
+      if (!nut10Lock) {
+        throw new CTSError(`cannot honour the request's nut10 lock kind '${pr.nut10.kind}'`);
+      }
+      return send('p2pk').asLocked(p2pkToLockOptions(nut10Lock));
+    }
+    if (nutroot) {
       throw new CTSError("the request's nutroot lock needs a v3 keyset this wallet does not use");
     }
-    // nut10 alone is the pre-v3 encoding (NUT-18): a payee that published no nutroot option has
-    // not said it can read v3 proofs, so a v3 payer refuses rather than translating the lock.
-    if (lock && v3) {
-      throw new CTSError(
-        "the request's nut10 lock is pre-v3 only; this wallet's v3 keyset needs a nutroot option",
-      );
-    }
-    return lock ? builder.asLocked(p2pkToLockOptions(lock)) : builder;
+    return send();
   }
   receive(token: Token | string | ProofLike[]) {
     return new ReceiveBuilder(this.wallet, token);
@@ -171,6 +176,16 @@ export class WalletOps {
   }
 }
 
+// Terms a NUT-18 payment request fixed on its builder; set by `sendToRequest` only.
+const requestTerms = new WeakMap<SendBuilder, { lockFamily?: LockFamily }>();
+
+/**
+ * The `requireDleq` flag of an offline send, from its options object or the v4 bare boolean.
+ */
+function readRequireDleq(options: boolean | { requireDleq?: boolean }): boolean {
+  return typeof options === 'boolean' ? options : options?.requireDleq === true;
+}
+
 /**
  * Builder for composing a send or swap.
  *
@@ -203,18 +218,10 @@ export class SendBuilder {
   private offlineClose?: { requireDleq: boolean };
   private amount: Amount;
 
-  /**
-   * @param lockFamily Set by `sendToRequest`: the keyset family the request was negotiated for
-   *   (NUT-18). `keyset()` then refuses an id from the other family.
-   * @param fromRequest Set by `sendToRequest`: the request's own terms (its lock, and selection net
-   *   of input fees) are then fixed, and chaining cannot replace them.
-   */
   constructor(
     private wallet: Wallet,
     amount: AmountLike,
     private proofs: ProofLike[],
-    private lockFamily?: LockFamily,
-    private fromRequest = false,
   ) {
     this.amount = Amount.from(amount);
   }
@@ -223,7 +230,7 @@ export class SendBuilder {
    * Guards a send output the payment request itself asked for (NUT-18).
    */
   private assertSendOutputMutable(): void {
-    if (this.fromRequest && this.sendOT) {
+    if (requestTerms.has(this) && this.sendOT) {
       throw new CTSError(
         'the payment request mandates this send output; it cannot be replaced by chaining',
       );
@@ -256,12 +263,12 @@ export class SendBuilder {
   /**
    * Lock the sent proofs to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
     this.assertSendOutputMutable();
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+    const options = lockOptionsOf(lock);
     this.sendOT = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -314,11 +321,11 @@ export class SendBuilder {
   /**
    * Lock the change to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  keepAsLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+  keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
+    const options = lockOptionsOf(lock);
     this.keepOT = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -351,7 +358,7 @@ export class SendBuilder {
    */
   includeFees(on = true) {
     // A payment request is settled net of input fees (NUT-18), so the payee nets the amount asked.
-    if (this.fromRequest && !on) {
+    if (requestTerms.has(this) && !on) {
       throw new CTSError(
         'a payment request is sent net of input fees; includeFees cannot be disabled',
       );
@@ -367,7 +374,8 @@ export class SendBuilder {
    */
   keyset(id: string) {
     // The lock encoding was negotiated for one family (NUT-18); the other would re-encode it.
-    if (this.lockFamily && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== this.lockFamily) {
+    const family = requestTerms.get(this)?.lockFamily;
+    if (family && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
       throw new CTSError(
         `keyset ${id} is not in the family this payment request was negotiated for`,
       );
@@ -387,7 +395,7 @@ export class SendBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -395,8 +403,10 @@ export class SendBuilder {
   }
 
   /**
-   * NUT-14: preimage for HTLC inputs, placed on their witness before signing.
+   * Hashlock preimage: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose hash it matches.
    *
+   * @remarks
+   * A v3 input the key path or a `scriptPath` plan already spends does not reveal it.
    * @param preimage 64 hex characters.
    */
   preimage(preimage: string) {
@@ -430,10 +440,11 @@ export class SendBuilder {
    * Force a pure offline, exact match selection. No mint calls are made. If an exact match cannot
    * be found, this throws.
    *
-   * @param requireDleq Only consider proofs with a DLEQ when true.
+   * @param options `{ requireDleq: true }` considers only proofs with a DLEQ. A bare boolean is the
+   *   same flag, as in v4.
    */
-  offlineExactOnly(requireDleq = false) {
-    this.offlineExact = { requireDleq };
+  offlineExactOnly(options: boolean | { requireDleq?: boolean } = false) {
+    this.offlineExact = { requireDleq: readRequireDleq(options) };
     return this;
   }
 
@@ -442,10 +453,11 @@ export class SendBuilder {
    * No mint calls are made. Returns the best offline subset found, or throws if funds are
    * insufficient.
    *
-   * @param requireDleq Only consider proofs with a DLEQ when true.
+   * @param options `{ requireDleq: true }` considers only proofs with a DLEQ. A bare boolean is the
+   *   same flag, as in v4.
    */
-  offlineCloseMatch(requireDleq = false) {
-    this.offlineClose = { requireDleq };
+  offlineCloseMatch(options: boolean | { requireDleq?: boolean } = false) {
+    this.offlineClose = { requireDleq: readRequireDleq(options) };
     return this;
   }
 
@@ -453,8 +465,10 @@ export class SendBuilder {
    * Prepare the swap to send.
    *
    * @remarks
-   * Call `wallet.completeSwap(preview)` to complete the send. `unselected` take no part in the swap
-   * and are not in its `keep`: return them to storage.
+   * Call `wallet.completeSwap(preview, options)` to complete the send; `.privkey()` and
+   * `.scriptPath()` set on this builder are not applied here, so pass them there, with any
+   * `.preimage()`. `unselected` take no part in the swap and are not in its `keep`: return them to
+   * storage.
    * @returns The swap preview (inputs, outputs, amount, fee) and the proofs not selected.
    * @throws If an offline mode is set: an offline selection has no swap to complete.
    */
@@ -597,11 +611,11 @@ export class ReceiveBuilder {
    *
    * @remarks
    * If `denoms` is specified, `proofsWeHave()` has no effect.
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -660,7 +674,7 @@ export class ReceiveBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -668,8 +682,10 @@ export class ReceiveBuilder {
   }
 
   /**
-   * NUT-14: preimage for HTLC inputs, placed on their witness before signing.
+   * Hashlock preimage: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose hash it matches.
    *
+   * @remarks
+   * A v3 input the key path or a `scriptPath` plan already spends does not reveal it.
    * @param preimage 64 hex characters.
    */
   preimage(preimage: string) {
@@ -703,7 +719,9 @@ export class ReceiveBuilder {
    * Prepare the swap to receive.
    *
    * @remarks
-   * Call `wallet.completeSwap(SwapPreview)` to complete the receive.
+   * Call `wallet.completeSwap(preview, options)` to complete the receive; `.privkey()` and
+   * `.scriptPath()` set on this builder are not applied here, so pass them there, with any
+   * `.preimage()`.
    * @returns A SwapPreview containing inputs, outputs, amount, and fee.
    */
   async prepare() {
@@ -798,11 +816,11 @@ export class MintBuilder<
    *
    * @remarks
    * If `denoms` is specified, `proofsWeHave()` has no effect.
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -846,8 +864,6 @@ export class MintBuilder<
    * @param k Private key for locked quotes.
    */
   privkey(k: string): MintBuilder<M, true> {
-    // For bolt11 - privkey is sent in the config
-    // For bolt12 - privkey is sent positionally in run()
     this.config.privkey = k;
     return this as MintBuilder<M, true>;
   }
@@ -855,7 +871,7 @@ export class MintBuilder<
   /**
    * Sign a locked mint quote through a callback that holds the key, eg a NIP-07 extension.
    *
-   * @param fn See {@link MintProofsConfig.sign}; ignored when `.privkey()` is also set.
+   * @param fn See {@link MintProofsConfig.sign}; called only for a quote no `.privkey()` matches.
    */
   sign(fn: NonNullable<MintProofsConfig['sign']>): MintBuilder<M, true> {
     this.config.sign = fn;
@@ -889,7 +905,7 @@ export class MintBuilder<
    *
    * @remarks
    * Call `wallet.completeMint(MintPreview)` to complete the mint. This method can only be called
-   * for bolt12 quotes when `.privkey()` is set.
+   * for bolt12 and onchain quotes when `.privkey()` or `.sign()` is set.
    * @returns A MintPreview containing the quote, output data and signature needed to complete the
    *   mint.
    */
@@ -911,7 +927,10 @@ export class MintBuilder<
     // BOLT 11
     if (this.method === 'bolt11') {
       const raw = this.quote as string | MintQuoteBolt11Response;
-      const quote = typeof raw === 'string' ? await this.wallet.checkMintQuoteBolt11(raw) : raw;
+      const quote =
+        typeof raw === 'string'
+          ? await this.wallet.checkMintQuoteBolt11(raw, { signal: this.config.signal })
+          : raw;
       assertQuoteUnit(quote, this.wallet.unit, this.wallet.logger);
       return this.wallet.prepareMint(
         this.method,
@@ -926,8 +945,8 @@ export class MintBuilder<
     if (this.method === 'bolt12') {
       const bolt12 = this.quote as MintQuoteBolt12Response;
       assertQuoteUnit(bolt12, this.wallet.unit, this.wallet.logger);
-      if (!this.config.privkey) {
-        throw new CTSError('privkey is required for BOLT12 mint quotes');
+      if (!this.config.privkey && !this.config.sign) {
+        throw new CTSError('privkey or sign is required for BOLT12 mint quotes');
       }
       return this.wallet.prepareMint(
         this.method,
@@ -941,8 +960,8 @@ export class MintBuilder<
     // Onchain
     const onchain = this.quote as MintQuoteOnchainResponse;
     assertQuoteUnit(onchain, this.wallet.unit, this.wallet.logger);
-    if (!this.config.privkey) {
-      throw new CTSError('privkey is required for onchain mint quotes');
+    if (!this.config.privkey && !this.config.sign) {
+      throw new CTSError('privkey or sign is required for onchain mint quotes');
     }
     return this.wallet.prepareMint(
       this.method,
@@ -958,8 +977,8 @@ export class MintBuilder<
    *
    * @remarks
    * This is equivalent to `const preview = await prepare(); await wallet.completeMint(preview)`.
-   * This method can only be called for bolt12 quotes when `.privkey()` is set. Builders are single
-   * use: run a fresh one after a `StaleKeysetError` with `repaired` true.
+   * This method can only be called for bolt12 and onchain quotes when `.privkey()` or `.sign()` is
+   * set. Builders are single use: run a fresh one after a `StaleKeysetError` with `repaired` true.
    * @returns The newly minted proofs.
    */
   async run(this: MintBuilder<M, true>) {
@@ -1034,11 +1053,11 @@ export class MeltBuilder<
   /**
    * Lock the change to spending conditions; the wallet encodes them for the active keyset.
    *
-   * @param lock Semantic {@link LockOptions}, or a {@link LockBuilder} to take them from.
+   * @param lock Semantic {@link CashuLockOptions}, or a {@link LockBuilder} to take them from.
    * @param denoms Optional custom split. Can be partial if you only need SOME specific amounts.
    */
-  asLocked(lock: LockOptions | LockBuilder, denoms?: AmountLike[]) {
-    const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+  asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]) {
+    const options = lockOptionsOf(lock);
     this.outputType = { type: 'lock', options, denominations: denoms };
     return this;
   }
@@ -1085,7 +1104,7 @@ export class MeltBuilder<
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;
@@ -1106,7 +1125,8 @@ export class MeltBuilder<
    * Prepare the melt.
    *
    * @remarks
-   * Call `wallet.completeMelt(MeltPreview)` to complete the melt.
+   * Call `wallet.completeMelt(preview, options)` to complete the melt; `.privkey()` and
+   * `.scriptPath()` set on this builder are not applied here, so pass them there.
    * @returns A MeltPreview containing inputs, outputs, amount, and fee.
    */
   async prepare(): Promise<MeltPreview<TQuote>> {
@@ -1138,7 +1158,8 @@ export class MeltBuilder<
 
     // Step 2, sign if needed and complete the melt
     // no abort
-    return this.wallet.completeMelt(preview, this.config.privkey, {
+    return this.wallet.completeMelt(preview, {
+      ...(this.config.privkey !== undefined && { privkey: this.config.privkey }),
       ...(this.config.scriptPath && { scriptPath: this.config.scriptPath }),
     });
   }
@@ -1171,7 +1192,8 @@ export class MeltOnchainBuilder {
 
   /**
    * Aborts the requests made while preparing. `run()` still sends the commit request to completion;
-   * to cancel that too, `prepare()` then pass the signal to the wallet's complete step.
+   * to cancel that too, use `wallet.prepareMelt('onchain', ...)` and pass the signal to
+   * `completeMelt`.
    */
   signal(signal: AbortSignal) {
     this.config.signal = signal;
@@ -1206,7 +1228,7 @@ export class MeltOnchainBuilder {
   }
 
   /**
-   * Script-path spend plans for v3 locked inputs (NUT-10).
+   * Script-path spend plans for nutroot-locked inputs (NUT-10).
    */
   scriptPath(plans: ScriptPathPlan[]) {
     this.config.scriptPath = plans;

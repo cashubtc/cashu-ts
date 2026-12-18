@@ -62,6 +62,15 @@ describe('constructor mutants', () => {
     expect(() => new Wallet(mint, { unit, bip39seed: 'not-bytes' as never })).toThrow(
       'bip39seed must be a valid Uint8Array',
     );
+    // A falsy value that is not a seed is refused too, not read as "no seed".
+    for (const falsy of ['', 0, false]) {
+      expect(() => new Wallet(mint, { unit, bip39seed: falsy as never })).toThrow(
+        'bip39seed must be a valid Uint8Array',
+      );
+    }
+    for (const absent of [undefined, null]) {
+      expect(() => new Wallet(mint, { unit, bip39seed: absent as never })).not.toThrow();
+    }
   });
 
   test('rejects a bip39seed that is not 64 bytes', () => {
@@ -88,7 +97,7 @@ describe('constructor mutants', () => {
     const fetchInfo = vi.spyOn(wallet.mint, 'fetchMintInfo');
     const ac = new AbortController();
     ac.abort();
-    await expect(wallet.loadMint(false, { signal: ac.signal })).rejects.toThrow(CallerAbortError);
+    await expect(wallet.loadMint({ signal: ac.signal })).rejects.toThrow(CallerAbortError);
     expect(fetchInfo).not.toHaveBeenCalled();
   });
 
@@ -431,7 +440,9 @@ describe('createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'a description');
+    const quote = await wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, {
+      description: 'a description',
+    });
     expect(body.description).toBe('a description');
     expect(quote.unit).toBe('sat');
   });
@@ -657,9 +668,16 @@ describe('createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mintUrl, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'desc')).rejects.toThrow(
-      'Mint does not support description for bolt11',
-    );
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, { description: 'desc' }),
+    ).rejects.toThrow('Mint does not support description for bolt11');
+    // The v4 shape, a description in the third slot, is refused with a pointer to options.
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, 'desc' as unknown as { description: string }),
+    ).rejects.toThrow('now passed in options');
+    await expect(
+      wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY, { description: 1 as unknown as string }),
+    ).rejects.toThrow('description must be a string');
     // No description → the support check must be skipped, so this succeeds.
     await expect(wallet.createMintQuoteBolt11(1000, LOCK_PUBKEY)).resolves.toHaveProperty(
       'quote',
@@ -1030,13 +1048,15 @@ describe('validateMintQuoteAvailableAmount mutants', () => {
           amount_paid: 3,
           amount_issued: 0,
           expiry: null,
+          pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
         }),
       ),
     );
+    const privkey = '0000000000000000000000000000000000000000000000000000000000000001';
     // The real signal is that prepareMint resolves (the guard early-returns); .method is
     // just the echoed argument.
-    await expect(wallet.prepareMint('bolt12', 3, quote)).resolves.toBeDefined();
-    const preview = await wallet.prepareMint('bolt12', 3, quote);
+    await expect(wallet.prepareMint('bolt12', 3, quote, { privkey })).resolves.toBeDefined();
+    const preview = await wallet.prepareMint('bolt12', 3, quote, { privkey });
     expect(preview.method).toBe('bolt12');
   });
 });
@@ -1096,9 +1116,19 @@ describe('createMeltQuoteBolt11 mutants', () => {
   test('rejects amountMsat when the invoice already encodes an amount', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
-    await expect(wallet.createMeltQuoteBolt11(invoice, 5000)).rejects.toThrow(
+    await expect(wallet.createMeltQuoteBolt11(invoice, { amountMsat: 5000 })).rejects.toThrow(
       'amountMsat supplied but invoice already contains an amount',
     );
+  });
+
+  test('refuses the v4 shape, an amount in the second slot', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    for (const amount of [5000, 5000n, '5000', Amount.from(5000), { value: 5000n }]) {
+      await expect(
+        wallet.createMeltQuoteBolt11('lnbc1pvjluezz', amount as unknown as { amountMsat: number }),
+      ).rejects.toThrow('now passed in options');
+    }
   });
 
   test('attaches amountless options for an amountless invoice on a supporting mint', async () => {
@@ -1133,7 +1163,7 @@ describe('createMeltQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mintUrl, { unit });
     await wallet.loadMint();
 
-    await wallet.createMeltQuoteBolt11('lnbc1pvjluezz', 5000);
+    await wallet.createMeltQuoteBolt11('lnbc1pvjluezz', { amountMsat: 5000 });
     const options = body.options as { amountless?: { amount_msat?: unknown } } | undefined;
     expect(options?.amountless).toBeDefined();
     expect(Number(options?.amountless?.amount_msat)).toBe(5000);
@@ -1773,7 +1803,7 @@ describe('caller-locked createMintQuoteBolt11 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMintQuoteBolt11(100, PUBKEY, 'a description');
+    const quote = await wallet.createMintQuoteBolt11(100, PUBKEY, { description: 'a description' });
     expect(body.pubkey).toBe(PUBKEY);
     expect(body.amount).toBe(100);
     expect(body.unit).toBe('sat');
@@ -2049,6 +2079,10 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const quote = await wallet.createMeltQuoteBolt12('lno1offer...');
     expect(quote.quote).toBe('melt-bolt12');
     expect(body.options).toBeUndefined();
+    // The v4 shape, an amount in the second slot, is refused with a pointer to options.
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1offer...', 1000 as unknown as { amountMsat: number }),
+    ).rejects.toThrow('now passed in options');
   });
 
   function bolt12MeltQuoteJson(amount: number, unitStr = 'sat') {
@@ -2074,7 +2108,7 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const quote = await wallet.createMeltQuoteBolt12('lno1amountless-offer', 1500);
+    const quote = await wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1500 });
     expect(quote.amount.toString()).toBe('2');
   });
 
@@ -2088,9 +2122,9 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt12('lno1amountless-offer', 1000)).rejects.toThrow(
-      /exceeds the requested amount/i,
-    );
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1000 }),
+    ).rejects.toThrow(/exceeds the requested amount/i);
   });
 
   test('rejects a quote denominated in a different unit', async () => {
@@ -2102,9 +2136,9 @@ describe('createMeltQuoteBolt12 mutants', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt12('lno1amountless-offer', 1000)).rejects.toThrow(
-      "Quote unit 'usd' does not match wallet unit 'sat'",
-    );
+    await expect(
+      wallet.createMeltQuoteBolt12('lno1amountless-offer', { amountMsat: 1000 }),
+    ).rejects.toThrow("Quote unit 'usd' does not match wallet unit 'sat'");
   });
 });
 
@@ -2272,5 +2306,24 @@ describe('batchRestore mutants', () => {
     expect(restoreSpy).toHaveBeenNthCalledWith(2, 1, 1, KEYSET_ID, expect.anything());
     // Every batch so far was used, so the fifth must start at counter 4 (a `-=` advance mutant goes negative).
     expect(restoreSpy).toHaveBeenNthCalledWith(5, 4, 1, KEYSET_ID, expect.anything());
+  });
+});
+
+describe('public argument guards', () => {
+  test('getKeyset(null) is looked up as given, not read as the bound keyset', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    expect(() => wallet.getKeyset(null as unknown as string)).toThrow();
+  });
+
+  test('batchRestore refuses the v4 positional form', async () => {
+    const wallet = new Wallet(mint, { unit, bip39seed: new Uint8Array(64).fill(1) });
+    await wallet.loadMint();
+    const v4 = wallet.batchRestore.bind(wallet) as unknown as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    await expect(v4(300)).rejects.toThrow(/one options object/);
+    // Defaulted first argument, then a batch size: nothing in the options slot to refuse.
+    await expect(v4(undefined, 100)).rejects.toThrow(/one options object/);
   });
 });

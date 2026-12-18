@@ -2,12 +2,23 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, hexToBytes } from '@noble/curves/utils.js';
 import { test, describe, expect } from 'vitest';
 
-import { Amount, Wallet, createHTLCHash, createHTLCsecret, createP2PKsecret } from '../../src';
+import {
+  Amount,
+  Wallet,
+  createHTLCHash,
+  createHTLCsecret,
+  createP2PKsecret,
+  signP2PKProof,
+} from '../../src';
 import { deriveP2BKBlindedPubkeys } from '../../src/crypto/NUT28';
 import {
   buildNutrootSecret,
   numsOffsetKey,
   deriveReceiverKeyedSecret,
+  isConditionLeaf,
+  nutrootLeafHash,
+  nutrootMerkleRoot,
+  nutrootTweakPubkey,
   serializeNutrootLeaf,
   type NutrootLeaf,
 } from '../../src/crypto/nutroot';
@@ -40,8 +51,10 @@ const v3Proof = (secret: string, spend_info?: SpendInfo): Proof => ({
 // spendOptions is offline, so nothing here needs a loaded mint.
 const wallet = () => new Wallet(mint);
 // Most tests here judge a single proof.
-const spendOptions = (proof: Proof, opts?: { privkeys?: string | string[]; now?: number }) =>
-  wallet().spendOptions([proof], opts)[0];
+const spendOptions = (
+  proof: Proof,
+  opts?: { privkey?: string | string[]; now?: number; preimage?: string },
+) => wallet().spendOptions([proof], opts)[0];
 
 /**
  * A pre-v3 proof with the given secret.
@@ -57,36 +70,37 @@ const legacy = (secret: string, extra?: Partial<Proof>): Proof => ({
 describe('wallet.spendOptions: the key path', () => {
   test('rejects anything that is not a v3 point secret', async () => {
     // On a v3 keyset the secret must be a point: anything else is not a proof this mint issued.
-    expect(() => spendOptions(v3Proof('deadbeef'))).toThrow(/point secrets/);
+    expect(() => spendOptions(v3Proof('deadbeef'))).toThrow(/nutroot secrets/);
     expect(() =>
       spendOptions(v3Proof(JSON.stringify(['P2PK', { nonce: '', data: pub(1) }]))),
-    ).toThrow(/point secrets/);
-    expect(() => spendOptions(v3Proof(`02${'ff'.repeat(32)}`))).toThrow(/point secrets/);
+    ).toThrow(/nutroot secrets/);
+    expect(() => spendOptions(v3Proof(`02${'ff'.repeat(32)}`))).toThrow(/nutroot secrets/);
   });
 
   test('finds a bearer key, and reports none when the spend info is empty', async () => {
     const k = priv(ALICE);
     const bare = v3Proof(pub(ALICE), { k });
     expect(spendOptions(bare)).toEqual({
-      keyPath: true,
+      canSpendKeyPath: true,
       keyPathHeldBy: 'bearer',
+      noOtherSpenderUntil: 0,
       script: [],
       spendable: true,
     });
     // Same proof with no spend info at all, and no seed to derive from: nothing to spend with.
     expect(spendOptions(v3Proof(pub(ALICE)))).toEqual({
-      keyPath: false,
+      canSpendKeyPath: false,
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      noOtherSpenderUntil: 0,
       script: [],
       spendable: false,
       blockedBy: 'not-keyed-to-you',
     });
     // A bearer key that does not match the secret is not a key path.
     expect(spendOptions(v3Proof(pub(BOB), { k }))).toEqual({
-      keyPath: false,
+      canSpendKeyPath: false,
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      noOtherSpenderUntil: 0,
       script: [],
       spendable: false,
       blockedBy: 'not-keyed-to-you',
@@ -94,11 +108,11 @@ describe('wallet.spendOptions: the key path', () => {
   });
 
   test('trial-matches a receiver-keyed proof against the keys supplied', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
-    const proof = v3Proof(out.secret, { E: out.E });
-    expect(spendOptions(proof, { privkeys: priv(BOB) }).keyPath).toBe(true);
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) }).keyPath).toBe(false);
-    expect(spendOptions(proof).keyPath).toBe(false);
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E });
+    expect(spendOptions(proof, { privkey: priv(BOB) }).canSpendKeyPath).toBe(true);
+    expect(spendOptions(proof, { privkey: priv(STRANGER) }).canSpendKeyPath).toBe(false);
+    expect(spendOptions(proof).canSpendKeyPath).toBe(false);
   });
 });
 
@@ -121,60 +135,63 @@ describe('wallet.spendOptions: the script path', () => {
    * A locked proof over `leaves`, disclosed with its internal key.
    */
   const locked = (leaves: NutrootLeaf[], internalSeed = BOB) => {
-    const { secret, tree } = buildNutrootSecret(pub(internalSeed), leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(internalSeed), leaves);
     return v3Proof(secret, { K: pub(internalSeed), tree });
   };
 
   test('a leaf whose key the wallet holds is satisfiable', async () => {
     const proof = locked([threshold([pub(ALICE)])]);
-    const { script } = spendOptions(proof, { privkeys: priv(ALICE) });
+    const { script } = spendOptions(proof, { privkey: priv(ALICE) });
     expect(script).toHaveLength(1);
     expect(script[0]).toMatchObject({ leafIndex: 0, satisfiable: true });
     expect(script[0].blockedBy).toBeUndefined();
     // The inspection surface reports which keys matched, never the scalars themselves.
-    expect(script[0].keys).toEqual([{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }]);
+    expect(script[0].heldKeys).toEqual([{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }]);
     expect(script[0].leaf).toEqual(threshold([pub(ALICE)]));
   });
 
   test('a stranger holds no keys and the leaf is blocked on the threshold', async () => {
     const proof = locked([threshold([pub(ALICE)])]);
-    const { script } = spendOptions(proof, { privkeys: priv(STRANGER) });
-    expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold', keys: [] });
+    const { script } = spendOptions(proof, { privkey: priv(STRANGER) });
+    expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold', heldKeys: [] });
   });
 
   test('a 2-of-2 leaf with one key held is blocked on the threshold', async () => {
     const proof = locked([threshold([pub(ALICE), pub(BOB)], 2)]);
-    const { script } = spendOptions(proof, { privkeys: priv(ALICE) });
+    const { script } = spendOptions(proof, { privkey: priv(ALICE) });
     expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold' });
-    expect(script[0].keys).toHaveLength(1);
+    expect(script[0].heldKeys).toHaveLength(1);
     // Both keys held: the threshold is met.
-    const both = spendOptions(proof, { privkeys: [priv(ALICE), priv(BOB)] });
+    const both = spendOptions(proof, { privkey: [priv(ALICE), priv(BOB)] });
     expect(both.script[0].satisfiable).toBe(true);
   });
 
   test('duplicate copies of one private key count as one threshold signer', async () => {
     const proof = locked([threshold([pub(ALICE), pub(BOB)], 2)]);
     const { script } = spendOptions(proof, {
-      privkeys: [priv(ALICE), priv(ALICE)],
+      privkey: [priv(ALICE), priv(ALICE)],
     });
     expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold' });
-    expect(script[0].keys).toEqual([{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }]);
+    expect(script[0].heldKeys).toEqual([{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }]);
   });
 
   test('a locktime blocks until it passes, and reports when that is', async () => {
     const unlockAt = 4102444800; // 2100-01-01
     const proof = locked([after(unlockAt, [pub(ALICE)])]);
-    const before = spendOptions(proof, { privkeys: priv(ALICE), now: unlockAt - 1 });
+    const before = spendOptions(proof, { privkey: priv(ALICE), now: unlockAt - 1 });
     expect(before.script[0]).toMatchObject({
       satisfiable: false,
       blockedBy: 'locktime',
       availableAt: unlockAt,
     });
-    const at = spendOptions(proof, { privkeys: priv(ALICE), now: unlockAt });
+    const at = spendOptions(proof, { privkey: priv(ALICE), now: unlockAt });
     expect(at.script[0]).toMatchObject({ satisfiable: true, availableAt: unlockAt });
     // A locktime that has passed but whose key is missing falls through to the threshold.
     const stranger = spendOptions(proof, {
-      privkeys: priv(STRANGER),
+      privkey: priv(STRANGER),
       now: unlockAt,
     });
     expect(stranger.script[0].blockedBy).toBe('threshold');
@@ -184,15 +201,30 @@ describe('wallet.spendOptions: the script path', () => {
     // leaf.type already says a preimage is needed; the key shortfall is the
     // information the caller cannot read off the leaf itself.
     const proof = locked([hashlock([pub(ALICE)])]);
-    const { script } = spendOptions(proof, { privkeys: priv(STRANGER) });
+    const { script } = spendOptions(proof, { privkey: priv(STRANGER) });
     expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold' });
   });
 
   test('a hashlock always needs a preimage, even holding the key', async () => {
     const proof = locked([hashlock([pub(ALICE)])]);
-    const { script } = spendOptions(proof, { privkeys: priv(ALICE) });
+    const { script } = spendOptions(proof, { privkey: priv(ALICE) });
     expect(script[0]).toMatchObject({ satisfiable: false, blockedBy: 'preimage' });
-    expect(script[0].keys).toHaveLength(1); // the key is still reported, for the caller's plan
+    expect(script[0].heldKeys).toHaveLength(1); // the key is still reported, for the caller's plan
+  });
+
+  test('a preimage opens the hashlock it matches, once the keys are covered', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const proof = locked([{ type: 'hashlock', n: 1, keys: [pub(ALICE)], hash }]);
+    const open = spendOptions(proof, { privkey: priv(ALICE), preimage });
+    expect(open.spendable).toBe(true);
+    expect(open.script[0]).toEqual(expect.objectContaining({ satisfiable: true }));
+    expect(open.script[0].blockedBy).toBeUndefined();
+    // The key shortfall still reports first, and a preimage for another hash opens nothing.
+    const stranger = spendOptions(proof, { privkey: priv(STRANGER), preimage });
+    expect(stranger.script[0]).toMatchObject({ satisfiable: false, blockedBy: 'threshold' });
+    const wrong = spendOptions(proof, { privkey: priv(ALICE), preimage: 'ab'.repeat(32) });
+    expect(wrong).toMatchObject({ spendable: false, blockedBy: 'preimage' });
+    expect(() => spendOptions(proof, { preimage: 'not-hex' })).toThrow(/64 hex/);
   });
 
   test('leaves are reported in tree order, each judged on its own', async () => {
@@ -203,7 +235,7 @@ describe('wallet.spendOptions: the script path', () => {
       hashlock([pub(ALICE)]),
     ]);
     const { script } = spendOptions(proof, {
-      privkeys: [priv(ALICE), priv(BOB)],
+      privkey: [priv(ALICE), priv(BOB)],
       now: unlockAt - 1,
     });
     expect(script.map((s) => s.leafIndex)).toEqual([0, 1, 2]);
@@ -212,42 +244,42 @@ describe('wallet.spendOptions: the script path', () => {
   });
 
   test('a blinded leaf key is found at its slot and reported as blinded', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB), {
+    const out = deriveReceiverKeyedSecret({
+      receiverKey: pub(BOB),
       leaves: [threshold([pub(ALICE)])],
       blindKeys: [pub(ALICE)],
     });
-    const proof = v3Proof(out.secret, { E: out.E, tree: out.tree });
-    const { keyPath, script } = spendOptions(proof, {
-      privkeys: [priv(ALICE), priv(BOB)],
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E, tree: out.spendInfo.tree });
+    const { canSpendKeyPath, script } = spendOptions(proof, {
+      privkey: [priv(ALICE), priv(BOB)],
     });
-    expect(keyPath).toBe(true); // Bob's key path, over the disclosed tree
+    expect(canSpendKeyPath).toBe(true); // Bob's key path, over the disclosed tree
     expect(script[0].satisfiable).toBe(true);
-    expect(script[0].keys[0].blinded).toBe(true);
+    expect(script[0].heldKeys[0].blinded).toBe(true);
     // The reported key is the on-tree blinded form, not Alice's verbatim pubkey.
-    expect(script[0].keys[0].pubkey).not.toBe(pub(ALICE));
+    expect(script[0].heldKeys[0].pubkey).not.toBe(pub(ALICE));
   });
 
   test('keyed proofs in one call report as each would alone', async () => {
     const blindLeaf = (seed: number) => {
-      const out = deriveReceiverKeyedSecret(pub(BOB), {
-        leaves: [threshold([pub(ALICE)])],
-        blindKeys: [pub(ALICE)],
-        eBytes: new Uint8Array(32).fill(seed),
-      });
-      return v3Proof(out.secret, { E: out.E, tree: out.tree });
+      const out = deriveReceiverKeyedSecret(
+        { receiverKey: pub(BOB), leaves: [threshold([pub(ALICE)])], blindKeys: [pub(ALICE)] },
+        new Uint8Array(32).fill(seed),
+      );
+      return v3Proof(out.secret, { E: out.spendInfo.E, tree: out.spendInfo.tree });
     };
-    const keyed = deriveReceiverKeyedSecret(pub(BOB));
+    const keyed = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
     const proofs = [
       blindLeaf(5),
       blindLeaf(6),
-      v3Proof(keyed.secret, { E: keyed.E }),
+      v3Proof(keyed.secret, { E: keyed.spendInfo.E }),
       locked([threshold([pub(ALICE)])]),
       locked([threshold([pub(STRANGER)])]),
     ];
-    const opts = { privkeys: [priv(STRANGER + 1), priv(ALICE), priv(BOB)] };
+    const opts = { privkey: [priv(STRANGER + 1), priv(ALICE), priv(BOB)] };
     const batch = wallet().spendOptions(proofs, opts);
     expect(batch).toEqual(proofs.map((p) => spendOptions(p, opts)));
-    expect(batch.map((o) => [o.keyPath, o.spendable])).toEqual([
+    expect(batch.map((o) => [o.canSpendKeyPath, o.spendable])).toEqual([
       [true, true],
       [true, true],
       [true, true],
@@ -259,29 +291,47 @@ describe('wallet.spendOptions: the script path', () => {
   test('a commit leaf is reported as commit, satisfiable by no one', async () => {
     const commit: NutrootLeaf = { type: 'commit', hash: 'cc'.repeat(32) };
     const proof = locked([threshold([pub(ALICE)]), commit]);
-    const alice = spendOptions(proof, { privkeys: priv(ALICE) });
+    const alice = spendOptions(proof, { privkey: priv(ALICE) });
     expect(alice.spendable).toBe(true);
     expect(alice.script[1]).toEqual({
       leafIndex: 1,
       leaf: commit,
-      keys: [],
+      heldKeys: [],
       satisfiable: false,
       blockedBy: 'commit',
     });
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) })).toMatchObject({
+    expect(spendOptions(proof, { privkey: priv(STRANGER) })).toMatchObject({
       spendable: false,
       blockedBy: 'not-keyed-to-you',
     });
   });
 
-  test('an unparseable leaf throws rather than being reported as spendable', async () => {
-    // Leaf type 0x7f is not in the registry: the receive cascade fails closed on it, so this must
-    // not quietly report a tree it cannot reason about.
-    const good = serializeNutrootLeaf(threshold([pub(ALICE)]));
-    const unknown = new Uint8Array(good);
+  test('a leaf of an unknown type is reported, never as spendable', async () => {
+    // Leaf type 0x7f is not in the registry. Its keys are ALICE's, which must count for nothing.
+    const unknown = serializeNutrootLeaf(threshold([pub(ALICE)]));
     unknown[1] = 0x7f;
-    const proof = v3Proof(pub(BOB), { K: pub(BOB), tree: [bytesToHex(unknown)] });
-    expect(() => spendOptions(proof, { privkeys: priv(ALICE) })).toThrow(/type/);
+    const tree = [bytesToHex(unknown)];
+    const root = nutrootMerkleRoot([nutrootLeafHash(unknown)]);
+    const secret = bytesToHex(nutrootTweakPubkey(hexToBytes(pub(BOB)), root));
+    const report = spendOptions(v3Proof(secret, { K: pub(BOB), tree }), { privkey: priv(ALICE) });
+    expect(report).toMatchObject({ spendable: false, blockedBy: 'not-keyed-to-you' });
+    expect(report.script).toEqual([
+      {
+        leafIndex: 0,
+        leaf: { type: 'unknown', version: 0, leafType: 0x7f },
+        heldKeys: [],
+        satisfiable: false,
+        blockedBy: 'unknown',
+      },
+    ]);
+    // The guard narrows what spendOptions returns: an unknown leaf has no keys to read.
+    expect(report.script.map((o) => o.leaf).filter(isConditionLeaf)).toEqual([]);
+  });
+
+  test('a malformed known leaf still throws', async () => {
+    const bad = bytesToHex(serializeNutrootLeaf(threshold([pub(ALICE)]))).slice(0, -2);
+    const proof = v3Proof(pub(BOB), { K: pub(BOB), tree: [bad] });
+    expect(() => spendOptions(proof, { privkey: priv(ALICE) })).toThrow();
   });
 });
 
@@ -294,47 +344,50 @@ describe('wallet.spendOptions: the verdict', () => {
     time,
   });
   const locked = (leaves: NutrootLeaf[]) => {
-    const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(BOB), leaves);
     return v3Proof(secret, { K: pub(BOB), tree });
   };
   const unlockAt = 4102444800;
 
   test('a proof keyed to someone else is not-keyed-to-you, whatever its tree says', async () => {
     // The payer-clawback shape: derived to the payer's own key, presented as a payment.
-    const out = deriveReceiverKeyedSecret(pub(STRANGER));
-    const theirs = v3Proof(out.secret, { E: out.E });
-    expect(spendOptions(theirs, { privkeys: priv(ALICE) })).toMatchObject({
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(STRANGER) });
+    const theirs = v3Proof(out.secret, { E: out.spendInfo.E });
+    expect(spendOptions(theirs, { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
       blockedBy: 'not-keyed-to-you',
     });
     // A stranger's refund leaf is not "unlocks later" for a wallet holding none of its keys.
     const refundable = locked([threshold([pub(STRANGER)]), after(unlockAt, [pub(STRANGER)])]);
-    const v = spendOptions(refundable, { privkeys: priv(ALICE), now: unlockAt - 1 });
+    const v = spendOptions(refundable, { privkey: priv(ALICE), now: unlockAt - 1 });
     expect(v).toMatchObject({ spendable: false, blockedBy: 'not-keyed-to-you' });
     expect(v.availableAt).toBeUndefined();
   });
 
   test('a covered leaf waiting on its locktime reports when', async () => {
     const proof = locked([threshold([pub(STRANGER)]), after(unlockAt, [pub(ALICE)])]);
-    const before = spendOptions(proof, { privkeys: priv(ALICE), now: unlockAt - 1 });
+    const before = spendOptions(proof, { privkey: priv(ALICE), now: unlockAt - 1 });
     expect(before).toMatchObject({
       spendable: false,
       blockedBy: 'locktime',
       availableAt: unlockAt,
     });
-    const at = spendOptions(proof, { privkeys: priv(ALICE), now: unlockAt });
+    const at = spendOptions(proof, { privkey: priv(ALICE), now: unlockAt });
     expect(at).toMatchObject({ spendable: true });
     expect(at.blockedBy).toBeUndefined();
   });
 
   test('a key shortfall is threshold, a covered hashlock is preimage', async () => {
     const short = locked([threshold([pub(ALICE), pub(STRANGER)], 2)]);
-    expect(spendOptions(short, { privkeys: priv(ALICE) })).toMatchObject({
+    expect(spendOptions(short, { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
       blockedBy: 'threshold',
     });
     const htlc = locked([{ type: 'hashlock', n: 1, keys: [pub(ALICE)], hash: 'bb'.repeat(32) }]);
-    expect(spendOptions(htlc, { privkeys: priv(ALICE) })).toMatchObject({
+    expect(spendOptions(htlc, { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
       blockedBy: 'preimage',
     });
@@ -346,8 +399,9 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
 
   test('an unlocked bearer proof spends as it stands', async () => {
     expect(spendOptions(legacy('plain-secret'))).toEqual({
-      keyPath: true,
+      canSpendKeyPath: true,
       keyPathHeldBy: 'bearer',
+      noOtherSpenderUntil: 0,
       script: [],
       spendable: true,
     });
@@ -362,27 +416,27 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
 
   test('a P2PK lock is one threshold leaf, matched across parity', async () => {
     const proof = legacy(createP2PKsecret(pub(ALICE)));
-    const mine = spendOptions(proof, { privkeys: priv(ALICE) });
-    expect(mine).toMatchObject({ keyPath: false, spendable: true });
+    const mine = spendOptions(proof, { privkey: priv(ALICE) });
+    expect(mine).toMatchObject({ canSpendKeyPath: false, spendable: true });
     expect(mine.script).toEqual([
       {
         leafIndex: 0,
         leaf: { type: 'threshold', n: 1, keys: [pub(ALICE)] },
-        keys: [{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }],
+        heldKeys: [{ keyIndex: 0, pubkey: pub(ALICE), blinded: false }],
         satisfiable: true,
       },
     ]);
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) })).toMatchObject({
+    expect(spendOptions(proof, { privkey: priv(STRANGER) })).toMatchObject({
       spendable: false,
       blockedBy: 'not-keyed-to-you',
     });
     // An x-only import (any nostr key) may hold the other parity's scalar for the published point.
     const flipped = (pub(ALICE).startsWith('02') ? '03' : '02') + pub(ALICE).slice(2);
     const twin = spendOptions(legacy(createP2PKsecret(flipped)), {
-      privkeys: priv(ALICE),
+      privkey: priv(ALICE),
     });
     expect(twin.spendable).toBe(true);
-    expect(twin.script[0].keys[0].pubkey).toBe(flipped);
+    expect(twin.script[0].heldKeys[0].pubkey).toBe(flipped);
   });
 
   test('a locktime with refund keys is an after leaf at index 1', async () => {
@@ -392,7 +446,7 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
     ]);
     const proof = legacy(secret);
     // NUT-11 expires after the locktime, so the refund leaf opens one second past it.
-    const bob = spendOptions(proof, { privkeys: priv(BOB), now: unlockAt });
+    const bob = spendOptions(proof, { privkey: priv(BOB), now: unlockAt });
     expect(bob.script.map((o) => o.leaf)).toEqual([
       { type: 'threshold', n: 1, keys: [pub(ALICE)] },
       { type: 'after', n: 1, keys: [pub(BOB)], time: unlockAt + 1 },
@@ -402,14 +456,14 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
       blockedBy: 'locktime',
       availableAt: unlockAt + 1,
     });
-    expect(spendOptions(proof, { privkeys: priv(BOB), now: unlockAt + 1 }).spendable).toBe(true);
+    expect(spendOptions(proof, { privkey: priv(BOB), now: unlockAt + 1 }).spendable).toBe(true);
     // Alice's main path is live on both sides of the locktime.
-    expect(spendOptions(proof, { privkeys: priv(ALICE), now: unlockAt }).spendable).toBe(true);
+    expect(spendOptions(proof, { privkey: priv(ALICE), now: unlockAt }).spendable).toBe(true);
   });
 
   test('a locktime with no refund keys unlocks for anyone', async () => {
     const proof = legacy(createP2PKsecret(pub(ALICE), [['locktime', String(unlockAt)]]));
-    const before = spendOptions(proof, { privkeys: priv(STRANGER), now: unlockAt });
+    const before = spendOptions(proof, { privkey: priv(STRANGER), now: unlockAt });
     expect(before).toMatchObject({
       spendable: false,
       blockedBy: 'locktime',
@@ -423,10 +477,10 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
 
   test('refund keys without a locktime are inert: only the main keys spend', async () => {
     const proof = legacy(createP2PKsecret(pub(ALICE), [['refund', pub(STRANGER)]]));
-    const mine = spendOptions(proof, { privkeys: priv(ALICE) });
+    const mine = spendOptions(proof, { privkey: priv(ALICE) });
     expect(mine.spendable).toBe(true);
     expect(mine.script).toHaveLength(1);
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) })).toMatchObject({
+    expect(spendOptions(proof, { privkey: priv(STRANGER) })).toMatchObject({
       spendable: false,
       blockedBy: 'not-keyed-to-you',
     });
@@ -437,24 +491,24 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
       ['pubkeys', pub(BOB)],
       ['n_sigs', '2'],
     ]);
-    expect(spendOptions(legacy(secret), { privkeys: priv(ALICE) })).toMatchObject({
+    expect(spendOptions(legacy(secret), { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
       blockedBy: 'threshold',
     });
     const both = spendOptions(legacy(secret), {
-      privkeys: [priv(ALICE), priv(BOB)],
+      privkey: [priv(ALICE), priv(BOB)],
     });
     expect(both.spendable).toBe(true);
-    expect(both.script[0].keys.map((k) => k.keyIndex)).toEqual([0, 1]);
+    expect(both.script[0].heldKeys.map((k) => k.keyIndex)).toEqual([0, 1]);
   });
 
   test('an HTLC is a hashlock leaf, keyed or not', async () => {
     const hash = 'cd'.repeat(32);
     const keyed = legacy(createHTLCsecret(hash, [['pubkeys', pub(ALICE)]]));
-    const mine = spendOptions(keyed, { privkeys: priv(ALICE) });
+    const mine = spendOptions(keyed, { privkey: priv(ALICE) });
     expect(mine.script[0].leaf).toEqual({ type: 'hashlock', n: 1, keys: [pub(ALICE)], hash });
     expect(mine).toMatchObject({ spendable: false, blockedBy: 'preimage' });
-    expect(spendOptions(keyed, { privkeys: priv(STRANGER) })).toMatchObject({
+    expect(spendOptions(keyed, { privkey: priv(STRANGER) })).toMatchObject({
       blockedBy: 'not-keyed-to-you',
     });
     // Keyless: the preimage alone spends it.
@@ -463,13 +517,23 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
     expect(keyless).toMatchObject({ spendable: false, blockedBy: 'preimage' });
   });
 
+  test('a preimage opens the HTLC it matches', async () => {
+    const { hash, preimage } = createHTLCHash();
+    const keyed = legacy(createHTLCsecret(hash, [['pubkeys', pub(ALICE)]]));
+    expect(spendOptions(keyed, { privkey: priv(ALICE), preimage }).spendable).toBe(true);
+    expect(spendOptions(keyed, { privkey: priv(STRANGER), preimage }).spendable).toBe(false);
+    expect(spendOptions(legacy(createHTLCsecret(hash)), { preimage }).spendable).toBe(true);
+    const other = legacy(createHTLCsecret('cd'.repeat(32)));
+    expect(spendOptions(other, { preimage })).toMatchObject({ blockedBy: 'preimage' });
+  });
+
   test('a blinded (P2BK) key is recovered through p2pk_e and reported as blinded', async () => {
     const { blinded, Ehex } = deriveP2BKBlindedPubkeys([pub(ALICE)], new Uint8Array(32).fill(5));
     const proof = legacy(createP2PKsecret(blinded[0]), { p2pk_e: Ehex });
-    const mine = spendOptions(proof, { privkeys: priv(ALICE) });
+    const mine = spendOptions(proof, { privkey: priv(ALICE) });
     expect(mine.spendable).toBe(true);
-    expect(mine.script[0].keys).toEqual([{ keyIndex: 0, pubkey: blinded[0], blinded: true }]);
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) })).toMatchObject({
+    expect(mine.script[0].heldKeys).toEqual([{ keyIndex: 0, pubkey: blinded[0], blinded: true }]);
+    expect(spendOptions(proof, { privkey: priv(STRANGER) })).toMatchObject({
       blockedBy: 'not-keyed-to-you',
     });
   });
@@ -484,7 +548,7 @@ describe('wallet.spendOptions: legacy and bearer proofs', () => {
       legacy(createP2PKsecret(pub(BOB))),
       v3Proof(pub(ALICE), { k: priv(ALICE) }),
     ];
-    const opts = { privkeys: [priv(ALICE), priv(BOB)], now: unlockAt };
+    const opts = { privkey: [priv(ALICE), priv(BOB)], now: unlockAt };
     const batch = wallet().spendOptions(proofs, opts);
     expect(batch).toEqual(proofs.map((p) => spendOptions(p, opts)));
     expect(batch.map((o) => o.spendable)).toEqual([true, true, false, true, true, true]);
@@ -515,37 +579,47 @@ describe('wallet.spendOptions: who else can spend', () => {
   const nums = (leaves: NutrootLeaf[]) => {
     const u = 'ab'.repeat(32);
     const K = bytesToHex(numsOffsetKey(hexToBytes(u)));
-    const { secret, tree } = buildNutrootSecret(K, leaves);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(K, leaves);
     return v3Proof(secret, { K, u, tree });
   };
-  const mine = { privkeys: priv(BOB), now };
+  const mine = { privkey: priv(BOB), now };
 
   test('a bearer key is held by whoever has the token', async () => {
     const bearer = spendOptions(v3Proof(pub(ALICE), { k: priv(ALICE) }));
     expect(bearer.keyPathHeldBy).toBe('bearer');
     // Whether anyone else knows `k` depends on where the proof came from: the caller's to judge.
-    expect(bearer.othersCanSpendAt).toBeUndefined();
+    expect(bearer.noOtherSpenderUntil).toBe(0);
     expect(spendOptions(legacy('plain-secret')).keyPathHeldBy).toBe('bearer');
   });
 
   test('a receiver-keyed proof is held by this wallet alone', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
-    const proof = v3Proof(out.secret, { E: out.E });
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const proof = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(proof, mine).keyPathHeldBy).toBe('you');
     // Without the receiver's key the ephemeral proves nothing: the key is someone else's.
-    expect(spendOptions(proof, { privkeys: priv(STRANGER) }).keyPathHeldBy).toBe('other');
+    expect(spendOptions(proof, { privkey: priv(STRANGER) }).keyPathHeldBy).toBe('other');
   });
 
   test('a disclosed internal key this wallet cannot derive is held by another party', async () => {
-    const { secret, tree } = buildNutrootSecret(pub(ALICE), [threshold([pub(BOB)])]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pub(ALICE), [threshold([pub(BOB)])]);
     const options = spendOptions(v3Proof(secret, { K: pub(ALICE), tree }), mine);
-    expect(options).toMatchObject({ spendable: true, keyPath: false, keyPathHeldBy: 'other' });
+    expect(options).toMatchObject({
+      spendable: true,
+      canSpendKeyPath: false,
+      keyPathHeldBy: 'other',
+    });
     // Its holder can spend at any time, whatever the leaves say.
-    expect(options.othersCanSpendAt).toBe(0);
+    expect(options.noOtherSpenderUntil).toBe(0);
     // A proof with no spend info is keyed to whoever made it.
     expect(spendOptions(v3Proof(pub(ALICE)))).toMatchObject({
       keyPathHeldBy: 'other',
-      othersCanSpendAt: 0,
+      noOtherSpenderUntil: 0,
     });
   });
 
@@ -556,31 +630,33 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('no other party can spend through a leaf that needs this wallet', async () => {
-    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).othersCanSpendAt).toBeUndefined();
+    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).noOtherSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
     // One key of a 2-of-2: the other signer cannot move it alone.
     const shared = nums([threshold([pub(BOB), pub(STRANGER)], 2)]);
-    expect(spendOptions(shared, mine).othersCanSpendAt).toBeUndefined();
+    expect(spendOptions(shared, mine).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
     // A commit leaf is no spend path.
-    expect(
-      spendOptions(nums([threshold([pub(BOB)]), commit]), mine).othersCanSpendAt,
-    ).toBeUndefined();
+    expect(spendOptions(nums([threshold([pub(BOB)]), commit]), mine).noOtherSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
   });
 
   test('a leaf others can satisfy without this wallet reports when it opens', async () => {
     const refund = nums([threshold([pub(BOB)]), after(now + 90, [pub(STRANGER)])]);
     expect(spendOptions(refund, mine)).toMatchObject({
       spendable: true,
-      othersCanSpendAt: now + 90,
+      noOtherSpenderUntil: now + 90,
     });
     // A threshold leaf has no clock: open now.
     const open = nums([threshold([pub(BOB)]), threshold([pub(STRANGER)])]);
-    expect(spendOptions(open, mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(open, mine).noOtherSpenderUntil).toBe(0);
     // 1-of-2 with a stranger: the stranger needs no one.
     const either = nums([threshold([pub(BOB), pub(STRANGER)])]);
-    expect(spendOptions(either, mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(either, mine).noOtherSpenderUntil).toBe(0);
     // The earliest foreign leaf wins.
     const two = nums([after(now + 500, [pub(STRANGER)]), after(now + 90, [pub(ALICE)])]);
-    expect(spendOptions(two, mine).othersCanSpendAt).toBe(now + 90);
+    expect(spendOptions(two, mine).noOtherSpenderUntil).toBe(now + 90);
   });
 
   test('a NUMS offset without a tree is malformed and throws', async () => {
@@ -591,10 +667,13 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a key path of this wallet still reports a leaf open to others', async () => {
-    const out = deriveReceiverKeyedSecret(pub(BOB));
-    const { secret, tree } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
-    const options = spendOptions(v3Proof(secret, { E: out.E, tree }), mine);
-    expect(options).toMatchObject({ keyPathHeldBy: 'you', othersCanSpendAt: now + 90 });
+    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(out.secret, [after(now + 90, [pub(STRANGER)])]);
+    const options = spendOptions(v3Proof(secret, { E: out.spendInfo.E, tree }), mine);
+    expect(options).toMatchObject({ keyPathHeldBy: 'you', noOtherSpenderUntil: now + 90 });
   });
 
   test('a hashlock or an expired after leaf held by others counts as open', async () => {
@@ -605,19 +684,19 @@ describe('wallet.spendOptions: who else can spend', () => {
       hash: 'bb'.repeat(32),
     };
     // The preimage may already be known, so a hashlock has no clock.
-    expect(spendOptions(nums([threshold([pub(BOB)]), hashlock]), mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(nums([threshold([pub(BOB)]), hashlock]), mine).noOtherSpenderUntil).toBe(0);
     // A locktime in the past reports its own time, which is at or before now.
     const expired = nums([threshold([pub(BOB)]), after(now - 10, [pub(STRANGER)])]);
-    expect(spendOptions(expired, mine).othersCanSpendAt).toBe(now - 10);
+    expect(spendOptions(expired, mine).noOtherSpenderUntil).toBe(now - 10);
   });
 
   test('a legacy path with no keys is open to anyone', async () => {
     // A locktime with no refund keys: anyone spends the second after it.
     const timed = legacy(createP2PKsecret(pub(BOB), [['locktime', String(now + 3600)]]));
-    expect(spendOptions(timed, mine).othersCanSpendAt).toBe(now + 3601);
+    expect(spendOptions(timed, mine).noOtherSpenderUntil).toBe(now + 3601);
     // A keyless HTLC: anyone with the preimage spends now.
     const { hash } = createHTLCHash();
-    expect(spendOptions(legacy(createHTLCsecret(hash)), mine).othersCanSpendAt).toBe(0);
+    expect(spendOptions(legacy(createHTLCsecret(hash)), mine).noOtherSpenderUntil).toBe(0);
   });
 
   test('a legacy refund path reports its locktime', async () => {
@@ -626,7 +705,36 @@ describe('wallet.spendOptions: who else can spend', () => {
       ['refund', pub(STRANGER)],
     ]);
     // NUT-11 opens the refund path the second after the locktime.
-    expect(spendOptions(legacy(secret), mine).othersCanSpendAt).toBe(now + 3601);
+    expect(spendOptions(legacy(secret), mine).noOtherSpenderUntil).toBe(now + 3601);
+  });
+
+  test('a signature carried by a legacy proof counts for the other parties', async () => {
+    const twoOfThree = createP2PKsecret(pub(ALICE), [
+      ['pubkeys', pub(BOB), pub(STRANGER)],
+      ['n_sigs', '2'],
+    ]);
+    const held = { privkey: [priv(ALICE), priv(BOB)] };
+    const proof = legacy(twoOfThree);
+    expect(spendOptions(proof, held).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    // NUT-11: a SIG_INPUTS signature covers the secret alone, so the third key needs no more.
+    const signed = signP2PKProof(proof, priv(ALICE));
+    expect(spendOptions(signed, held)).toMatchObject({ spendable: true, noOtherSpenderUntil: 0 });
+    // One signature of a 3-of-3 leaves the others short.
+    const allThree = legacy(
+      createP2PKsecret(pub(ALICE), [
+        ['pubkeys', pub(BOB), pub(STRANGER)],
+        ['n_sigs', '3'],
+      ]),
+    );
+    expect(spendOptions(signP2PKProof(allThree, priv(ALICE)), held).noOtherSpenderUntil).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    // A SIG_ALL signature cannot be checked without its transaction, so any one counts.
+    const sigAll = legacy(createP2PKsecret(pub(ALICE), [['sigflag', 'SIG_ALL']]));
+    const single = { privkey: priv(ALICE) };
+    expect(spendOptions(sigAll, single).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    const witness = JSON.stringify({ signatures: ['ab'.repeat(64)] });
+    expect(spendOptions({ ...sigAll, witness }, single).noOtherSpenderUntil).toBe(0);
   });
 });
 
@@ -634,7 +742,10 @@ describe('wallet.planScriptPaths', () => {
   test('plans the first satisfiable leaf per key-path-less proof, skipping the rest', async () => {
     const threshold = (keys: string[]): NutrootLeaf => ({ type: 'threshold', n: 1, keys });
     const locked = (leaves: NutrootLeaf[]) => {
-      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
       return v3Proof(secret, { K: pub(BOB), tree });
     };
     const plain: Proof = {
@@ -647,11 +758,45 @@ describe('wallet.planScriptPaths', () => {
     const claimable = locked([threshold([pub(STRANGER)]), threshold([pub(ALICE)])]);
     const stuck = locked([threshold([pub(STRANGER)])]);
     const plans = wallet().planScriptPaths([plain, bearer, claimable, stuck], {
-      privkeys: priv(ALICE),
+      privkey: priv(ALICE),
     });
     // plain (not v3) and bearer (key path) are skipped without throwing; the
     // stuck proof yields no plan; the claimable one names its second leaf.
     expect(plans).toEqual([{ secret: claimable.secret, leafIndex: 1 }]);
+    // Proofs straight from storage, with plain-number amounts, triage the same way.
+    const stored = [plain, bearer, claimable, stuck].map((p) => ({ ...p, amount: 1 }));
+    expect(wallet().planScriptPaths(stored, { privkey: priv(ALICE) })).toEqual(plans);
+    expect(wallet().spendOptions(stored, { privkey: priv(ALICE) })).toEqual(
+      wallet().spendOptions([plain, bearer, claimable, stuck], { privkey: priv(ALICE) }),
+    );
+  });
+
+  test('skips an after leaf that opened within the last minute while another leaf is open', async () => {
+    const now = 1_700_000_000;
+    const threshold = (keys: string[]): NutrootLeaf => ({ type: 'threshold', n: 1, keys });
+    const after = (time: number): NutrootLeaf => ({
+      type: 'after',
+      n: 1,
+      keys: [pub(ALICE)],
+      time,
+    });
+    const locked = (leaves: NutrootLeaf[]) => {
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
+      return v3Proof(secret, { K: pub(BOB), tree });
+    };
+    const fresh = locked([after(now - 30), threshold([pub(ALICE)])]);
+    const settled = locked([after(now - 90), threshold([pub(ALICE)])]);
+    const onlyFresh = locked([after(now - 30)]);
+    expect(
+      wallet().planScriptPaths([fresh, settled, onlyFresh], { privkey: priv(ALICE), now }),
+    ).toEqual([
+      { secret: fresh.secret, leafIndex: 1 },
+      { secret: settled.secret, leafIndex: 0 },
+      { secret: onlyFresh.secret, leafIndex: 0 },
+    ]);
   });
 
   test('a preimage plans the hashlock leaf it opens, after any satisfiable leaf', async () => {
@@ -664,7 +809,10 @@ describe('wallet.planScriptPaths', () => {
       hash: h,
     });
     const locked = (leaves: NutrootLeaf[]) => {
-      const { secret, tree } = buildNutrootSecret(pub(BOB), leaves);
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(pub(BOB), leaves);
       return v3Proof(secret, { K: pub(BOB), tree });
     };
     const opens = locked([hashlock([pub(ALICE)])]);
@@ -674,13 +822,23 @@ describe('wallet.planScriptPaths', () => {
     const proofs = [opens, otherHash, alsoOpen, unkeyed];
     // The satisfiable leaf wins without revealing anything; the preimage only
     // plans a hashlock it opens whose keys are held.
-    expect(wallet().planScriptPaths(proofs, { privkeys: priv(ALICE), preimage })).toEqual([
+    expect(wallet().planScriptPaths(proofs, { privkey: priv(ALICE), preimage })).toEqual([
       { secret: opens.secret, leafIndex: 0, preimage },
       { secret: alsoOpen.secret, leafIndex: 1 },
     ]);
-    expect(wallet().planScriptPaths([opens], { privkeys: priv(ALICE) })).toEqual([]);
+    expect(wallet().planScriptPaths([opens], { privkey: priv(ALICE) })).toEqual([]);
     expect(() =>
-      wallet().planScriptPaths([opens], { privkeys: priv(ALICE), preimage: 'not-hex' }),
+      wallet().planScriptPaths([opens], { privkey: priv(ALICE), preimage: 'not-hex' }),
     ).toThrow(/64 hex/);
+  });
+
+  test('refuses a non-array of proofs and a clock that is not finite', () => {
+    const proof = v3Proof(pub(1), { k: priv(1) });
+    expect(() => wallet().planScriptPaths(proof as unknown as Proof[])).toThrow(/array of proofs/);
+    for (const now of [NaN, Infinity, '1700000000' as unknown as number]) {
+      expect(() => wallet().planScriptPaths([proof], { now })).toThrow(/finite/);
+      expect(() => wallet().spendOptions([proof], { now })).toThrow(/finite/);
+    }
+    expect(wallet().spendOptions([proof], { now: 1_700_000_000 })).toHaveLength(1);
   });
 });

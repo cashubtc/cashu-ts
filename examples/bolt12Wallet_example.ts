@@ -80,12 +80,16 @@ const runBolt12WalletExample = async () => {
 runBolt12WalletExample();
 
 // Helper functions
-const waitForMintQuote = async (wallet: Wallet, quoteId: string): Promise<Proof[]> => {
+const waitForMintQuote = async (
+  wallet: Wallet,
+  quoteId: string,
+  privkey: string,
+): Promise<Proof[]> => {
   while (true) {
     const quote = await wallet.checkMintQuoteBolt11(quoteId);
 
     if (quote.state === MintQuoteState.PAID) {
-      return await wallet.mintProofsBolt11(INITIAL_MINT_AMOUNT, quoteId);
+      return await wallet.mintProofsBolt11(INITIAL_MINT_AMOUNT, quote, { privkey });
     } else if (quote.state === MintQuoteState.ISSUED) {
       throw new Error('Quote has already been issued');
     }
@@ -97,10 +101,12 @@ const waitForMintQuote = async (wallet: Wallet, quoteId: string): Promise<Proof[
 const mintInitialProofs = async (wallet: Wallet): Promise<Proof[]> => {
   console.log(`💰 Minting ${INITIAL_MINT_AMOUNT} sats via BOLT11...`);
 
-  const bolt11Quote = await wallet.createMintQuoteBolt11(INITIAL_MINT_AMOUNT);
+  // Every v5 mint quote is locked to a key: keep the private key, minting signs with it.
+  const { pubkey, privkey } = await wallet.createQuoteLockKey();
+  const bolt11Quote = await wallet.createMintQuoteBolt11(INITIAL_MINT_AMOUNT, pubkey);
   console.log(`Pay this invoice: ${bolt11Quote.request}`);
 
-  const proofs = await waitForMintQuote(wallet, bolt11Quote.quote);
+  const proofs = await waitForMintQuote(wallet, bolt11Quote.quote, privkey);
   console.log(`✅ Minted ${sumProofs(proofs).toString()} sats`);
 
   return proofs;
@@ -113,7 +119,7 @@ const payBolt12Offer = async (
   proofs: Proof[],
 ): Promise<{ remainingProofs: Proof[]; sentAmount: Amount }> => {
   // Create melt quote
-  const meltQuote = await wallet.createMeltQuoteBolt12(offer, amount * 1000);
+  const meltQuote = await wallet.createMeltQuoteBolt12(offer, { amountMsat: amount * 1000 });
   const totalNeeded = meltQuote.amount.add(meltQuote.fee_reserve);
 
   if (sumProofs(proofs).lessThan(totalNeeded)) {
@@ -148,11 +154,9 @@ const mintFromBolt12Quote = async (
   }
 
   console.log(`💎 Minting ${availableToMint} sats from BOLT12 payments`);
-  const newProofs = await wallet.mintProofsBolt12(
-    availableToMint,
-    updatedQuote,
-    bytesToHex(privateKey),
-  );
+  const newProofs = await wallet.mintProofsBolt12(availableToMint, updatedQuote, {
+    privkey: bytesToHex(privateKey),
+  });
 
   console.log(`✅ Minted ${newProofs.length} new proofs`);
   return newProofs;

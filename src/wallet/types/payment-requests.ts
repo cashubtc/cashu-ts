@@ -49,7 +49,7 @@ export type RawPaymentRequest = {
  * are the leaf keys their owner tagged blind-me; every other leaf key travels verbatim. The tag
  * lives here, on the key's delivery channel, and never in proof data.
  */
-export type NutrootOption = {
+export type NutrootRequestOption = {
   receiverKey: string;
   leaves?: string[];
   blindKeys?: string[];

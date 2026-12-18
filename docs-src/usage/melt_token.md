@@ -55,7 +55,7 @@ A Lightning payment can take far longer to route than a mint call should take to
 
 ```ts
 const meltPreview = await wallet.prepareMelt('bolt11', meltQuote, proofsToSend);
-const meltResponse = await wallet.completeMelt(meltPreview, undefined, {
+const meltResponse = await wallet.completeMelt(meltPreview, {
   requestTimeout: 180_000,
 });
 ```
@@ -74,7 +74,7 @@ import { OutputData, type SerializedOutputData } from '@cashu/cashu-ts';
 // 1. Prepare the melt and persist the change-output data alongside the pending quote.
 const preview = await wallet.prepareMelt('bolt11', meltQuote, myProofs);
 const stored = JSON.stringify(preview.outputData.map((o) => OutputData.serialize(o)));
-await wallet.completeMelt(preview, undefined, { preferAsync: true });
+await wallet.completeMelt(preview, { preferAsync: true });
 
 // 2. ... time passes ... use checkMeltQuote*() or wallet.on.onceMeltPaid() to learn the
 // quote is paid. The paid response carries the change signatures.
@@ -83,10 +83,12 @@ await wallet.completeMelt(preview, undefined, { preferAsync: true });
 const restored = (JSON.parse(stored) as SerializedOutputData[]).map((s) =>
   OutputData.deserialize(s),
 );
-// zero-value entries carry no ecash (NUT-08); the rest may sit on a keyset rotated in meanwhile.
-// Amount.from also covers a paid quote that arrived over WebSocket or was rehydrated from JSON.
-const sigs = (paidQuote.change ?? []).filter((s) => !Amount.from(s.amount).isZero());
-await wallet.ensureOperableKeysets(sigs.map((s) => s.id));
+// Pass the signatures as the mint returned them: they pair with the outputs by position.
+const sigs = paidQuote.change ?? [];
+// A value-bearing signature may sit on a keyset rotated in meanwhile. Amount.from also covers a
+// paid quote that arrived over WebSocket or was rehydrated from JSON.
+const valued = sigs.filter((s) => !Amount.from(s.amount).isZero());
+await wallet.ensureOperableKeysets(valued.map((s) => s.id));
 const change = wallet.createMeltChangeProofs(restored, sigs);
 ```
 

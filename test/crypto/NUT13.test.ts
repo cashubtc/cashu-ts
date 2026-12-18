@@ -13,13 +13,13 @@ import {
 } from '../../src/crypto';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
 import {
-  createKeyPairDeriver,
+  createBip32KeyPairDeriver,
   createSecretAndBlindingFactorDeriver,
-  deriveKeyPair,
+  deriveBip32KeyPair,
   deriveLeafKey,
   deriveNumsOffset,
   deriveQuoteLockKey,
-  recoverV3LeafKeys,
+  recoverNutrootLeafKeys,
 } from '../../src/crypto/NUT13';
 import { CTSError } from '../../src/model/Errors';
 import { decodeBase64ToUint8Legacy } from '../../src/utils';
@@ -254,17 +254,17 @@ describe('v3 (BLS) derivation', () => {
     const vseed = hexToBytes(nut13Vectors.seed_hex);
     const id = nut13Vectors.keyset_id;
     for (const output of nut13Vectors.outputs) {
-      expect(bytesToHex(deriveNumsOffset(vseed, id, output.counter))).toBe(output.nums_offset);
+      expect(deriveNumsOffset(vseed, id, output.counter)).toBe(output.nums_offset);
     }
     for (const leaf of nut13Vectors.leaf_keys) {
       const key = deriveLeafKey(vseed, id, leaf.counter, leaf.index);
-      expect(bytesToHex(key)).toBe(leaf.privkey);
-      expect(bytesToHex(getPubKeyFromPrivKey(key))).toBe(leaf.pubkey);
+      expect(key.privkey).toBe(leaf.privkey);
+      expect(key.pubkey).toBe(leaf.pubkey);
     }
     for (const lock of nut13Vectors.quote_locks) {
       const key = deriveQuoteLockKey(vseed, nut13Vectors.mint_identity, lock.counter);
-      expect(bytesToHex(key)).toBe(lock.privkey);
-      expect(bytesToHex(getPubKeyFromPrivKey(key))).toBe(lock.pubkey);
+      expect(key.privkey).toBe(lock.privkey);
+      expect(key.pubkey).toBe(lock.pubkey);
     }
   });
 
@@ -272,29 +272,29 @@ describe('v3 (BLS) derivation', () => {
     // One counter describes one proof completely, so the components must not collide: a quote lock
     // may be handed over and a leaf key is published, while the secret key must stay secret.
     const derived = [
-      deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).secretKey as Uint8Array,
-      deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).blindingFactor,
+      bytesToHex(deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).secretKey as Uint8Array),
+      bytesToHex(deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).blindingFactor),
       deriveNumsOffset(seed, v3KeysetId, 4),
-      deriveLeafKey(seed, v3KeysetId, 4, 0),
-      deriveQuoteLockKey(seed, MINT_PUBKEY, 4),
-    ].map(bytesToHex);
+      deriveLeafKey(seed, v3KeysetId, 4, 0).privkey,
+      deriveQuoteLockKey(seed, MINT_PUBKEY, 4).privkey,
+    ];
     expect(new Set(derived).size).toBe(derived.length);
     // The leaf index is in the message, not just the caller's bookkeeping.
-    expect(bytesToHex(deriveLeafKey(seed, v3KeysetId, 4, 1))).not.toBe(derived[3]);
+    expect(deriveLeafKey(seed, v3KeysetId, 4, 1).privkey).not.toBe(derived[3]);
   });
 
   test('leaf keys recover by value, whatever the tree order', () => {
     const own = [0, 1, 2].map((i) => deriveLeafKey(seed, v3KeysetId, 9, i));
-    const ownPubs = own.map((k) => bytesToHex(getPubKeyFromPrivKey(k)));
+    const ownPubs = own.map((k) => k.pubkey);
     const foreign = '02'.padEnd(66, 'a');
     // Shuffled, and mixed with a key the wallet does not own: position tells you nothing.
-    const found = recoverV3LeafKeys(seed, v3KeysetId, 9, [ownPubs[2], foreign, ownPubs[0]]);
+    const found = recoverNutrootLeafKeys(seed, v3KeysetId, 9, [ownPubs[2], foreign, ownPubs[0]]);
     expect(found.size).toBe(2);
-    expect(bytesToHex(found.get(ownPubs[0]) as Uint8Array)).toBe(bytesToHex(own[0]));
-    expect(bytesToHex(found.get(ownPubs[2]) as Uint8Array)).toBe(bytesToHex(own[2]));
+    expect(found.get(ownPubs[0])).toBe(own[0].privkey);
+    expect(found.get(ownPubs[2])).toBe(own[2].privkey);
     expect(found.has(foreign)).toBe(false);
     // A different counter is a different proof allocation, so nothing matches.
-    expect(recoverV3LeafKeys(seed, v3KeysetId, 10, ownPubs).size).toBe(0);
+    expect(recoverNutrootLeafKeys(seed, v3KeysetId, 10, ownPubs).size).toBe(0);
   });
 
   test('the new types are v3 only', () => {
@@ -390,25 +390,27 @@ describe('seed length', () => {
   test('every seeded derivation takes 64 bytes and nothing else', () => {
     const seed = new Uint8Array(64).fill(7);
     expect(() => deriveSecretAndBlindingFactor(seed, v2KeysetId, 0)).not.toThrow();
-    expect(() => deriveKeyPair(seed, 'P2PK', 0)).not.toThrow();
+    expect(() => deriveBip32KeyPair(seed, 'P2PK', 0)).not.toThrow();
     expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).not.toThrow();
     for (const length of [0, 16, 32, 63, 65]) {
       const seed = new Uint8Array(length);
       expect(() => deriveSecretAndBlindingFactor(seed, v2KeysetId, 0)).toThrow(bad);
       expect(() => createSecretAndBlindingFactorDeriver(seed, v2KeysetId)).toThrow(bad);
-      expect(() => deriveKeyPair(seed, 'P2PK', 0)).toThrow(bad);
-      expect(() => createKeyPairDeriver(seed, 'QuoteLock')).toThrow(bad);
+      expect(() => deriveBip32KeyPair(seed, 'P2PK', 0)).toThrow(bad);
+      expect(() => createBip32KeyPairDeriver(seed, 'QuoteLock')).toThrow(bad);
       expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).toThrow(bad);
       expect(() => deriveNumsOffset(seed, v3KeysetId, 0)).toThrow(bad);
       expect(() => deriveLeafKey(seed, v3KeysetId, 0, 0)).toThrow(bad);
-      expect(() => recoverV3LeafKeys(seed, v3KeysetId, 0, ['02'.padEnd(66, 'a')])).toThrow(bad);
+      expect(() => recoverNutrootLeafKeys(seed, v3KeysetId, 0, ['02'.padEnd(66, 'a')])).toThrow(
+        bad,
+      );
     }
   });
 
   test('a seed that is not a Uint8Array is rejected the same way', () => {
     const notBytes = 'dd44ee516b0647e80b488e8dcc56d736' as unknown as Uint8Array;
     expect(() => deriveSecretAndBlindingFactor(notBytes, v2KeysetId, 0)).toThrow(bad);
-    expect(() => deriveKeyPair(notBytes, 'P2PK', 0)).toThrow(bad);
+    expect(() => deriveBip32KeyPair(notBytes, 'P2PK', 0)).toThrow(bad);
     expect(() => deriveQuoteLockKey(notBytes, MINT_PUBKEY, 0)).toThrow(bad);
   });
 });

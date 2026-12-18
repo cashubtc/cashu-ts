@@ -21,6 +21,11 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 14
+    ignore:
+      # 1.6.28 raised its typescript peer to >=6 in a patch release, which
+      # cannot install here (vitest-dev/eslint-plugin-vitest#985)
+      - dependency-name: '@vitest/eslint-plugin'
+        versions: ['1.6.28']
     # A dependency joins the FIRST group it matches, so order matters here:
     # the families come before the dependency-type catch-all.
     groups:

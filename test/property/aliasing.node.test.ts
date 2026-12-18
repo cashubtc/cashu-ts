@@ -9,14 +9,14 @@ import {
   PaymentRequestTransportType,
   Wallet,
   bytesToHex,
-  createKeyPairDeriver,
-  createSecretAndBlindingFactorDeriver,
+  createBip32KeyPairDeriver,
   getPubKeyFromPrivKey,
-  isP2PKKnownTagKey,
-  type LockOptions,
+  type CashuLockOptions,
   type P2PKTag,
   type PaymentRequestTransport,
 } from '../../src';
+import { isP2PKKnownTagKey } from '../../src/crypto/NUT11';
+import { createSecretAndBlindingFactorDeriver } from '../../src/crypto/NUT13';
 import { DUMMY_TEST_KEYS, DUMMY_TEST_KEYSET } from '../consts';
 import { mintInfoResp, mintUrl } from '../wallet/_setup';
 
@@ -70,12 +70,12 @@ function nutrootBuilder(r: LockRecipe): LockBuilder {
     .blindKeys(r.leafKeys.slice(0, 1));
 }
 
-function snapshot(lock: LockOptions): LockOptions {
+function snapshot(lock: CashuLockOptions): CashuLockOptions {
   return structuredClone(lock);
 }
 
 describe('LockBuilder', () => {
-  const fields: Array<[keyof LockOptions, (r: LockRecipe) => LockBuilder]> = [
+  const fields: Array<[keyof CashuLockOptions, (r: LockRecipe) => LockBuilder]> = [
     ['mainKeys', p2pkBuilder],
     ['refundKeys', p2pkBuilder],
     ['additionalTags', p2pkBuilder],
@@ -162,7 +162,13 @@ describe('PaymentRequest', () => {
     return b;
   }
 
-  const fields: Array<keyof PaymentRequest> = ['mints', 'supportedMethods', 'transport', 'nut10'];
+  const fields: Array<keyof PaymentRequest> = [
+    'mints',
+    'supportedMethods',
+    'transport',
+    'nut10',
+    'nutroot',
+  ];
 
   for (const field of fields) {
     it(`mutating the built ${field} does not change a later build`, () => {
@@ -242,9 +248,9 @@ describe('seed derivation', () => {
     fc.assert(
       fc.property(seed, counter, fc.constantFrom('P2PK', 'QuoteLock'), (pristine, c, purpose) => {
         const s = pristine.slice();
-        const derive = createKeyPairDeriver(s, purpose);
+        const derive = createBip32KeyPairDeriver(s, purpose);
         scribble(s);
-        expect(derive(c)).toEqual(createKeyPairDeriver(pristine, purpose)(c));
+        expect(derive(c)).toEqual(createBip32KeyPairDeriver(pristine, purpose)(c));
       }),
       { numRuns: runs(15) },
     );

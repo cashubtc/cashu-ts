@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { bech32 } from '@scure/base';
 
-import { isBlsKeyset, isLegacyKeysetId, isV3PointSecret } from '../crypto';
+import { isBlsKeyset, isLegacyKeysetId, isNutrootSecret } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { PaymentRequest } from '../model/PaymentRequest';
@@ -191,8 +191,6 @@ export function dropNullProofFields<T extends object>(proof: T): T {
 
 /**
  * Converts a hex string to a bigint scalar. Returns `0n` for empty/falsy input.
- *
- * @internal
  */
 export function hexToNumber(hex: string): bigint {
   return hex ? BigInt(`0x${hex}`) : 0n;
@@ -201,9 +199,12 @@ export function hexToNumber(hex: string): bigint {
 /**
  * Converts a bigint scalar to a zero-padded 64-character hex string (32 bytes).
  *
- * @internal
+ * @throws If `scalar` is not a bigint or does not fit in 32 bytes.
  */
 export function numberToHexPadded64(scalar: bigint): string {
+  if (typeof scalar !== 'bigint' || scalar < 0n || scalar >> 256n !== 0n) {
+    throw new CTSError('Scalar must be a bigint in the range 0 to 2^256 - 1');
+  }
   return scalar.toString(16).padStart(64, '0');
 }
 
@@ -291,9 +292,9 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * True when a token entry's witness is a v3 transaction witness, so it must not travel.
  *
  * @remarks
- * A v3 witness signs one transaction's digest, so it means nothing outside that transaction and a
- * token carries no transaction. Tokens drop it in both directions: emitting one hands the next
- * owner a witness that can never verify, and keeping one on receive leaves it in place of the
+ * A nutroot witness signs one transaction's digest, so it means nothing outside that transaction
+ * and a token carries no transaction. Tokens drop it in both directions: emitting one hands the
+ * next owner a witness that can never verify, and keeping one on receive leaves it in place of the
  * signature the new owner must produce, so their sweep is refused for a witness a stranger chose.
  *
  * Dispatch is on the keyset, not on the secret's shape. A pre-v3 secret is an arbitrary string and
@@ -301,7 +302,7 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * does travel. Which rules apply follows the keyset (NUT-10), the same rule the transcript uses.
  */
 function isV3TransactionWitness(keysetId: string, secret: string): boolean {
-  return isBlsKeyset(keysetId) && isV3PointSecret(secret);
+  return isBlsKeyset(keysetId) && isNutrootSecret(secret);
 }
 
 /**
@@ -720,7 +721,7 @@ const KEYSET_UNIT_RE = /^[a-z0-9_-]+$/;
  * @param options.versionByte (optional) version of the keyset ID. Default: 1.
  * @param options.isDeprecatedBase64 (optional) version of the keyset ID. Default: false.
  * @returns Keyset id of the keys.
- * @throws If keyset versionByte is not valid.
+ * @throws If keyset versionByte is not valid, or a denomination is not a canonical decimal integer.
  */
 export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): string {
   // A u64 denomination is at most 20 digits; bound every key before any amount is parsed.
@@ -728,6 +729,7 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
     if (amount.length > 20) {
       throw new CTSError('Invalid keyset denomination: exceeds 20 digits');
     }
+    Amount.from(amount); // assert canonical decimal only
   }
   const unit = options?.unit ?? 'sat'; // default: sat
   const expiry = options?.expiry;
@@ -855,8 +857,8 @@ export type NutrootSpendInfoShape =
  * no key path exists and only the disclosed leaves spend (an `E` beside it blinds leaf keys only).
  * `receiver-keyed`: the receiver's static key derives the spending key from `E`. `disclosed`: `K`
  * alone travels, so the key path is held elsewhere (eg an aggregated key's cosigners). `none`: no
- * spend info (eg the owner's own proof). Classifies the claimed shape only:
- * `verifyNutrootSpendInfo` checks the commitments.
+ * spend info (eg a proof from a wallet that stores `k` apart from it). Classifies the claimed shape
+ * only: `verifyNutrootSpendInfo` checks the commitments.
  */
 export function classifyNutrootSpendInfo(proof: Pick<Proof, 'spend_info'>): NutrootSpendInfoShape {
   const si = proof.spend_info;
@@ -924,7 +926,7 @@ function stripTrailingSlashes(s: string): string {
 /**
  * Parses and normalizes a mint URL: validates the scheme (http/https only), rejects credentials,
  * query parameters, fragments, and percent-encoded characters in the path, and strips any trailing
- * slashes.
+ * slashes and any trailing dot from the host.
  *
  * @example
  *
@@ -961,6 +963,12 @@ export function normalizeMintUrl(url: string): string {
   if (/%[0-9a-f]{2}/i.test(parsed.pathname)) {
     throw new CTSError('Mint URL path must not contain percent-encoded characters');
   }
+  // A trailing dot names the same host in DNS, but would make a second key for one mint.
+  const host = parsed.hostname.replace(/\.+$/, '');
+  if (host.length === 0) {
+    throw new CTSError(`Invalid mint URL: ${url}`);
+  }
+  parsed.hostname = host;
   return stripTrailingSlashes(parsed.href);
 }
 
@@ -1075,6 +1083,8 @@ export function stripDleq(proofs: Proof[]): Array<Omit<Proof, 'dleq'>> {
  */
 function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof[] {
   const uniqueIds = [...new Set(keysetIds.map((id) => id.toLowerCase()))];
+  // Short ids are 16 hex characters, so index the known ids by that prefix once.
+  let byShortId: Map<string, string[]> | undefined;
   const newProofs: Proof[] = [];
   for (const proof of proofs) {
     let idBytes: Uint8Array;
@@ -1107,7 +1117,16 @@ function mapShortKeysetIds(proofs: Proof[], keysetIds: readonly string[]): Proof
       }
       // Look for a match: prefix(keyset ID) == short ID
       const shortId = proof.id.toLowerCase();
-      const matches = uniqueIds.filter((id) => shortId === id.slice(0, shortId.length));
+      if (!byShortId) {
+        byShortId = new Map();
+        for (const id of uniqueIds) {
+          const prefix = id.slice(0, 16);
+          const ids = byShortId.get(prefix);
+          if (ids) ids.push(id);
+          else byShortId.set(prefix, [id]);
+        }
+      }
+      const matches = byShortId.get(shortId) ?? [];
       if (matches.length > 1) {
         throw new CTSError(`Short keyset ID ${proof.id} is ambiguous.`);
       }
@@ -1183,6 +1202,7 @@ function removePrefix(token: string): string {
   if (typeof token !== 'string') {
     throw new CTSError('Token must be a string');
   }
+  token = token.trim();
   // Strip optional URI scheme first, then the required "cashu" token prefix
   const uriSchemes = ['web+cashu://', 'cashu://', 'cashu:'];
   for (const scheme of uriSchemes) {

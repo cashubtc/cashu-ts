@@ -206,7 +206,7 @@ class Mint {
    * @returns The mint's information response.
    */
   async getInfo(opts?: MintCallOptions): Promise<GetInfoResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     return requestInstance<GetInfoResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -347,6 +347,7 @@ class Mint {
     mintQuotePayload: MintQuoteBolt12Request,
     opts?: MintCallOptions,
   ): Promise<MintQuoteBolt12Response> {
+    this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteBolt12');
     const body: Record<string, unknown> = { ...mintQuotePayload };
     if (mintQuotePayload.amount !== undefined) {
       body.amount = Amount.from(mintQuotePayload.amount).toBigInt();
@@ -370,6 +371,7 @@ class Mint {
     mintQuotePayload: MintQuoteOnchainRequest,
     opts?: MintCallOptions,
   ): Promise<MintQuoteOnchainResponse> {
+    this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteOnchain');
     const response = await this.createMintQuote<MintQuoteOnchainResponse>(
       'onchain',
       mintQuotePayload,
@@ -380,11 +382,21 @@ class Mint {
   }
 
   /**
+   * Refuses a BOLT12 or onchain quote request with no lock key, which both NUTs require.
+   */
+  private requireQuoteLockKey(payload: { pubkey?: unknown }, op: string): void {
+    failIf(
+      typeof payload?.pubkey !== 'string' || payload.pubkey === '',
+      `${op}: pubkey is required`,
+      this._logger,
+    );
+  }
+
+  /**
    * Fails unless a quote is locked to the requested key: NUT-25 and NUT-30 make the lock mandatory,
    * and a quote locked to another key cannot be redeemed by the caller.
    */
-  private assertLockedTo(response: { pubkey?: unknown }, requested: string | undefined): void {
-    if (requested === undefined) return;
+  private assertLockedTo(response: { pubkey?: unknown }, requested: string): void {
     failIf(typeof response.pubkey !== 'string', 'Mint returned unlocked mint quote', this._logger);
     failIf(
       (response.pubkey as string).toLowerCase() !== requested.toLowerCase(),
@@ -1057,9 +1069,10 @@ class Mint {
    * Requests the mint to execute an onchain melt by providing ecash inputs.
    *
    * @remarks
-   * Thin wrapper around melt('onchain', ...). No outputs should be included in the payload as
-   * NUT-08 fee change does not apply to onchain melts.
-   * @param meltPayload The melt payload containing inputs (no outputs).
+   * Thin wrapper around melt('onchain', ...). Include blank `outputs` to receive NUT-08 change for
+   * any fee reserve the mint does not use (NUT-30); without them that amount is not returned.
+   * @param meltPayload The melt payload: inputs, the chosen `fee_index`, and optional blank
+   *   outputs.
    * @param options.customRequest Optional override for the request function.
    * @param options.signal Aborts the request.
    * @param options.requestTimeout Per-attempt timeout in milliseconds, overriding any global value.
@@ -1123,30 +1136,36 @@ class Mint {
   /**
    * Get the mint's public keys.
    *
-   * @param keysetId Optional param to get the keys for a specific keyset. If not specified, the
-   *   keys from all active keysets are fetched.
-   * @param mintUrl Optional alternative mint URL to use for this request.
+   * @param keysetId The keyset to get keys for. Only `undefined` fetches the keys of all active
+   *   keysets.
    * @param opts Per-call `customRequest` override, `signal` and `requestTimeout`.
    * @returns The mint's public keys.
+   * @throws If `keysetId` is given and is not a non-empty string.
    */
-  async getKeys(
-    keysetId?: string,
-    mintUrl?: string,
-    opts?: MintCallOptions,
-  ): Promise<GetKeysResponse> {
-    const targetUrl = mintUrl || this._mintUrl;
+  async getKeys(keysetId?: string, opts?: MintCallOptions): Promise<GetKeysResponse> {
+    // v4 took a mint URL second; read as options it would be ignored.
+    failIf(
+      arguments.length > 2 || typeof opts === 'string',
+      'getKeys no longer takes a mintUrl: options are the second argument (see the v5 migration guide)',
+      this._logger,
+    );
+    failIf(
+      keysetId !== undefined && (typeof keysetId !== 'string' || keysetId === ''),
+      'getKeys: keysetId must be a non-empty string',
+      this._logger,
+    );
     // backwards compatibility for base64 encoded keyset ids
     if (keysetId) {
       // make the keysetId url safe
       keysetId = keysetId.replace(/\//g, '_').replace(/\+/g, '-');
     }
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<GetKeysResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
       endpoint: keysetId
-        ? joinUrls(targetUrl, '/v1/keys', keysetId)
-        : joinUrls(targetUrl, '/v1/keys'),
+        ? joinUrls(this._mintUrl, '/v1/keys', keysetId)
+        : joinUrls(this._mintUrl, '/v1/keys'),
       onResponseMeta: this._captureResponseMetadata,
       logger: this._logger,
     });
@@ -1182,7 +1201,7 @@ class Mint {
    * @returns All the mint's past and current keysets.
    */
   async getKeySets(opts?: MintCallOptions): Promise<GetKeysetsResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<GetKeysetsResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1215,7 +1234,7 @@ class Mint {
     restorePayload: PostRestorePayload,
     opts?: MintCallOptions,
   ): Promise<PostRestoreResponse> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     const data = await requestInstance<PostRestoreResponse>({
       signal: opts?.signal,
       requestTimeout: opts?.requestTimeout,
@@ -1339,6 +1358,18 @@ class Mint {
     return auth.getBlindAuthToken({ method, path, body });
   }
 
+  /**
+   * The transport for one call. Refuses a bare function, which is how v4 passed `customRequest`.
+   */
+  private requestFor(opts?: MintCallOptions): RequestFn {
+    if (opts !== undefined && (opts === null || typeof opts !== 'object')) {
+      throw new CTSError(
+        'Mint call options must be an object: pass { customRequest } rather than the function',
+      );
+    }
+    return opts?.customRequest ?? this._request;
+  }
+
   private async requestWithAuth<T>(
     method: 'GET' | 'POST',
     path: string,
@@ -1348,7 +1379,7 @@ class Mint {
     } = {},
     opts?: MintCallOptions,
   ): Promise<T> {
-    const requestInstance = opts?.customRequest ?? this._request;
+    const requestInstance = this.requestFor(opts);
     // Serialize once and pass the string down: blind auth signs these exact bytes,
     // and the transport contract sends a string body verbatim.
     const bodyString = init.requestBody ? JSONInt.stringify(init.requestBody) : undefined;
@@ -1518,6 +1549,12 @@ class Mint {
     }
     const data: Record<string, unknown> = { ...response };
     this.normalizeMintBaseFields(data, method, op);
+    // NUT-25 and NUT-30: these quotes are always locked.
+    failIf(
+      (method === 'bolt12' || method === 'onchain') && typeof data.pubkey !== 'string',
+      'Mint returned unlocked mint quote',
+      this._logger,
+    );
     if (method === 'bolt11') {
       this.normalizeMintQuoteBolt11Fields(data);
     } else if (method === 'bolt12') {

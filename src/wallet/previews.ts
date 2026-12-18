@@ -8,6 +8,7 @@ import {
   type BatchMintPreview,
   type MeltPreview,
   type MintPreview,
+  type MintPreviewQuote,
   type SwapPreview,
 } from './types/payloads';
 
@@ -29,17 +30,25 @@ export type SerializedSwapPreview = {
 };
 
 /**
+ * JSON-safe representation of a {@link MintPreviewQuote}; `amountIssued` is a decimal string.
+ */
+export type SerializedMintQuote = {
+  quote: string;
+  pubkey?: string;
+  amountIssued?: string;
+};
+
+/**
  * JSON-safe representation of a {@link MintPreview}.
  *
  * @remarks
- * Only the quote id is kept: `completeMint` needs nothing else from the quote.
+ * `quote` is a bare id in previews stored by earlier versions.
  */
 export type SerializedMintPreview = {
   method: string;
-  quote: string;
+  quote: string | SerializedMintQuote;
   outputData: SerializedOutputData[];
   signature?: string;
-  legacySignature?: string;
   mintPubkey?: string;
 };
 
@@ -47,16 +56,15 @@ export type SerializedMintPreview = {
  * JSON-safe representation of a {@link BatchMintPreview}.
  *
  * @remarks
- * Only the quote ids are kept: `completeBatchMint` needs nothing else from the quotes. `amounts`
- * are decimal strings in `quotes` order.
+ * `amounts` are decimal strings in `quotes` order. A quote is a bare id in previews stored by
+ * earlier versions.
  */
 export type SerializedBatchMintPreview = {
   method: string;
-  quotes: string[];
+  quotes: Array<string | SerializedMintQuote>;
   amounts: string[];
   outputData: SerializedOutputData[];
   signatures?: Array<string | null>;
-  legacySignatures?: Array<string | null>;
   mintPubkey?: string;
 };
 
@@ -75,6 +83,7 @@ export type SerializedMeltPreview = {
   fee_reserve?: string;
   fee_options?: Array<{ fee_index: number; fee_reserve: string }>;
   request?: string;
+  feeIndex?: number;
   inputs: SerializedProof[];
   outputData: SerializedOutputData[];
   mintPubkey?: string;
@@ -153,6 +162,28 @@ export function deserializeSwapPreview(serialized: SerializedSwapPreview): SwapP
   }
 }
 
+function serializeMintQuote(quote: MintPreviewQuote): SerializedMintQuote {
+  return {
+    quote: quote.quote,
+    ...(quote.pubkey != null && { pubkey: quote.pubkey }),
+    ...(quote.amount_issued != null && { amountIssued: quote.amount_issued.toString() }),
+  };
+}
+
+function deserializeMintQuote(serialized: string | SerializedMintQuote): MintPreviewQuote {
+  const { quote, pubkey, amountIssued } =
+    typeof serialized === 'string' ? { quote: serialized } : (serialized ?? {});
+  if (typeof quote !== 'string') throw new CTSError('quote id must be a string');
+  if (pubkey != null && typeof pubkey !== 'string') {
+    throw new CTSError('quote pubkey must be a string');
+  }
+  return {
+    quote,
+    ...(pubkey != null && { pubkey }),
+    ...(amountIssued != null && { amount_issued: Amount.from(amountIssued) }),
+  };
+}
+
 function deserializeWith<T>(name: string, build: () => T): T {
   try {
     return build();
@@ -167,17 +198,17 @@ function deserializeWith<T>(name: string, build: () => T): T {
  *
  * @remarks
  * Persist the result before `completeMint` to support NUT-19 replay safety: a preview rehydrated
- * with {@link deserializeMintPreview} replays a byte-identical mint request.
+ * with {@link deserializeMintPreview} replays a byte-identical mint request. The quote keeps its
+ * lock key and issued amount, so a deferred `ScriptPath` mint package can resume from it.
  */
 export function serializeMintPreview(
-  preview: MintPreview<{ quote: string }>,
+  preview: MintPreview<MintPreviewQuote>,
 ): SerializedMintPreview {
   return {
     method: preview.method,
-    quote: preview.quote.quote,
+    quote: serializeMintQuote(preview.quote),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...(preview.signature !== undefined && { signature: preview.signature }),
-    ...(preview.legacySignature !== undefined && { legacySignature: preview.legacySignature }),
     ...mintPubkeyOf(preview),
   };
 }
@@ -189,17 +220,14 @@ export function serializeMintPreview(
  */
 export function deserializeMintPreview(
   serialized: SerializedMintPreview,
-): MintPreview<{ quote: string }> {
+): MintPreview<MintPreviewQuote> {
   return deserializeWith('SerializedMintPreview', () => {
     assertMaxEntries('outputData', serialized.outputData);
     return {
       method: serialized.method,
-      quote: { quote: serialized.quote },
+      quote: deserializeMintQuote(serialized.quote),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...(serialized.signature !== undefined && { signature: serialized.signature }),
-      ...(serialized.legacySignature !== undefined && {
-        legacySignature: serialized.legacySignature,
-      }),
       ...mintPubkeyOf(serialized),
     };
   });
@@ -213,15 +241,14 @@ export function deserializeMintPreview(
  * rehydrated with {@link deserializeBatchMintPreview} replays a byte-identical request.
  */
 export function serializeBatchMintPreview(
-  preview: BatchMintPreview<{ quote: string }>,
+  preview: BatchMintPreview<MintPreviewQuote>,
 ): SerializedBatchMintPreview {
   return {
     method: preview.method,
-    quotes: preview.quotes.map((q) => q.quote),
+    quotes: preview.quotes.map(serializeMintQuote),
     amounts: preview.amounts.map((a) => a.toString()),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...(preview.signatures && { signatures: preview.signatures }),
-    ...(preview.legacySignatures && { legacySignatures: preview.legacySignatures }),
     ...mintPubkeyOf(preview),
   };
 }
@@ -233,20 +260,28 @@ export function serializeBatchMintPreview(
  */
 export function deserializeBatchMintPreview(
   serialized: SerializedBatchMintPreview,
-): BatchMintPreview<{ quote: string }> {
+): BatchMintPreview<MintPreviewQuote> {
   return deserializeWith('SerializedBatchMintPreview', () => {
     assertMaxEntries('quotes', serialized.quotes);
     assertMaxEntries('amounts', serialized.amounts);
     assertMaxEntries('outputData', serialized.outputData);
     assertMaxEntries('signatures', serialized.signatures);
-    assertMaxEntries('legacySignatures', serialized.legacySignatures);
+    // Each list is in `quotes` order, so a different length is a corrupt preview.
+    const perQuote = {
+      amounts: serialized.amounts,
+      signatures: serialized.signatures,
+    };
+    for (const [field, list] of Object.entries(perQuote)) {
+      if (list && list.length !== serialized.quotes.length) {
+        throw new CTSError(`${field} must have one entry per quote`);
+      }
+    }
     return {
       method: serialized.method,
-      quotes: serialized.quotes.map((quote) => ({ quote })),
+      quotes: serialized.quotes.map(deserializeMintQuote),
       amounts: serialized.amounts.map((a) => Amount.from(a)),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...(serialized.signatures && { signatures: serialized.signatures }),
-      ...(serialized.legacySignatures && { legacySignatures: serialized.legacySignatures }),
       ...mintPubkeyOf(serialized),
     };
   });
@@ -259,6 +294,7 @@ export function deserializeBatchMintPreview(
  * Persist the result before `completeMelt` to support NUT-19 replay safety. A preview rehydrated
  * with {@link deserializeMeltPreview} replays the same melt request, except that `completeMelt`
  * signs v3 inputs (and P2PK inputs, given a key) afresh, so those replays miss the mint's cache.
+ * `preferAsync` and `extraPayload` are not part of the preview: pass them to `completeMelt` again.
  *
  * The result holds `inputs` in the clear, so it is spendable bearer material: store it as carefully
  * as the proof database.
@@ -285,6 +321,7 @@ export function serializeMeltPreview(
       })),
     }),
     ...(typeof request === 'string' && { request }),
+    ...(preview.feeIndex !== undefined && { feeIndex: preview.feeIndex }),
     inputs: preview.inputs.map(serializeProof),
     outputData: preview.outputData.map((o) => OutputData.serialize(o)),
     ...mintPubkeyOf(preview),
@@ -308,6 +345,9 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
     assertMaxEntries('inputs', serialized.inputs);
     assertMaxEntries('outputData', serialized.outputData);
     assertMaxEntries('fee_options', fee_options);
+    if (serialized.feeIndex !== undefined && !Number.isSafeInteger(serialized.feeIndex)) {
+      throw new CTSError('feeIndex must be an integer');
+    }
     return {
       method: serialized.method,
       quote: {
@@ -322,6 +362,7 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
         }),
         ...(typeof request === 'string' && { request }),
       },
+      ...(serialized.feeIndex !== undefined && { feeIndex: serialized.feeIndex }),
       inputs: normalizeProofAmounts(serialized.inputs),
       outputData: serialized.outputData.map((s) => OutputData.deserialize(s)),
       ...mintPubkeyOf(serialized),

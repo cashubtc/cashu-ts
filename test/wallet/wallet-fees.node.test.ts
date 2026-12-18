@@ -57,9 +57,10 @@ const lockedProofs = (amounts: number[], secret: string): Proof[] =>
 
 const v3Proof = (
   amount: number,
-  keyed: { secret: string; k?: string; E?: string; tree?: string[]; K?: string; u?: string },
+  keyed: { secret: string; k?: string; spendInfo?: Proof['spend_info'] },
 ): Proof => {
-  const { secret, ...spend_info } = keyed;
+  const { secret, spendInfo, ...bearer } = keyed;
+  const spend_info = { ...bearer, ...spendInfo };
   return { id: V3_KEYSET, amount: Amount.from(amount), secret, C: 'aa'.repeat(48), spend_info };
 };
 
@@ -257,7 +258,53 @@ describe('wallet.getFeesToInclude', () => {
   });
 });
 
-describe('wallet.isPaymentRequestSatisfied', () => {
+describe('wallet.assertPaymentRequestSatisfied', () => {
+  test('refuses the v4 positional amount and key', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const pr = new PaymentRequest({ id: 'v4', unit });
+    const v4 = wallet.assertPaymentRequestSatisfied.bind(wallet) as unknown as (
+      ...args: unknown[]
+    ) => boolean;
+    const proofs = proofsTotalling([100]);
+    for (const args of [
+      [pr, proofs, 100],
+      [pr, proofs, '100'],
+      [pr, proofs, Amount.from(100)],
+      [pr, proofs, undefined, { privkey: '11'.repeat(32) }],
+    ]) {
+      expect(() => v4(...args)).toThrow('expectedAmount is now passed in options');
+    }
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100 }),
+    ).not.toThrow();
+  });
+
+  test('names a proof without a secret, rather than calling it a duplicate', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const pr = new PaymentRequest({ id: 'no-secret', unit, amount: 100 });
+    const proofs = proofsTotalling([50, 50]).map(({ secret: _secret, ...rest }) => rest);
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, proofs as unknown as Proof[])).toThrow(
+      'Proof at index 0 needs a secret',
+    );
+  });
+
+  test('refuses an amount without a unit (NUT-18)', async () => {
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const pr = new PaymentRequest({ id: 'no-unit', amount: 100 });
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, proofsTotalling([100]))).toThrow(
+      /unit \(u\) is required/,
+    );
+    const methodsOnly = new PaymentRequest({ id: 'sm', supportedMethods: [{ method: 'bolt11' }] });
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(methodsOnly, proofsTotalling([100]), {
+        expectedAmount: 100,
+      }),
+    ).toThrow(/unit \(u\) is required/);
+  });
+
   test('matches and verifies an HTLC hash independently of hexadecimal case', async () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
@@ -272,7 +319,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     const [proof] = lockedProofs([100], secret);
     proof.witness = { preimage: '00'.repeat(31) + '01' };
 
-    expect(wallet.isPaymentRequestSatisfied(pr, [proof])).toBe(true);
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [proof])).not.toThrow();
     expect(verifyHTLCSpendingConditions(proof).success).toBe(true);
   });
 
@@ -290,8 +337,12 @@ describe('wallet.isPaymentRequestSatisfied', () => {
 
     const pr = new PaymentRequest({ id: 'net', amount: 100, unit: 'sat' });
     // 3 proofs cost 3 sats to swap: 103 - 3 >= 100 nets the amount, 102 - 3 does not.
-    expect(wallet.isPaymentRequestSatisfied(pr, proofsTotalling([50, 50, 3]))).toBe(true);
-    expect(wallet.isPaymentRequestSatisfied(pr, proofsTotalling([50, 50, 2]))).toBe(false);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, proofsTotalling([50, 50, 3])),
+    ).not.toThrow();
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, proofsTotalling([50, 50, 2]))).toThrow(
+      /falls short/,
+    );
   });
 
   test('adds mf when this mint is outside the request mint list', async () => {
@@ -306,8 +357,12 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       mintsPreferred: true,
       supportedMethods: [{ method: 'bolt11', fee: 5 }], // fixture mint melts bolt11/sat
     });
-    expect(wallet.isPaymentRequestSatisfied(outside, proofsTotalling([105]))).toBe(true);
-    expect(wallet.isPaymentRequestSatisfied(outside, proofsTotalling([104]))).toBe(false);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(outside, proofsTotalling([105])),
+    ).not.toThrow();
+    expect(() => wallet.assertPaymentRequestSatisfied(outside, proofsTotalling([104]))).toThrow(
+      /falls short/,
+    );
 
     // Listed mint (normalized match) owes no mf.
     const listed = new PaymentRequest({
@@ -317,7 +372,9 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       mints: [mintUrl + '/'],
       supportedMethods: [{ method: 'bolt11', fee: 5 }],
     });
-    expect(wallet.isPaymentRequestSatisfied(listed, proofsTotalling([100]))).toBe(true);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(listed, proofsTotalling([100])),
+    ).not.toThrow();
   });
 
   test('does not settle a request this mint is not admissible for', async () => {
@@ -331,7 +388,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       mints: ['https://other.mint'],
     });
-    expect(() => wallet.isPaymentRequestSatisfied(strict, proofsTotalling([100]))).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(strict, proofsTotalling([100]))).toThrow(
       /strict mint list/,
     );
 
@@ -342,7 +399,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       supportedMethods: [{ method: 'swift' }],
     });
-    expect(() => wallet.isPaymentRequestSatisfied(unsupported, proofsTotalling([100]))).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(unsupported, proofsTotalling([100]))).toThrow(
       /cannot melt/,
     );
 
@@ -354,7 +411,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       mints: [mintUrl],
       supportedMethods: [{ method: 'bolt11', fee: 5 }],
     });
-    expect(wallet.isPaymentRequestSatisfied(ok, proofsTotalling([100]))).toBe(true);
+    expect(() => wallet.assertPaymentRequestSatisfied(ok, proofsTotalling([100]))).not.toThrow();
   });
 
   test('a both-encoded request settles only legacy proofs carrying the requested lock', async () => {
@@ -369,15 +426,19 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       nut10: { kind: 'P2PK', data: carol },
       nutroot: { receiverKey: carol },
     });
-    expect(
-      wallet.isPaymentRequestSatisfied(both, lockedProofs([100], createP2PKsecret(carol)), 100, {
-        privkeys: priv(1),
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], createP2PKsecret(carol)), {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
-    ).toBe(true);
+    ).not.toThrow();
 
     // Plain bearer proofs carry no lock at all.
     expect(() =>
-      wallet.isPaymentRequestSatisfied(both, proofsTotalling([100]), 100, { privkeys: priv(1) }),
+      wallet.assertPaymentRequestSatisfied(both, proofsTotalling([100]), {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
     ).toThrow(/does not carry a valid NUT-10 lock/);
 
     // A repeated key makes the lock unspendable, though the builder would dedupe it to carol's.
@@ -386,8 +447,9 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     for (const tags of [[['pubkeys', carol]], [['pubkeys', oddCarol]]]) {
       const repeated = JSON.stringify(['P2PK', { nonce: 'ab', data: evenCarol, tags }]);
       expect(() =>
-        wallet.isPaymentRequestSatisfied(both, lockedProofs([100], repeated), 100, {
-          privkeys: priv(1),
+        wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], repeated), {
+          expectedAmount: 100,
+          privkey: priv(1),
         }),
       ).toThrow(/does not carry a valid NUT-10 lock/);
     }
@@ -395,16 +457,18 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     for (const key of ['refund', 'sigflag', 'pubkeys']) {
       const keyOnly = JSON.stringify(['P2PK', { nonce: 'ab', data: carol, tags: [[key]] }]);
       expect(() =>
-        wallet.isPaymentRequestSatisfied(both, lockedProofs([100], keyOnly), 100, {
-          privkeys: priv(1),
+        wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], keyOnly), {
+          expectedAmount: 100,
+          privkey: priv(1),
         }),
       ).toThrow(/does not carry a valid NUT-10 lock/);
     }
     // An inert refund key was still not asked for.
     const inertRefund = createP2PKsecret(carol, [['refund', pub(9)]]);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(both, lockedProofs([100], inertRefund), 100, {
-        privkeys: priv(1),
+      wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], inertRefund), {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
     ).toThrow(/does not carry a valid NUT-10 lock/);
     const badHash = JSON.stringify([
@@ -412,8 +476,9 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       { nonce: 'ab', data: 'zz', tags: [['pubkeys', carol]] },
     ]);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(both, lockedProofs([100], badHash), 100, {
-        privkeys: priv(1),
+      wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], badHash), {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
     ).toThrow(/does not carry a valid NUT-10 lock/);
     const refundTags = [
@@ -426,12 +491,12 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nut10: { kind: 'P2PK', data: carol, tags: refundTags },
     });
-    expect(
-      wallet.isPaymentRequestSatisfied(
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(
         withRefund,
         lockedProofs([100], createP2PKsecret(carol, refundTags)),
       ),
-    ).toBe(true);
+    ).not.toThrow();
     const repeatedRefund = JSON.stringify([
       'P2PK',
       {
@@ -444,7 +509,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       },
     ]);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(withRefund, lockedProofs([100], repeatedRefund)),
+      wallet.assertPaymentRequestSatisfied(withRefund, lockedProofs([100], repeatedRefund)),
     ).toThrow(/does not carry a valid NUT-10 lock/);
 
     // An expired refund path is the legacy clawback: locked to carol, spendable by the payer.
@@ -453,8 +518,9 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       ['refund', pub(9)],
     ]);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(both, lockedProofs([100], clawback), 100, {
-        privkeys: priv(1),
+      wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], clawback), {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
     ).toThrow(/not the requested spending condition/);
 
@@ -466,7 +532,10 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       nutroot: { receiverKey: carol },
     });
     expect(() =>
-      wallet.isPaymentRequestSatisfied(v3only, proofsTotalling([100]), 100, { privkeys: priv(1) }),
+      wallet.assertPaymentRequestSatisfied(v3only, proofsTotalling([100]), {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
     ).toThrow(/v3 proofs only/);
   });
 
@@ -486,16 +555,16 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     const pr = new PaymentRequest({ id: 'open', amount: 100, unit: 'sat' });
     const [bearer] = proofsTotalling([100]);
 
-    expect(wallet.isPaymentRequestSatisfied(pr, [bearer])).toBe(true);
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [bearer])).not.toThrow();
 
     // Locked to the payer's own key: sums to the amount, transfers nothing.
     const toPayer = lockedProofs([100], createP2PKsecret(pub(9)));
-    expect(() => wallet.isPaymentRequestSatisfied(pr, toPayer)).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, toPayer)).toThrow(
       /unlocked request: the payee cannot spend a proof \(not-keyed-to-you\)/,
     );
 
     // One unspendable proof sinks the payment, however much the rest covers.
-    expect(() => wallet.isPaymentRequestSatisfied(pr, [bearer, ...toPayer])).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [bearer, ...toPayer])).toThrow(
       /the payee cannot spend/,
     );
 
@@ -504,39 +573,43 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       'P2PK',
       { nonce: 'ab', data: pub(9), tags: [['memo', '']] },
     ]);
-    expect(() => wallet.isPaymentRequestSatisfied(pr, lockedProofs([100], unreadable))).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, lockedProofs([100], unreadable))).toThrow(
       /Invalid NUT-10 tag/,
     );
 
     // Locked to the payee is still a payment, once the payee says which key is theirs.
     const toPayee = lockedProofs([100], createP2PKsecret(pub(1)));
-    expect(() => wallet.isPaymentRequestSatisfied(pr, toPayee)).toThrow(/the payee cannot spend/);
-    expect(wallet.isPaymentRequestSatisfied(pr, toPayee, undefined, { privkeys: priv(1) })).toBe(
-      true,
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, toPayee)).toThrow(
+      /the payee cannot spend/,
     );
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, toPayee, { privkey: priv(1) }),
+    ).not.toThrow();
 
     // Blinded to the payee (NUT-28): the held key matches only through the proof's `p2pk_e`.
     const { blinded, Ehex } = deriveP2BKBlindedPubkeys([pub(1)]);
     const [toBlindedPayee] = lockedProofs([100], createP2PKsecret(blinded[0]));
     const blindedProof = { ...toBlindedPayee, p2pk_e: Ehex };
-    expect(() => wallet.isPaymentRequestSatisfied(pr, [blindedProof])).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [blindedProof])).toThrow(
       /the payee cannot spend/,
     );
-    expect(
-      wallet.isPaymentRequestSatisfied(pr, [blindedProof], undefined, { privkeys: priv(1) }),
-    ).toBe(true);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, [blindedProof], { privkey: priv(1) }),
+    ).not.toThrow();
 
     // The v3 twins: a bearer proof hands over its key, a keyed one spends only for its receiver.
-    const keyedTo = (seed: number) => [v3Proof(100, deriveReceiverKeyedSecret(pub(seed)))];
-    expect(
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, { secret: pub(4), k: priv(4) })]),
-    ).toBe(true);
+    const keyedTo = (seed: number) => [
+      v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: pub(seed) })),
+    ];
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, keyedTo(9), undefined, { privkeys: priv(1) }),
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, { secret: pub(4), k: priv(4) })]),
+    ).not.toThrow();
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, keyedTo(9), { privkey: priv(1) }),
     ).toThrow(/the payee cannot spend/);
-    expect(wallet.isPaymentRequestSatisfied(pr, keyedTo(1), undefined, { privkeys: priv(1) })).toBe(
-      true,
-    );
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, keyedTo(1), { privkey: priv(1) }),
+    ).not.toThrow();
   });
 
   test('a receiver-keyed nutroot request settles only proofs keyed to the payee', async () => {
@@ -559,39 +632,67 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { receiverKey: pub(1) },
     });
-    const payee = deriveReceiverKeyedSecret(pub(1));
-    const payer = deriveReceiverKeyedSecret(pub(9));
+    const payee = deriveReceiverKeyedSecret({ receiverKey: pub(1) });
+    const payer = deriveReceiverKeyedSecret({ receiverKey: pub(9) });
 
     // Without the receiver key there is nothing to bind the proofs to, so the check refuses.
-    expect(() => wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)])).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)])).toThrow(
       /pass the requested key\(s\)/,
     );
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)], 100, { privkeys: 'nothex' }),
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)], {
+        expectedAmount: 100,
+        privkey: 'nothex',
+      }),
     ).toThrow(/32-byte hex/);
     for (const outOfRange of ['00'.repeat(32), 'ff'.repeat(32)]) {
       expect(() =>
-        wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)], 100, {
-          privkeys: [priv(1), outOfRange],
+        wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)], {
+          expectedAmount: 100,
+          privkey: [priv(1), outOfRange],
         }),
       ).toThrow(/valid 32-byte hex private keys/);
     }
 
-    expect(
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payee)], 100, { privkeys: priv(1) }),
-    ).toBe(true);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).not.toThrow();
+    // A nut10 option of a kind this wallet cannot read is not consulted for v3 proofs.
+    const mixed = new PaymentRequest({
+      id: 'v3-mixed',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'FROST', data: 'xyz' },
+      nutroot: { receiverKey: pub(1) },
+    });
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(mixed, [v3Proof(100, payee)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).not.toThrow();
     // The tree matches the (empty) request, but the key path is the payer's.
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payer)], 100, { privkeys: priv(1) }),
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payer)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
     ).toThrow(/not keyed to the requested receiver key/);
     // A general keyring may hold the key a proof is keyed to, but the request named only pub(1).
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payer)], 100, {
-        privkeys: [priv(1), priv(9)],
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payer)], {
+        expectedAmount: 100,
+        privkey: [priv(1), priv(9)],
       }),
     ).toThrow(/not keyed to the requested receiver key/);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, payer)], 100, { privkeys: priv(9) }),
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payer)], {
+        expectedAmount: 100,
+        privkey: priv(9),
+      }),
     ).toThrow(/holds no key for the requested receiver key/);
     // The receiver key binds by x-coordinate: recovery walks either parity.
     const flipped = (pub(1).startsWith('02') ? '03' : '02') + pub(1).slice(2);
@@ -601,18 +702,20 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { receiverKey: flipped },
     });
-    expect(
-      wallet.isPaymentRequestSatisfied(
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(
         flippedPr,
-        [v3Proof(100, deriveReceiverKeyedSecret(flipped))],
-        100,
-        { privkeys: [priv(9), priv(1)] },
+        [v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: flipped }))],
+        { expectedAmount: 100, privkey: [priv(9), priv(1)] },
       ),
-    ).toBe(true);
+    ).not.toThrow();
     // Keyed to the payee, so perfectly spendable, but short: spendability alone cannot catch this.
-    expect(
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(8, payee)], 100, { privkeys: priv(1) }),
-    ).toBe(false);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(8, payee)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).toThrow(/falls short/);
 
     // A v3 keyset spends only point secrets, so a legacy lock on one is never the legacy option.
     const both = new PaymentRequest({
@@ -624,13 +727,17 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     });
     const legacyOnV3 = v3Proof(100, { secret: createP2PKsecret(pub(1)) });
     expect(() =>
-      wallet.isPaymentRequestSatisfied(both, [legacyOnV3], 100, { privkeys: priv(1) }),
-    ).toThrow(/not a v3 point secret/);
-    expect(
-      wallet.isPaymentRequestSatisfied(both, lockedProofs([100], createP2PKsecret(pub(1))), 100, {
-        privkeys: priv(1),
+      wallet.assertPaymentRequestSatisfied(both, [legacyOnV3], {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
-    ).toBe(true);
+    ).toThrow(/not a nutroot secret/);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(both, lockedProofs([100], createP2PKsecret(pub(1))), {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).not.toThrow();
   });
 
   test("a blind-me leaf key must carry the payee's own blinding", async () => {
@@ -652,18 +759,29 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       blindKeys: [pub(1)],
     };
     const pr = new PaymentRequest({ id: 'blind', amount: 100, unit: 'sat', nutroot });
-    const honest = deriveReceiverKeyedSecret(pub(1), { leaves: [leaf], blindKeys: [pub(1)] });
+    const honest = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
+      leaves: [leaf],
+      blindKeys: [pub(1)],
+    });
     // Same leaf shape, but the blinded key is the payer's: a leaf only they can spend.
-    const swapped = deriveReceiverKeyedSecret(pub(1), {
+    const swapped = deriveReceiverKeyedSecret({
+      receiverKey: pub(1),
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
     });
 
-    expect(
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, honest)], 100, { privkeys: priv(1) }),
-    ).toBe(true);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(pr, [v3Proof(100, swapped)], 100, { privkeys: priv(1) }),
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, honest)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).not.toThrow();
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, swapped)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
     ).toThrow(/blind-me leaf key/);
 
     // A NUMS request has no key path at all, so a substituted leaf key is the whole payment.
@@ -673,25 +791,29 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { ...nutroot, receiverKey: NUTROOT_NUMS_KEY },
     });
-    const numsHonest = deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, {
+    const numsHonest = deriveReceiverKeyedSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
-    const numsSwapped = deriveReceiverKeyedSecret(NUTROOT_NUMS_KEY, {
+    const numsSwapped = deriveReceiverKeyedSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
     });
-    expect(() => wallet.isPaymentRequestSatisfied(nums, [v3Proof(100, numsHonest)])).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(nums, [v3Proof(100, numsHonest)])).toThrow(
       /blind-me nutroot request/,
     );
-    expect(
-      wallet.isPaymentRequestSatisfied(nums, [v3Proof(100, numsHonest)], 100, {
-        privkeys: priv(1),
-      }),
-    ).toBe(true);
     expect(() =>
-      wallet.isPaymentRequestSatisfied(nums, [v3Proof(100, numsSwapped)], 100, {
-        privkeys: priv(1),
+      wallet.assertPaymentRequestSatisfied(nums, [v3Proof(100, numsHonest)], {
+        expectedAmount: 100,
+        privkey: priv(1),
+      }),
+    ).not.toThrow();
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(nums, [v3Proof(100, numsSwapped)], {
+        expectedAmount: 100,
+        privkey: priv(1),
       }),
     ).toThrow(/blind-me leaf key/);
   });
@@ -701,13 +823,17 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     await wallet.loadMint();
 
     const usd = new PaymentRequest({ id: 'usd', amount: 100, unit: 'usd' });
-    expect(() => wallet.isPaymentRequestSatisfied(usd, proofsTotalling([100]))).toThrow(/unit/);
+    expect(() => wallet.assertPaymentRequestSatisfied(usd, proofsTotalling([100]))).toThrow(/unit/);
 
     const amountless = new PaymentRequest({ id: 'free', unit: 'sat' });
-    expect(() => wallet.isPaymentRequestSatisfied(amountless, proofsTotalling([10]))).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(amountless, proofsTotalling([10]))).toThrow(
       /amountless/,
     );
-    expect(wallet.isPaymentRequestSatisfied(amountless, proofsTotalling([10]), 10)).toBe(true);
+    expect(() =>
+      wallet.assertPaymentRequestSatisfied(amountless, proofsTotalling([10]), {
+        expectedAmount: 10,
+      }),
+    ).not.toThrow();
   });
 
   test('does not count repeated copies of one proof as distinct value', async () => {
@@ -717,7 +843,7 @@ describe('wallet.isPaymentRequestSatisfied', () => {
     const pr = new PaymentRequest({ id: 'dup', amount: 100, unit: 'sat' });
     const [proof] = proofsTotalling([60]);
 
-    expect(() => wallet.isPaymentRequestSatisfied(pr, [proof, { ...proof }])).toThrow(
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, [proof, { ...proof }])).toThrow(
       /duplicate proof at index 1/i,
     );
   });
@@ -742,6 +868,6 @@ describe('wallet.isPaymentRequestSatisfied', () => {
       { id: usdKeysetId, amount: Amount.from(100), secret: 'usd-secret', C: 'C-usd' },
     ];
 
-    expect(() => wallet.isPaymentRequestSatisfied(pr, usdProofs)).toThrow(/not a sat keyset/);
+    expect(() => wallet.assertPaymentRequestSatisfied(pr, usdProofs)).toThrow(/not a sat keyset/);
   });
 });

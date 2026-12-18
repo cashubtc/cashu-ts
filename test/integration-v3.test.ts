@@ -396,7 +396,10 @@ describeV3('M3 nutroot conditions', () => {
     async () => {
       const internalPriv = bytesToHex(sk(21));
       const internalPub = pk(21);
-      const { secret, tree } = buildNutrootSecret(internalPub, [
+      const {
+        secret,
+        spendInfo: { tree },
+      } = buildNutrootSecret(internalPub, [
         { type: 'after', n: 1, keys: [pk(22)], time: 4102444800 }, // far-future refund
       ]);
       const { locked } = await createLockedProof(secret);
@@ -436,7 +439,10 @@ describeV3('M3 nutroot conditions', () => {
 
   test('refund via the after leaf (script path)', { timeout: 30_000 }, async () => {
     const refundPriv = sk(23);
-    const { secret, tree } = buildNutrootSecret(pk(24), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(24), [
       { type: 'after', n: 1, keys: [pk(23)], time: 1700000000 }, // past locktime
     ]);
     const { locked, keysetId } = await createLockedProof(secret);
@@ -450,7 +456,10 @@ describeV3('M3 nutroot conditions', () => {
   test('hashlock spend (script path)', { timeout: 30_000 }, async () => {
     const preimage = new Uint8Array(32).fill(7);
     const holderPriv = sk(25);
-    const { secret, tree } = buildNutrootSecret(pk(26), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(26), [
       { type: 'hashlock', n: 1, keys: [pk(25)], hash: bytesToHex(sha256(preimage)) },
     ]);
     const { locked, keysetId } = await createLockedProof(secret);
@@ -468,9 +477,10 @@ describeV3('M3 nutroot conditions', () => {
   });
 
   test('2-of-3 threshold spend (script path)', { timeout: 30_000 }, async () => {
-    const { secret, tree } = buildNutrootSecret(pk(27), [
-      { type: 'threshold', n: 2, keys: [pk(31), pk(32), pk(33)] },
-    ]);
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(27), [{ type: 'threshold', n: 2, keys: [pk(31), pk(32), pk(33)] }]);
     const { locked, keysetId } = await createLockedProof(secret);
     await expect(
       manualSwapLockedProof(keysetId, { amount: 32n, secret, C: locked.C }, (digest) =>
@@ -484,11 +494,12 @@ describeV3('M3 nutroot conditions', () => {
 
   test('NUMS script-only proof spends via its leaf', { timeout: 30_000 }, async () => {
     // The internal key is the offset H + u*G, not H, so the control block carries the offset key.
-    const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, [
-      { type: 'threshold', n: 1, keys: [pk(34)] },
-    ]);
+    const {
+      secret,
+      spendInfo: { tree, K, u },
+    } = buildNutrootSecret(NUTROOT_NUMS_KEY, [{ type: 'threshold', n: 1, keys: [pk(34)] }]);
     expect(u).toBeDefined();
-    expect(verifyNutrootSpendInfo(secret, { K, u, tree })).toBe('tweaked');
+    expect(() => verifyNutrootSpendInfo(secret, { K, u, tree })).not.toThrow();
     const { locked, keysetId } = await createLockedProof(secret);
     await expect(
       manualSwapLockedProof(keysetId, { amount: 32n, secret, C: locked.C }, (digest) =>
@@ -498,7 +509,10 @@ describeV3('M3 nutroot conditions', () => {
   });
 
   test('wrong merkle path is rejected by the mint', { timeout: 30_000 }, async () => {
-    const { secret, tree } = buildNutrootSecret(pk(28), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(28), [
       { type: 'threshold', n: 1, keys: [pk(35)] },
       { type: 'after', n: 1, keys: [pk(35)], time: 1700000000 },
     ]);
@@ -543,7 +557,10 @@ describeV3('M3 nutroot conditions', () => {
 
   test('partial tree disclosure is rejected on receive', { timeout: 30_000 }, async () => {
     const internalPriv = bytesToHex(sk(29));
-    const { secret, tree } = buildNutrootSecret(pk(29), [
+    const {
+      secret,
+      spendInfo: { tree },
+    } = buildNutrootSecret(pk(29), [
       { type: 'threshold', n: 1, keys: [pk(36)] },
       { type: 'after', n: 1, keys: [pk(36)], time: 1700000000 },
     ]);
@@ -580,7 +597,9 @@ describeV3('M4 locked quotes', () => {
       ]);
       const quoteA = await wallet.createMintQuoteBolt11(32, lockA.secret);
       await wallet.on.onceMintPaid(quoteA.quote, { timeoutMs: 10_000 });
-      const rootA = nutrootMerkleRoot(lockA.tree.map((l) => nutrootLeafHash(hexToBytes(l))));
+      const rootA = nutrootMerkleRoot(
+        lockA.spendInfo.tree.map((l) => nutrootLeafHash(hexToBytes(l))),
+      );
       const tweakedPriv = nutrootTweakSeckey(recipientPriv, rootA);
       const proofs = await wallet.mintProofsBolt11(32, quoteA, {
         privkey: bytesToHex(tweakedPriv),
@@ -609,8 +628,8 @@ describeV3('M4 locked quotes', () => {
       const response = await mint.mintBolt11({
         quote: quoteB.quote,
         outputs: outputsB.map((o) => o.blindedMessage),
-        signature: buildScriptPathWitness(lockB.tree, 0, pk(44), [
-          signLeaf(digestB, lockB.tree[0], payerPriv),
+        signature: buildScriptPathWitness(lockB.spendInfo.tree, 0, pk(44), [
+          signLeaf(digestB, lockB.spendInfo.tree[0], payerPriv),
         ]),
       });
       expect(response.signatures).toHaveLength(1);
@@ -636,8 +655,8 @@ describeV3('M4 locked quotes', () => {
         mint.mintBolt11({
           quote: quoteC.quote,
           outputs: outputsC.map((o) => o.blindedMessage),
-          signature: buildScriptPathWitness(lockC.tree, 0, pk(44), [
-            signLeaf(digestC, lockC.tree[0], payerPriv),
+          signature: buildScriptPathWitness(lockC.spendInfo.tree, 0, pk(44), [
+            signLeaf(digestC, lockC.spendInfo.tree[0], payerPriv),
           ]),
         }),
       ).rejects.toThrow();
@@ -655,8 +674,9 @@ describeV3('M4 receiver-keyed sends', () => {
       const strangerPriv = randomBytes(32);
 
       // Sender derives per-output secrets keyed to Bob: one bare, one with a refund tree.
-      const bare = deriveReceiverKeyedSecret(bobPub);
-      const locked = deriveReceiverKeyedSecret(bobPub, {
+      const bare = deriveReceiverKeyedSecret({ receiverKey: bobPub });
+      const locked = deriveReceiverKeyedSecret({
+        receiverKey: bobPub,
         leaves: [
           {
             type: 'after',
@@ -691,12 +711,16 @@ describeV3('M4 receiver-keyed sends', () => {
       };
       const bareProof = await sendOne(bare.secret);
       const lockedProof = await sendOne(locked.secret);
-      bareProof.spend_info = { E: bare.E };
-      lockedProof.spend_info = { E: locked.E, tree: locked.tree };
+      bareProof.spend_info = { E: bare.spendInfo.E };
+      lockedProof.spend_info = { E: locked.spendInfo.E, tree: locked.spendInfo.tree };
 
       // A stranger's trial-match misses both.
       expect(
-        recoverReceiverKeyedSecretKey(bareProof.secret, bare.E!, bytesToHex(strangerPriv)),
+        recoverReceiverKeyedSecretKey(
+          bareProof.secret,
+          bare.spendInfo.E!,
+          bytesToHex(strangerPriv),
+        ),
       ).toBeUndefined();
 
       // Bob trial-matches, recovers key-path keys, and sweeps both proofs.
@@ -742,7 +766,7 @@ describeV3('M6 leaf-key blinding through the wallet', () => {
       // Carol's request: pay my static key, under a refund leaf, and blind my key in it.
       const pr = PaymentRequest.builder()
         .amount(32, 'sat')
-        .requestNutroot({
+        .nutroot({
           receiverKey: carolPub,
           leaves: [
             bytesToHex(
@@ -1088,7 +1112,7 @@ describeV3('M8 tokens end to end with spend_info', () => {
           expect(p.spend_info?.k).toBeUndefined();
           expect(p.spend_info?.tree?.length ?? 0).toBe(leaves ? 1 : 0);
           // The cascade classifies it without needing any key.
-          expect(verifyNutrootSpendInfo(p.secret, p.spend_info!)).toBe('receiver-keyed');
+          expect(() => verifyNutrootSpendInfo(p.secret, p.spend_info!)).not.toThrow();
         }
 
         // Carol sweeps from the token string with her static key.
@@ -1112,9 +1136,10 @@ describeV3('M8 tokens end to end with spend_info', () => {
       // No key path at all: K is a NUMS offset, so every spend goes through a leaf (NUT-10).
       const ownerPriv = randomBytes(32);
       const ownerPub = bytesToHex(secp256k1.getPublicKey(ownerPriv, true));
-      const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, [
-        { type: 'threshold', n: 1, keys: [ownerPub] },
-      ]);
+      const {
+        secret,
+        spendInfo: { tree, K, u },
+      } = buildNutrootSecret(NUTROOT_NUMS_KEY, [{ type: 'threshold', n: 1, keys: [ownerPub] }]);
       const { wallet, proofs } = await fundV3(64);
       const { send } = await wallet.ops
         .send(32, proofs)
@@ -1132,14 +1157,14 @@ describeV3('M8 tokens end to end with spend_info', () => {
       expect(proof.spend_info?.u).toBe(u);
       expect(proof.spend_info?.tree).toEqual(tree);
       // Tree plus internal key reconstruct the secret, so the disclosure is provably complete.
-      expect(verifyNutrootSpendInfo(proof.secret, proof.spend_info!)).toBe('tweaked');
+      expect(() => verifyNutrootSpendInfo(proof.secret, proof.spend_info!)).not.toThrow();
 
       // Spending it goes through the wallet: a script-only proof has no key path at all, so
       // the plan is the only way it moves.
       const spender = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await spender.loadMint();
-      const [options] = spender.spendOptions([proof], { privkeys: bytesToHex(ownerPriv) });
-      expect(options.keyPath).toBe(false);
+      const [options] = spender.spendOptions([proof], { privkey: bytesToHex(ownerPriv) });
+      expect(options.canSpendKeyPath).toBe(false);
       expect(options.script[0]).toMatchObject({ satisfiable: true, leafIndex: 0 });
       const received = await spender.receive([proof], {
         privkey: bytesToHex(ownerPriv),
@@ -1231,11 +1256,11 @@ describeV3('M9 script path through the wallet API', () => {
       // Alice asks what she can do with it, then does exactly that.
       const alice = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await alice.loadMint();
-      const [options] = alice.spendOptions([proof], { privkeys: alicePriv });
-      expect(options.keyPath).toBe(false); // the key path is Carol's
+      const [options] = alice.spendOptions([proof], { privkey: alicePriv });
+      expect(options.canSpendKeyPath).toBe(false); // the key path is Carol's
       expect(options.script).toHaveLength(1);
       expect(options.script[0]).toMatchObject({ satisfiable: true, leafIndex: 0 });
-      expect(options.script[0].keys[0].blinded).toBe(true);
+      expect(options.script[0].heldKeys[0].blinded).toBe(true);
 
       const received = await alice.receive([proof], {
         privkey: alicePriv,
@@ -1262,7 +1287,7 @@ describeV3('M9 script path through the wallet API', () => {
 
       const alice = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await alice.loadMint();
-      const [options] = alice.spendOptions([proof], { privkeys: alicePriv });
+      const [options] = alice.spendOptions([proof], { privkey: alicePriv });
       expect(options.script[0]).toMatchObject({
         satisfiable: false,
         blockedBy: 'locktime',
@@ -1299,7 +1324,7 @@ describeV3('M9 script path through the wallet API', () => {
       const alice = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
       await alice.loadMint();
       // Alice alone cannot meet the threshold, and the wallet says so before it builds anything.
-      expect(alice.spendOptions([proof], { privkeys: alicePriv })[0].script[0]).toMatchObject({
+      expect(alice.spendOptions([proof], { privkey: alicePriv })[0].script[0]).toMatchObject({
         satisfiable: false,
         blockedBy: 'threshold',
       });
@@ -1353,7 +1378,7 @@ describeV3('M9 script path through the wallet API', () => {
       await alice.loadMint();
       const preview = await alice.prepareSwapToReceive([proof]);
       const plan = { secret: proof.secret, leafIndex: 0 };
-      const pkg = ScriptPath.extractSwapPackage(preview, [plan]);
+      const pkg = ScriptPath.createSwapPackage(preview, [plan]);
       expect(pkg.spends[0].signatures).toHaveLength(0);
       expect(pkg.spends[0].control.K).toBe(proof.spend_info?.K);
 
@@ -1398,7 +1423,7 @@ describeV3('M9 script path through the wallet API', () => {
       await alice.loadMint();
       const preview = await alice.prepareSwapToReceive([proof]);
       const pkg = ScriptPath.signPackage(
-        ScriptPath.extractSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]),
+        ScriptPath.createSwapPackage(preview, [{ secret: proof.secret, leafIndex: 0 }]),
         alicePriv,
       );
       // A second preview builds different outputs, so the signatures do not cover it. Caught
@@ -1435,7 +1460,7 @@ describeV3('M9 script path through the wallet API', () => {
 
     const alice = new Wallet(mintUrl, { bip39seed: randomBytes(64) });
     await alice.loadMint();
-    expect(alice.spendOptions([proof], { privkeys: alicePriv })[0].script[0].blockedBy).toBe(
+    expect(alice.spendOptions([proof], { privkey: alicePriv })[0].script[0].blockedBy).toBe(
       'preimage',
     );
     // No preimage in the plan: refused before a request is built.

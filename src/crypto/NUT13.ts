@@ -21,7 +21,7 @@ const STANDARD_DERIVATION_PATH = `m/129372'/0'`;
  * `m/129373'/{index}'/0'/0'/{counter}`.
  *
  * - `P2PK`: NUT-11 P2PK signing key.
- * - `QuoteLock`: the legacy NUT-20 quote locking key, kept to recover keys older wallets created. New
+ * - `QuoteLock`: the NUT-20 BIP-32 quote locking key. The wallet does not issue on this path: its
  *   quotes use {@link deriveQuoteLockKey} or a random key.
  */
 export type Bip32KeyPurpose = 'P2PK' | 'QuoteLock';
@@ -96,11 +96,11 @@ export function findLegacyDerivationCollisions(keysetIds: readonly string[]): st
  * secret and blinding factor.
  *
  * The function supports legacy base64 keyset IDs, deprecated hex keyset IDs with the `00` prefix,
- * and modern hex keyset IDs with the `01` prefix.
+ * and hex keyset IDs with the `01` and `02` (v3) prefixes.
  * @param seed - Wallet seed used for deterministic derivation.
  * @param keysetId - Mint keyset ID that selects the derivation method.
  * @param counter - Deterministic counter for the output.
- * @returns The derived secret bytes and blinding factor bytes.
+ * @returns The derived secret bytes and blinding factor bytes, plus `secretKey` for a v3 keyset.
  * @throws {@link CTSError} If the seed is not 64 bytes, the keyset ID version is unsupported, or
  *   derivation produces an invalid private key.
  */
@@ -118,11 +118,11 @@ export function deriveSecretAndBlindingFactor(
  * `m/129373'/{purpose}'/0'/0'/{counter}` (the counter child is non-hardened).
  *
  * @remarks
- * Used for NUT-11 P2PK keys. The `QuoteLock` purpose is the legacy path NUT-20 no longer issues new
- * quotes under; use it only to recover keys older wallets created, and derive new quote lock keys
+ * Used for NUT-11 P2PK keys. The `QuoteLock` purpose is the NUT-20 BIP-32 path, which the wallet
+ * does not issue on: use it to recover keys other wallets created, and derive new quote lock keys
  * with {@link deriveQuoteLockKey}. Both fields are hex: `pubkey` drops into the lock APIs and
  * `privkey` into `signP2PKProofs`. To scan many counters from the same seed, prefer
- * {@link createKeyPairDeriver}, which caches the shared parent.
+ * {@link createBip32KeyPairDeriver}, which caches the shared parent.
  *
  * The counter child is non-hardened so the parent xpub can derive counter pubkeys for watch-only
  * use. Consequently, never export the parent xpub alongside any counter's private key: with both,
@@ -134,12 +134,12 @@ export function deriveSecretAndBlindingFactor(
  * @throws {@link CTSError} If the seed is not 64 bytes, the counter is not a non-hardened index
  *   (integer below 2^31), or derivation produces an invalid private key.
  */
-export function deriveKeyPair(
+export function deriveBip32KeyPair(
   seed: Uint8Array,
   purpose: Bip32KeyPurpose,
   counter: number,
 ): { pubkey: string; privkey: string } {
-  const derive = createKeyPairDeriver(seed, purpose);
+  const derive = createBip32KeyPairDeriver(seed, purpose);
   return derive(counter);
 }
 
@@ -150,7 +150,7 @@ export function deriveKeyPair(
  * Caches the parent `m/129373'/{purpose}'/0'/0'` derivation once so each per-counter call is a
  * single non-hardened child derivation. This is ~5x faster than re-traversing the full path per
  * counter, so it is the path to use for restore loops scanning many counters. Each call returns a
- * ready-to-use hex keypair; for a single counter use {@link deriveKeyPair}.
+ * ready-to-use hex keypair; for a single counter use {@link deriveBip32KeyPair}.
  *
  * The counter child is non-hardened so the parent xpub can derive counter pubkeys for watch-only
  * use. Consequently, never export the parent xpub alongside any counter's private key: with both,
@@ -160,7 +160,7 @@ export function deriveKeyPair(
  * @returns A function mapping a non-hardened counter to its hex keypair.
  * @throws {@link CTSError} If the seed is not 64 bytes.
  */
-export function createKeyPairDeriver(
+export function createBip32KeyPairDeriver(
   seed: Uint8Array,
   purpose: Bip32KeyPurpose,
 ): (counter: number) => { pubkey: string; privkey: string } {
@@ -412,10 +412,15 @@ function computeV2BlindingFactor(seed: Uint8Array, base: Uint8Array, counter: nu
  * Shares the proof's counter with the secret key and blinding factor, so reusing a counter repeats
  * `B_` and the mint refuses it. `u` is disclosed in spend info regardless: deriving it rather than
  * randomising it buys uniqueness, not secrecy.
+ * @returns The offset as 32-byte hex, as `buildNutrootSecret` takes it.
  */
-export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): Uint8Array {
+export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string {
   assertV3Keyset(keysetId, 'NUMS offset');
-  return deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.numsOffset);
+  return bytesToHex(deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.numsOffset));
+}
+
+function hexKeyPair(secretKey: Uint8Array): { pubkey: string; privkey: string } {
+  return { pubkey: bytesToHex(getPubKeyFromPrivKey(secretKey)), privkey: bytesToHex(secretKey) };
 }
 
 /**
@@ -424,24 +429,21 @@ export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: nu
  * @remarks
  * `i` has no canonical meaning and **must not** be read from a leaf's position: transmitted leaf
  * order is not committed. Recover by deriving candidates and matching the tree's keys by value
- * ({@link recoverV3LeafKeys}).
+ * ({@link recoverNutrootLeafKeys}).
+ * @returns The keypair, both hex-encoded: compressed `pubkey` and `privkey`.
  */
 export function deriveLeafKey(
   seed: Uint8Array,
   keysetId: string,
   counter: number,
   index: number,
-): Uint8Array {
+): { pubkey: string; privkey: string } {
   assertV3Keyset(keysetId, 'Leaf key');
   if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) {
     throw new CTSError('Leaf key index must be an integer in [0, 2^32)');
   }
-  return deriveV3Scalar(
-    seed,
-    keysetId,
-    counter,
-    DERIVATION_TYPE.leafKey,
-    numberToBytesBE(index, 4),
+  return hexKeyPair(
+    deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.leafKey, numberToBytesBE(index, 4)),
   );
 }
 
@@ -453,15 +455,16 @@ export function deriveLeafKey(
  * two mints. The counter is per mint and not recoverable from the seed alone; recover a key by
  * scanning candidates against the quote's pubkey.
  * @param mintPubkey - The mint's NUT-06 `pubkey` (33-byte compressed, hex).
- * @experimental Follows draft NUT-13 type `0x04` and draft NUT-06 identity scoping; may change
- *   before GA.
+ * @returns The keypair, both hex-encoded: compressed `pubkey` and `privkey`.
  */
 export function deriveQuoteLockKey(
   seed: Uint8Array,
   mintPubkey: string,
   counter: number,
-): Uint8Array {
-  return deriveV3Scalar(seed, normalizeSecpPubkey(mintPubkey), counter, DERIVATION_TYPE.quoteLock);
+): { pubkey: string; privkey: string } {
+  return hexKeyPair(
+    deriveV3Scalar(seed, normalizeSecpPubkey(mintPubkey), counter, DERIVATION_TYPE.quoteLock),
+  );
 }
 
 function assertV3Keyset(keysetId: string, what: string): void {
@@ -479,47 +482,46 @@ function assertV3Keyset(keysetId: string, what: string): void {
  * bounded by the slot cap (120 leaf keys), and stops early once every key is accounted for.
  * @param counter - The proof's counter, ie the one its secret key was derived at.
  * @param keysHex - The tree's leaf keys (33-byte compressed hex); foreign keys simply never match.
- * @returns A map of leaf key hex to its 32-byte private key; keys the wallet does not own are
- *   absent.
+ * @returns A map of leaf key hex to its private key hex; keys the wallet does not own are absent.
  */
-export function recoverV3LeafKeys(
+export function recoverNutrootLeafKeys(
   seed: Uint8Array,
   keysetId: string,
   counter: number,
   keysHex: string[],
-): Map<string, Uint8Array> {
+): Map<string, string> {
   assertV3Keyset(keysetId, 'Leaf key');
   const wanted = new Set(keysHex.map((key) => key.toLowerCase()));
-  const found = new Map<string, Uint8Array>();
+  const found = new Map<string, string>();
   for (let index = 0; index < NUTROOT_MAX_SLOTS - 1 && found.size < wanted.size; index++) {
-    const secretKey = deriveLeafKey(seed, keysetId, counter, index);
-    const pubkey = bytesToHex(getPubKeyFromPrivKey(secretKey));
-    if (wanted.has(pubkey)) found.set(pubkey, secretKey);
+    const { pubkey, privkey } = deriveLeafKey(seed, keysetId, counter, index);
+    if (wanted.has(pubkey)) found.set(pubkey, privkey);
   }
   return found;
 }
 
 /**
- * Recover the internal private keys behind self-owned v3 point secrets by counter scan.
+ * Recover the internal private keys behind self-owned nutroot secrets by counter scan.
  *
  * @remarks
  * A self-owned plain v3 proof needs no stored spend info: `k` re-derives from the seed (type
- * `0x00`). Legacy proofs without their bearer key require scanning counters `[0, maxCounter)` and
+ * `0x00`). Legacy proofs without their bearer key require scanning counters `0` to `maxCounter` and
  * trial-matching each derived `K` against the wanted secrets. Returns a map of secret hex to its
- * 32-byte private key; unmatched secrets are absent. Yields every few frames; `signal` stops a long
+ * private key hex; unmatched secrets are absent. Yields every few frames; `signal` stops a long
  * scan with `CallerAbortError`.
  * @param seed - Wallet seed.
  * @param keysetId - V3 (`02…`) keyset id.
  * @param secretsHex - The 66-char hex secrets to resolve.
- * @param maxCounter - Exclusive scan bound; use the wallet's current counter for the keyset.
+ * @param maxCounter - Last counter scanned (inclusive), as in `batchRestore`; the wallet's current
+ *   counter for the keyset covers every secret issued.
  */
-export async function recoverV3SecretKeys(
+export async function recoverNutrootSecretKeys(
   seed: Uint8Array,
   keysetId: string,
   secretsHex: string[],
   maxCounter: number,
   options?: AbortOptions,
-): Promise<Map<string, Uint8Array>> {
+): Promise<Map<string, string>> {
   if (!isBlsKeyset(keysetId)) {
     throw new CTSError('Secret key recovery is a v3 keyset operation');
   }
@@ -527,14 +529,14 @@ export async function recoverV3SecretKeys(
     throw new CTSError('maxCounter must be an integer in [0, 2^53 - 1]');
   }
   const wanted = new Set(secretsHex);
-  const found = new Map<string, Uint8Array>();
+  const found = new Map<string, string>();
   const step = budgetedYield(options?.signal);
-  for (let counter = 0; counter < maxCounter && found.size < wanted.size; counter++) {
+  for (let counter = 0; counter <= maxCounter && found.size < wanted.size; counter++) {
     await step();
     const secretKey = deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.secretKey);
     const secretHex = bytesToHex(getPubKeyFromPrivKey(secretKey));
     if (wanted.has(secretHex)) {
-      found.set(secretHex, secretKey);
+      found.set(secretHex, bytesToHex(secretKey));
     }
   }
   return found;

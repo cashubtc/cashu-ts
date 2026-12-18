@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, test, expect } from 'vitest';
 
 import { hashToCurveHex } from '../../src/crypto/curves';
-import { recoverV3SecretKeys } from '../../src/crypto/NUT13';
+import { recoverNutrootSecretKeys } from '../../src/crypto/NUT13';
 import {
   buildRequestTranscript,
   buildTransactionTranscript,
@@ -17,7 +17,7 @@ import {
   requestDigest,
   signTransactionInput,
   transactionDigest,
-  transcriptContainers,
+  readTranscriptContainers,
   transactionInputs,
   verifyTransactionInputWitness,
   type TransactionShape,
@@ -237,13 +237,13 @@ describe('transaction transcript (vectors)', () => {
     ).toThrow('repeats a mint quote input');
     // Both signatures are real: each signs its own input digest over the spliced transcript.
     const containerOf = (amount: number) =>
-      transcriptContainers(
+      readTranscriptContainers(
         buildTransactionTranscript(
           fromVectorTx({ ...tv.batch_mint.tx, mint_quote_inputs: [{ ...first, amount }] }),
         ),
       )[0];
     const [quote5, quote3] = request.quote_amounts.map(containerOf);
-    const output = transcriptContainers(
+    const output = readTranscriptContainers(
       buildTransactionTranscript(fromVectorTx({ ...tv.batch_mint.tx, mint_quote_inputs: [first] })),
     )[1];
     const digest = sha256(new Uint8Array([...quote5, ...quote3, ...output]));
@@ -408,14 +408,19 @@ describe('transaction transcript (vectors)', () => {
     expect(verifyTransactionInputWitness(digest, secret, repeated)).toBe(false);
   });
 
-  test('recoverV3SecretKeys resolves self-owned secrets by counter scan', async () => {
+  test('recoverNutrootSecretKeys resolves self-owned secrets by counter scan', async () => {
     const seed = hexToBytes(vectors.nut13_v3.seed_hex);
     const keysetId = vectors.nut13_v3.keyset_id;
     const secrets = vectors.nut13_v3.outputs.map((o) => o.secret);
-    const found = await recoverV3SecretKeys(seed, keysetId, [...secrets, '02'.padEnd(66, 'f')], 16);
+    const found = await recoverNutrootSecretKeys(
+      seed,
+      keysetId,
+      [...secrets, '02'.padEnd(66, 'f')],
+      16,
+    );
     expect(found.size).toBe(secrets.length);
     for (const output of vectors.nut13_v3.outputs) {
-      expect(bytesToHex(found.get(output.secret) as Uint8Array)).toBe(output.secret_key);
+      expect(found.get(output.secret)).toBe(output.secret_key);
     }
     expect(found.has('02'.padEnd(66, 'f'))).toBe(false);
   });
@@ -568,11 +573,11 @@ describe('keyset ids in the transcript', () => {
   });
 });
 
-describe('transcriptContainers', () => {
+describe('readTranscriptContainers', () => {
   const swap = hexToBytes(tv.swap.transcript);
 
   test('splits a transcript into its container records byte for byte', () => {
-    const records = transcriptContainers(swap);
+    const records = readTranscriptContainers(swap);
     expect(records.map(bytesToHex).join('')).toBe(tv.swap.transcript);
     expect(bytesToHex(sha256(records[0]))).toBe(tv.swap.input_id);
   });
@@ -584,7 +589,7 @@ describe('transcriptContainers', () => {
     ['a zero-length record', '010000'],
     ['a truncated record', tv.swap.transcript.slice(0, -2)],
   ])('rejects %s', (_, hex) => {
-    expect(() => transcriptContainers(hexToBytes(hex))).toThrow('Malformed');
+    expect(() => readTranscriptContainers(hexToBytes(hex))).toThrow('Malformed');
   });
 });
 
@@ -757,25 +762,37 @@ describe('transcript input guards', () => {
     );
   });
 
-  test('recoverV3SecretKeys guards its keyset and scan bound', async () => {
+  test('recoverNutrootSecretKeys scans up to and including maxCounter', async () => {
+    const { seed_hex, keyset_id, outputs } = vectors.nut13_v3;
+    const last = outputs[outputs.length - 1];
+    const at = Number(last.counter);
+    const scan = (maxCounter: number) =>
+      recoverNutrootSecretKeys(hexToBytes(seed_hex), keyset_id, [last.secret], maxCounter);
+    expect((await scan(at)).get(last.secret)).toBe(last.secret_key);
+    expect((await scan(at - 1)).size).toBe(0);
+  });
+
+  test('recoverNutrootSecretKeys guards its keyset and scan bound', async () => {
     const seed = seed64('seed');
-    await expect(recoverV3SecretKeys(seed, `00${'11'.repeat(32)}`, [], 4)).rejects.toThrow(
+    await expect(recoverNutrootSecretKeys(seed, `00${'11'.repeat(32)}`, [], 4)).rejects.toThrow(
       /v3 keyset/,
     );
     const bls = vectors.nut13_v3.keyset_id;
-    await expect(recoverV3SecretKeys(seed, bls, [], -1)).rejects.toThrow(/maxCounter/);
-    await expect(recoverV3SecretKeys(seed, bls, [], 1.5)).rejects.toThrow(/maxCounter/);
-    await expect(recoverV3SecretKeys(seed, bls, [], (1 << 20) + 1)).resolves.toEqual(new Map());
-    await expect(recoverV3SecretKeys(seed, bls, [], Number.MAX_SAFE_INTEGER + 1)).rejects.toThrow(
-      /maxCounter/,
+    await expect(recoverNutrootSecretKeys(seed, bls, [], -1)).rejects.toThrow(/maxCounter/);
+    await expect(recoverNutrootSecretKeys(seed, bls, [], 1.5)).rejects.toThrow(/maxCounter/);
+    await expect(recoverNutrootSecretKeys(seed, bls, [], (1 << 20) + 1)).resolves.toEqual(
+      new Map(),
     );
+    await expect(
+      recoverNutrootSecretKeys(seed, bls, [], Number.MAX_SAFE_INTEGER + 1),
+    ).rejects.toThrow(/maxCounter/);
   });
 
-  test('recoverV3SecretKeys stays responsive and stops on abort during a long scan', async () => {
+  test('recoverNutrootSecretKeys stays responsive and stops on abort during a long scan', async () => {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 20);
     // A secret no counter derives, so only the abort can end a scan this long.
-    const scan = recoverV3SecretKeys(
+    const scan = recoverNutrootSecretKeys(
       seed64('seed'),
       vectors.nut13_v3.keyset_id,
       ['02'.padEnd(66, 'f')],

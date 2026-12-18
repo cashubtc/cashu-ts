@@ -147,10 +147,10 @@ export function asBlsG1Point(pt: G1Point): CurvePoint;
 export function asSecpPoint(pt: WeierstrassPoint<bigint>): CurvePoint;
 
 // @public
-export function assertSecretKind(allowed: SecretKind | SecretKind[], secret: Secret | string): Secret;
+export function assertNutrootSecret(secret: Uint8Array | string): void;
 
 // @public
-export function assertV3PointSecret(secret: Uint8Array | string): void;
+export function assertSecretKind(allowed: SecretKind | SecretKind[], secret: Secret | string): Secret;
 
 // @public
 export function attachHTLCPreimage<T extends ProofLike>(proofs: T[], preimage: string): T[];
@@ -209,8 +209,6 @@ export interface AuthProvider {
 // @public
 export interface BatchMintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> = MintQuoteBaseResponse> {
     amounts: Amount[];
-    // @deprecated (undocumented)
-    legacySignatures?: Array<string | null>;
     // (undocumented)
     method: string;
     mintPubkey?: string;
@@ -273,6 +271,21 @@ export const BLS_HASH_TO_CURVE_DST = "CASHU_BLS12_381_G1_XMD:SHA-256_SSWU_RO_";
 export function buildMintBackupPayload(mints: string[], timestamp: number): string;
 
 // @public
+export function buildNutrootSecret(internalKeyHex: string, leaves: NutrootLeaf[], opts?: {
+    numsOffset?: string;
+}): {
+    secret: string;
+    spendInfo: {
+        K: string;
+        tree: string[];
+        u?: string;
+    };
+};
+
+// @public
+export function buildP2PKSigAllMessageV0(inputs: Array<Pick<Proof, 'secret' | 'C'>>, outputs: Array<Pick<OutputDataLike, 'blindedMessage'>>, quoteId?: string): string;
+
+// @public
 export function bytesToHex(bytes: Uint8Array): string;
 
 // @public
@@ -284,22 +297,37 @@ export class CallerAbortError extends NetworkError {
 export type CancellerLike = SubscriptionCanceller | Promise<SubscriptionCanceller>;
 
 // @public
+export type CashuLockOptions = {
+    mainKeys?: string[];
+    requiredMainSignatures?: number;
+    hashlock?: string;
+    locktime?: number;
+    refundKeys?: string[];
+    requiredRefundSignatures?: number;
+    leaves?: NutrootLeaf[];
+    blindKeys?: boolean | string[];
+    additionalTags?: P2PKTag[];
+    sigAll?: boolean;
+    scriptOnly?: boolean;
+};
+
+// @public
 export const CashuNip07: CashuNip07Api;
 
 // @public (undocumented)
 export type CashuNip07Api = {
     pubkey(nostr: Nip07Like): Promise<string>;
-    canSign(nostr: Nip07Like): boolean;
+    canSignTransaction(nostr: Nip07Like): boolean;
     canSignP2PK(nostr: Nip07Like): boolean;
     signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
-    cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
-    signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
-    completes(option: SpendOption, pubkey: string): boolean;
+    cosigner(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
+    quoteSigner(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
+    completesLeaf(option: LeafSpendOption, pubkey: string): boolean;
     nip60Keys(nostr: Nip07Like, pubkey: string, content: string): Promise<{
         privkeys: string[];
         mints: string[];
     }>;
-    signTransaction(messageHex: string, inputContainerHex: string, secretKey: string | Uint8Array, leafHex?: string): Nip07SignedHash;
+    transactionSigner(secretKey: string | Uint8Array): (messageHex: string, inputContainerHex: string, leafHex?: string) => Promise<Nip07SignedHash>;
 };
 
 // @public
@@ -330,6 +358,7 @@ export function classifyNutrootSpendInfo(proof: Pick<Proof, 'spend_info'>): Nutr
 
 // @public (undocumented)
 export type CompleteMeltOptions = {
+    privkey?: string | string[];
     preferAsync?: boolean;
     extraPayload?: Record<string, unknown>;
     scriptPath?: ScriptPathPlan[];
@@ -342,7 +371,9 @@ export type CompleteMintOptions = AbortOptions;
 
 // @public (undocumented)
 export type CompleteSwapOptions = {
+    privkey?: string | string[];
     scriptPath?: ScriptPathPlan[];
+    preimage?: string;
     signal?: AbortSignal;
 };
 
@@ -417,6 +448,12 @@ export function createAuthWallet(mintUrl: string, options?: {
     wallet: Wallet;
 }>;
 
+// @public
+export function createBip32KeyPairDeriver(seed: Uint8Array, purpose: Bip32KeyPurpose): (counter: number) => {
+    pubkey: string;
+    privkey: string;
+};
+
 // @public (undocumented)
 export function createBlindSignature(B_: WeierstrassPoint<bigint>, privateKey: Uint8Array, id: string): BlindSignature;
 
@@ -439,12 +476,6 @@ export function createHTLCHash(preimage?: string): {
 export function createHTLCsecret(hash: string, tags?: string[][]): string;
 
 // @public
-export function createKeyPairDeriver(seed: Uint8Array, purpose: Bip32KeyPurpose): (counter: number) => {
-    pubkey: string;
-    privkey: string;
-};
-
-// @public
 export function createNewMintKeys(pow2height: IntRange<0, 65>, seed?: Uint8Array, options?: {
     expiry?: number;
     input_fee_ppk?: number;
@@ -463,6 +494,9 @@ export function createRandomRawBlindedMessage(): RawBlindedMessage;
 
 // @public (undocumented)
 export function createRandomSecretKey(): Uint8Array<ArrayBufferLike>;
+
+// @public
+export function createRequestLimiter(input: RequestLimiterOptions): RequestLimiter;
 
 // @public
 export function createSecret(kind: SecretKind, data: string, tags?: string[][]): string;
@@ -497,17 +531,17 @@ export const DERIVATION_TYPE: {
     readonly quoteLock: 4;
 };
 
+// @public
+export function deriveBip32KeyPair(seed: Uint8Array, purpose: Bip32KeyPurpose, counter: number): {
+    pubkey: string;
+    privkey: string;
+};
+
 // @public (undocumented)
 export type DerivedSecretAndBlindingFactor = {
     blindingFactor: Uint8Array;
     secret: Uint8Array;
     secretKey?: Uint8Array;
-};
-
-// @public
-export function deriveKeyPair(seed: Uint8Array, purpose: Bip32KeyPurpose, counter: number): {
-    pubkey: string;
-    privkey: string;
 };
 
 // @public
@@ -523,7 +557,10 @@ export type DeriveKeysetIdOptions = {
 };
 
 // @public
-export function deriveLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): Uint8Array;
+export function deriveLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): {
+    pubkey: string;
+    privkey: string;
+};
 
 // @public
 export function deriveMintBackupKeys(seed: Uint8Array): {
@@ -532,7 +569,7 @@ export function deriveMintBackupKeys(seed: Uint8Array): {
 };
 
 // @public
-export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): Uint8Array;
+export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string;
 
 // @public
 export function deriveP2BKBlindedPubkeyAtSlot(pubkeyHex: string, eBytes: Uint8Array, slotIndex: number): string;
@@ -553,15 +590,22 @@ export function deriveP2BKSecretKeys(Ehex: string, privateKey: string | string[]
 export function deriveP2BKSlotSecretKeyCandidates(Ehex: string, privkeyHex: string, slotIndex?: number): [string, string];
 
 // @public
-export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter: number): Uint8Array;
+export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter: number): {
+    pubkey: string;
+    privkey: string;
+};
+
+// @public
+export function deriveReceiverKeyedSecret(options: NutrootOptions, eBytes?: Uint8Array): {
+    secret: string;
+    spendInfo: SpendInfo;
+};
 
 // @public
 export function deriveSecretAndBlindingFactor(seed: Uint8Array, keysetId: string, counter: number): DerivedSecretAndBlindingFactor;
 
 // @public
-export function deserializeBatchMintPreview(serialized: SerializedBatchMintPreview): BatchMintPreview<{
-    quote: string;
-}>;
+export function deserializeBatchMintPreview(serialized: SerializedBatchMintPreview): BatchMintPreview<MintPreviewQuote>;
 
 // @public
 export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltPreview<{
@@ -579,9 +623,7 @@ export function deserializeMeltPreview(serialized: SerializedMeltPreview): MeltP
 export function deserializeMintKeys(serializedMintKeys: SerializedMintKeys): RawMintKeys;
 
 // @public
-export function deserializeMintPreview(serialized: SerializedMintPreview): MintPreview<{
-    quote: string;
-}>;
+export function deserializeMintPreview(serialized: SerializedMintPreview): MintPreview<MintPreviewQuote>;
 
 // @public
 export function deserializeProofs(json: string | string[] | ProofLike[]): Proof[];
@@ -664,6 +706,7 @@ export type GetInfoResponse = {
     time?: number;
     tos_url?: string;
     max_array_length?: number;
+    demo?: boolean;
     contact: MintContactInfo[];
     nuts: {
         '4': {
@@ -823,6 +866,9 @@ export function hasTag(secret: Secret | string, key: string): boolean;
 export function hexToBytes(hex: string): Uint8Array;
 
 // @public
+export function hexToNumber(hex: string): bigint;
+
+// @public
 export type HTLCWitness = {
     preimage: string;
     signatures?: string[];
@@ -867,13 +913,16 @@ export function isBlsKeyset(keysetId: string): boolean;
 export function isBlsProof(proof: Pick<Proof, 'id'>): boolean;
 
 // @public
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf;
+export function isConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
 
 // @public
 export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
 
 // @public
 export function isMintOperationError(e: unknown): e is MintOperationError;
+
+// @public
+export function isNutrootSecret(secret: string): boolean;
 
 // @public
 export function isP2PKSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
@@ -902,9 +951,6 @@ export function isQuoteExpiredError(e: unknown): e is MintOperationError & {
 export function isQuoteNotPaidError(e: unknown): e is MintOperationError & {
     code: typeof MintErrorCode.QUOTE_NOT_PAID;
 };
-
-// @public
-export function isV3PointSecret(secret: string): boolean;
 
 // @public
 export function isValidSecpPubkey(pk: string): boolean;
@@ -1002,6 +1048,20 @@ export type KeysetPair = {
 };
 
 // @public
+export type LeafSpendOption = {
+    leafIndex: number;
+    leaf: NutrootLeaf | NutrootUnknownLeaf;
+    heldKeys: Array<{
+        keyIndex: number;
+        pubkey: string;
+        blinded: boolean;
+    }>;
+    satisfiable: boolean;
+    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted-by-mint' | 'unknown';
+    availableAt?: number;
+};
+
+// @public
 export class LockBuilder {
     addCommitment(hash: string): this;
     addHashlock(hashlock: string): this;
@@ -1011,13 +1071,14 @@ export class LockBuilder {
     addTag(key: string, values?: string[] | string): this;
     addTags(tags: P2PKTag[]): this;
     blindKeys(keys?: string | string[]): this;
-    static fromOptions(lock: LockOptions_2): LockBuilder;
+    static fromOptions(lock: CashuLockOptions): LockBuilder;
     lockUntil(when: Date | number): this;
     requireMainSignatures(n: number): this;
     requireRefundSignatures(n: number): this;
+    scriptOnly(): this;
     sigAll(): this;
-    toOptions(): LockOptions_2;
-    validate(target: LockFamily): CTSError[];
+    toOptions(): CashuLockOptions;
+    validate(target: LockFamily): void;
 }
 
 // @public
@@ -1035,29 +1096,14 @@ export type LockConditions = {
 // @public
 export type LockFamily = 'nutroot' | 'p2pk';
 
-// @public
-type LockOptions_2 = {
-    mainKeys?: string[];
-    requiredMainSignatures?: number;
-    hashlock?: string;
-    locktime?: number;
-    refundKeys?: string[];
-    requiredRefundSignatures?: number;
-    leaves?: NutrootLeaf[];
-    blindKeys?: boolean | string[];
-    additionalTags?: P2PKTag[];
-    sigAll?: boolean;
-};
-export { LockOptions_2 as LockOptions }
-
 // @public (undocumented)
 export type LockState = 'PERMANENT' | 'ACTIVE' | 'EXPIRED';
 
 // @public
-export function lockToNutrootOptions(lock: LockOptions_2): ParsedNutrootOption;
+export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions;
 
 // @public
-export function lockToP2PKOptions(lock: LockOptions_2): P2PKOptions;
+export function lockToP2PKOptions(lock: CashuLockOptions): P2PKOptions;
 
 // @public (undocumented)
 export interface Logger {
@@ -1090,7 +1136,7 @@ export class MeltBuilder<TQuote extends Pick<MeltQuoteBaseResponse, 'amount' | '
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -1123,6 +1169,7 @@ export class MeltOnchainBuilder {
 
 // @public
 export interface MeltPreview<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse> {
+    feeIndex?: number;
     inputs: Proof[];
     // (undocumented)
     method: string;
@@ -1135,6 +1182,7 @@ export interface MeltPreview<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>
 export type MeltProofsConfig = {
     keysetId?: string;
     privkey?: string | string[];
+    feeIndex?: number;
     scriptPath?: ScriptPathPlan[];
     onCountersReserved?: OnCountersReserved;
     nut08Change?: boolean;
@@ -1283,7 +1331,7 @@ export class Mint {
         forceRefresh?: boolean;
     }): Promise<MintInfo>;
     getInfo(opts?: MintCallOptions): Promise<GetInfoResponse>;
-    getKeys(keysetId?: string, mintUrl?: string, opts?: MintCallOptions): Promise<GetKeysResponse>;
+    getKeys(keysetId?: string, opts?: MintCallOptions): Promise<GetKeysResponse>;
     getKeySets(opts?: MintCallOptions): Promise<GetKeysetsResponse>;
     get lastResponseMetadata(): ResponseMeta | undefined;
     melt<TRes extends Record<string, unknown> = Record<string, unknown>>(method: string, meltPayload: MeltRequest, options?: MintCallOptions & {
@@ -1332,7 +1380,7 @@ export class MintBuilder<M extends MintMethod, HasPrivKey extends boolean = M ex
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -1403,6 +1451,7 @@ export class MintInfo {
     get cache(): GetInfoResponse;
     // (undocumented)
     get contact(): MintContactInfo[];
+    get demo(): boolean;
     // (undocumented)
     get description(): string | undefined;
     // (undocumented)
@@ -1528,6 +1577,7 @@ export class MintInfo {
     supportsAmountless(method?: string, unit?: string): boolean;
     supportsMintMeltMethod(op: 'mint' | 'melt', method: string, unit: string): boolean;
     supportsNut04Description(method: 'bolt11' | 'bolt12', unit?: string): boolean;
+    supportsNutrootLeaf(type: keyof typeof NUTROOT_LEAF_TYPE): boolean;
     get time(): number | undefined;
     // (undocumented)
     get tos_url(): string | undefined;
@@ -1560,15 +1610,15 @@ export type MintMethod = 'bolt11' | 'bolt12' | 'onchain';
 
 // @public
 export class MintOperationError extends HttpResponseError {
-    constructor(code: number, detail: string);
+    constructor(code: number, detail: string, options?: {
+        cause?: unknown;
+    });
     // (undocumented)
     code: number;
 }
 
 // @public
 export interface MintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote'> = MintQuoteBaseResponse> {
-    // @deprecated (undocumented)
-    legacySignature?: string;
     // (undocumented)
     method: string;
     mintPubkey?: string;
@@ -1578,11 +1628,14 @@ export interface MintPreview<TQuote extends Pick<MintQuoteBaseResponse, 'quote'>
 }
 
 // @public
+export type MintPreviewQuote = Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> & Partial<Pick<MintQuoteBaseResponse, 'amount_issued'>>;
+
+// @public
 export type MintProofsConfig = {
     keysetId?: string;
     privkey?: string | string[];
     sign?: (request: MintQuoteSignRequest) => Promise<string>;
-    signingPackage?: boolean;
+    deferQuoteSignatures?: boolean;
     proofsWeHave?: Array<Pick<ProofLike, 'amount'>>;
     onCountersReserved?: OnCountersReserved;
     signal?: AbortSignal;
@@ -1625,6 +1678,7 @@ export type MintQuoteBolt11Response = MintQuoteBaseResponse & {
 export type MintQuoteBolt12Request = MintQuoteBaseRequest & {
     amount?: AmountLike;
     description?: string;
+    pubkey: string;
 };
 
 // @public
@@ -1730,6 +1784,9 @@ export function normalizeSecpPubkey(pk: string): string;
 export function normalizeXOnlySecretKey(privKey: Uint8Array): Uint8Array<ArrayBufferLike>;
 
 // @public
+export function numberToHexPadded64(scalar: bigint): string;
+
+// @public
 export type NUT10Option = {
     kind: string;
     data: string;
@@ -1770,22 +1827,40 @@ export type NutrootCommitLeaf = {
 
 // @public
 export type NutrootConditionLeaf = {
-    type: Exclude<keyof typeof NUTROOT_LEAF_TYPE, 'commit'>;
+    type: 'threshold';
     n: number;
     keys: string[];
-    time?: number;
-    hash?: string;
+} | {
+    type: 'after';
+    n: number;
+    keys: string[];
+    time: number;
+} | {
+    type: 'hashlock';
+    n: number;
+    keys: string[];
+    hash: string;
 };
 
 // @public
 export type NutrootLeaf = NutrootConditionLeaf | NutrootCommitLeaf;
 
 // @public
-export type NutrootOption = {
+export type NutrootOptions = {
+    receiverKey: string;
+    leaves?: NutrootLeaf[];
+    blindKeys?: string[];
+};
+
+// @public
+export type NutrootRequestOption = {
     receiverKey: string;
     leaves?: string[];
     blindKeys?: string[];
 };
+
+// @public
+export function nutrootScriptDigest(inputDigest: Uint8Array, serializedLeaf: Uint8Array): Uint8Array;
 
 // @public
 export type NutrootSpendInfoShape = 'bearer' | 'script-only' | 'receiver-keyed' | 'disclosed' | 'none';
@@ -1795,7 +1870,14 @@ export function nutrootToLockOptions(options: {
     receiverKey: string;
     leaves?: Array<NutrootLeaf | string>;
     blindKeys?: string[];
-}): LockOptions_2;
+}): CashuLockOptions;
+
+// @public
+export type NutrootUnknownLeaf = {
+    type: 'unknown';
+    version: number;
+    leafType: number;
+};
 
 // @public (undocumented)
 export class OIDCAuth {
@@ -1880,21 +1962,22 @@ export interface OutputConfig {
 
 // @public (undocumented)
 export class OutputData implements OutputDataLike {
-    constructor(blindedMessage: SerializedBlindedMessage, blindingFactor: bigint, secret: Uint8Array, ephemeralE?: string, secretKey?: Uint8Array, spendInfo?: SpendInfo);
+    constructor(blindedMessage: SerializedBlindedMessage, blindingFactor: bigint, secret: Uint8Array, ephemeralE?: string, spendInfo?: SpendInfo);
     // (undocumented)
     blindedMessage: SerializedBlindedMessage;
     // (undocumented)
     blindingFactor: bigint;
     // (undocumented)
     static createDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
-    static createNutrootData(options: ParsedNutrootOption, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
+    static createLockedData(lock: CashuLockOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
+    static createNutrootData(options: NutrootOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createP2PKData(p2pk: P2PKOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createRandomData(amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputData[];
     // (undocumented)
     static createSingleDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keysetId: string): OutputData;
-    static createSingleNutrootData(secretHex: string, amount: AmountLike, keysetId: string): OutputData;
+    static createSingleNutrootData(secretHex: string, amount: AmountLike, keysetId: string, spendInfo?: SpendInfo): OutputData;
     // (undocumented)
     static createSingleP2PKData(p2pk: P2PKOptions, amount: AmountLike, keysetId: string, eBytes?: Uint8Array): OutputData;
     // (undocumented)
@@ -1904,7 +1987,6 @@ export class OutputData implements OutputDataLike {
     ephemeralE?: string;
     // (undocumented)
     secret: Uint8Array;
-    secretKey?: Uint8Array;
     static serialize(output: OutputDataLike): SerializedOutputData;
     spendInfo?: SpendInfo;
     static sumOutputAmounts(outputs: OutputDataLike[]): Amount;
@@ -1914,18 +1996,11 @@ export class OutputData implements OutputDataLike {
 
 // @public
 export interface OutputDataCreator {
-    // (undocumented)
     createDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
-    // (undocumented)
-    createP2PKData(p2pk: P2PKOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
-    // (undocumented)
+    createLockedData(lock: CashuLockOptions, amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
     createRandomData(amount: AmountLike, keyset: HasKeysetKeys, customSplit?: AmountLike[]): OutputDataLike[];
     // (undocumented)
     createSingleDeterministicData(amount: AmountLike, seed: Uint8Array, counter: number, keysetId: string): OutputDataLike;
-    // (undocumented)
-    createSingleP2PKData(p2pk: P2PKOptions, amount: AmountLike, keysetId: string, eBytes?: Uint8Array): OutputDataLike;
-    // (undocumented)
-    createSingleRandomData(amount: AmountLike, keysetId: string): OutputDataLike;
 }
 
 // @public
@@ -1955,7 +2030,7 @@ export type OutputType = ({
     counter: number;
 } & SharedOutputTypeProps) | ({
     type: 'lock';
-    options: LockOptions_2;
+    options: CashuLockOptions;
 } & SharedOutputTypeProps) | ({
     type: 'factory';
     factory: OutputDataFactory;
@@ -1986,7 +2061,7 @@ export type P2PKSpendingPath = 'MAIN' | 'REFUND' | 'UNLOCKED' | 'FAILED';
 export type P2PKTag = [key: string, ...values: string[]];
 
 // @public
-export function p2pkToLockOptions(p2pk: P2PKOptions): LockOptions_2;
+export function p2pkToLockOptions(p2pk: P2PKOptions): CashuLockOptions;
 
 // @public (undocumented)
 export interface P2PKVerificationResult {
@@ -2001,13 +2076,6 @@ export interface P2PKVerificationResult {
 // @public
 export type P2PKWitness = {
     signatures?: string[];
-};
-
-// @public
-export type ParsedNutrootOption = {
-    receiverKey: string;
-    leaves?: NutrootLeaf[];
-    blindKeys?: string[];
 };
 
 // @public
@@ -2059,7 +2127,7 @@ class PaymentRequest_2 {
     // (undocumented)
     nut10?: NUT10Option;
     // (undocumented)
-    nutroot?: NutrootOption;
+    nutroot?: NutrootRequestOption;
     // (undocumented)
     singleUse?: boolean;
     // (undocumented)
@@ -2068,7 +2136,7 @@ class PaymentRequest_2 {
     toEncodedCreqB(): string;
     // (undocumented)
     toEncodedRequest(): string;
-    toNutrootOptions(): ParsedNutrootOption | undefined;
+    toNutrootOptions(): NutrootOptions | undefined;
     toP2PKOptions(): P2PKOptions | undefined;
     // (undocumented)
     toRawRequest(): RawPaymentRequest;
@@ -2090,16 +2158,12 @@ export class PaymentRequestBuilder {
     build(): PaymentRequest_2;
     description(description: string): this;
     id(id: string): this;
-    lock(lock: LockOptions_2 | LockBuilder | P2PKOptions, opts?: {
-        legacy?: boolean;
+    lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: {
+        only?: LockFamily;
     }): this;
     mintsPreferred(preferred?: boolean): this;
     nut10(option: NUT10Option): this;
-    get omitted(): Readonly<{
-        nut10?: string;
-        nutroot?: string;
-    }>;
-    requestNutroot(lock: NutrootOption | LockOptions_2 | LockBuilder): this;
+    nutroot(lock: NutrootRequestOption | CashuLockOptions | LockBuilder): this;
     // (undocumented)
     singleUse(single?: boolean): this;
     unit(unit: string): this;
@@ -2120,7 +2184,7 @@ export type PaymentRequestOptions = {
         method: string;
         fee?: AmountLike;
     }>;
-    nutroot?: NutrootOption;
+    nutroot?: NutrootRequestOption;
 };
 
 // @public (undocumented)
@@ -2202,6 +2266,17 @@ export type ProofLike = Omit<Proof, 'amount'> & {
 };
 
 // @public
+export type ProofSpendOptions = {
+    canSpendKeyPath: boolean;
+    keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
+    noOtherSpenderUntil: number;
+    script: LeafSpendOption[];
+    spendable: boolean;
+    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted-by-mint';
+    availableAt?: number;
+};
+
+// @public
 export type ProofState = {
     Y: string;
     state: CheckStateEnum;
@@ -2210,7 +2285,7 @@ export type ProofState = {
 };
 
 // @public
-export type ProofStatesStreamOpts<P extends ProofLike = Proof> = WatchOpts & {
+export type ProofStatesStreamOpts<P extends Pick<ProofLike, 'secret' | 'id'> = Proof> = WatchOpts & {
     maxBuffer?: number;
     drop?: 'oldest' | 'newest';
     onDrop?: (payload: ProofState & {
@@ -2297,7 +2372,7 @@ export class ReceiveBuilder {
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
     onCountersReserved(cb: OnCountersReserved): this;
@@ -2324,10 +2399,10 @@ export type ReceiveConfig = {
 };
 
 // @public
-export function recoverV3LeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, Uint8Array>;
+export function recoverNutrootLeafKeys(seed: Uint8Array, keysetId: string, counter: number, keysHex: string[]): Map<string, string>;
 
 // @public
-export function recoverV3SecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, Uint8Array>>;
+export function recoverNutrootSecretKeys(seed: Uint8Array, keysetId: string, secretsHex: string[], maxCounter: number, options?: AbortOptions): Promise<Map<string, string>>;
 
 // @public (undocumented)
 export type RequestArgs = {
@@ -2343,6 +2418,23 @@ export type RequestFetch = typeof fetch;
 // @public
 export type RequestFn = <T = unknown>(args: RequestOptions) => Promise<T>;
 
+// @public
+export type RequestLimiter = (info: RequestLimiterInfo) => Promise<(() => void) | void> | (() => void) | void;
+
+// @public
+export type RequestLimiterInfo = {
+    host: string;
+    endpoint: string;
+    method: string;
+    signal?: AbortSignal;
+};
+
+// @public
+export type RequestLimiterOptions = {
+    max: number;
+    perMs: number;
+};
+
 // @public (undocumented)
 export type RequestOptions = RequestArgs & Omit<RequestInit, 'body' | 'headers'> & Partial<Nut19Policy> & {
     requestTimeout?: number;
@@ -2350,6 +2442,7 @@ export type RequestOptions = RequestArgs & Omit<RequestInit, 'body' | 'headers'>
     idempotent?: boolean;
     onResponseMeta?: (meta: ResponseMeta) => void;
     fetch?: RequestFetch;
+    limiter?: RequestLimiter;
 };
 
 // @public
@@ -2398,16 +2491,41 @@ export const ScriptPath: ScriptPathApi;
 
 // @public
 export type ScriptPathApi = {
-    extractSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
-    extractMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[], feeIndex?: number): ScriptPathSigningPackage;
-    extractMintPackage(preview: MintPreview | BatchMintPreview, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
-    mergeMintPackage<T extends MintPreview | BatchMintPreview>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
+    createSwapPackage(preview: SwapPreview, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
+    createMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(preview: MeltPreview<TQuote>, plans: ScriptPathPlan[]): ScriptPathSigningPackage;
+    createMintPackage(preview: MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>, plans: ScriptPathQuotePlan[]): ScriptPathSigningPackage;
+    mergeMintPackage<T extends MintPreview<MintPreviewQuote> | BatchMintPreview<MintPreviewQuote>>(pkg: ScriptPathSigningPackage, preview: T, plans?: ScriptPathQuotePlan[]): T;
     serializePackage(pkg: ScriptPathSigningPackage): string;
     deserializePackage(input: string): ScriptPathSigningPackage;
+    combinePackages(...pkgs: ScriptPathSigningPackage[]): ScriptPathSigningPackage;
+    describePackage(pkg: ScriptPathSigningPackage): ScriptPathPackageSummary;
     signPackage(pkg: ScriptPathSigningPackage, privkey: string): ScriptPathSigningPackage;
     mergeSwapPackage(pkg: ScriptPathSigningPackage, preview: SwapPreview, plans?: ScriptPathPlan[]): SwapPreview;
-    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote' | 'amount'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[], feeIndex?: number): MeltPreview<TQuote>;
-    witnessFor(spend: ScriptPathSpendRequest, tree: string[], leafIndex: number, preimage?: string): string;
+    mergeMeltPackage<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(pkg: ScriptPathSigningPackage, preview: MeltPreview<TQuote>, plans?: ScriptPathPlan[]): MeltPreview<TQuote>;
+};
+
+// @public
+export type ScriptPathPackageSummary = {
+    inputs: Array<{
+        type: 'proof';
+        amount: Amount;
+        keysetId: string;
+    } | {
+        type: 'mintQuote';
+        amount: Amount;
+        quoteId: string;
+        issued: Amount;
+    }>;
+    outputs: Array<{
+        type: 'proof';
+        amount: Amount;
+        keysetId: string;
+    } | {
+        type: 'meltQuote';
+        amount: Amount;
+        quoteId: string;
+        feeIndex?: number;
+    }>;
 };
 
 // @public
@@ -2415,15 +2533,13 @@ export type ScriptPathPlan = {
     secret: string;
     leafIndex: number;
     preimage?: string;
-    extraKeys?: string[];
     cosign?: (request: CosignRequest) => Promise<string[]>;
 };
 
 // @public
 export type ScriptPathQuotePlan = {
     quote: string;
-    tree: string[];
-    K: string;
+    spendInfo: SpendInfo & Required<Pick<SpendInfo, 'tree'>>;
     leafIndex: number;
     preimage?: string;
 };
@@ -2479,21 +2595,25 @@ export function selectProofsRotating(proofs: ProofLike[], amountToSelect: Amount
 
 // @public
 export class SendBuilder {
-    constructor(wallet: Wallet, amount: AmountLike, proofs: ProofLike[], lockFamily?: LockFamily | undefined, fromRequest?: boolean);
+    constructor(wallet: Wallet, amount: AmountLike, proofs: ProofLike[]);
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
     asFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    asLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    asLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     asRandom(denoms?: AmountLike[]): this;
     includeFees(on?: boolean): this;
     keepAsCustom(data: OutputDataLike[]): this;
     keepAsDeterministic(counter?: number, denoms?: AmountLike[]): this;
     keepAsFactory(factory: OutputDataFactory, denoms?: AmountLike[]): this;
-    keepAsLocked(lock: LockOptions_2 | LockBuilder, denoms?: AmountLike[]): this;
+    keepAsLocked(lock: CashuLockOptions | LockBuilder, denoms?: AmountLike[]): this;
     keepAsRandom(denoms?: AmountLike[]): this;
     keyset(id: string): this;
-    offlineCloseMatch(requireDleq?: boolean): this;
-    offlineExactOnly(requireDleq?: boolean): this;
+    offlineCloseMatch(options?: boolean | {
+        requireDleq?: boolean;
+    }): this;
+    offlineExactOnly(options?: boolean | {
+        requireDleq?: boolean;
+    }): this;
     onCountersReserved(cb: OnCountersReserved): this;
     preimage(preimage: string): this;
     prepare(): Promise<{
@@ -2530,25 +2650,18 @@ export type SendOfflineConfig = {
 export type SendResponse = {
     keep: Proof[];
     send: Proof[];
-    serialized?: Array<{
-        proof: Proof;
-        keep: boolean;
-    }>;
 };
 
 // @public
-export function serializeBatchMintPreview(preview: BatchMintPreview<{
-    quote: string;
-}>): SerializedBatchMintPreview;
+export function serializeBatchMintPreview(preview: BatchMintPreview<MintPreviewQuote>): SerializedBatchMintPreview;
 
 // @public
 export type SerializedBatchMintPreview = {
     method: string;
-    quotes: string[];
+    quotes: Array<string | SerializedMintQuote>;
     amounts: string[];
     outputData: SerializedOutputData[];
     signatures?: Array<string | null>;
-    legacySignatures?: Array<string | null>;
     mintPubkey?: string;
 };
 
@@ -2584,6 +2697,7 @@ export type SerializedMeltPreview = {
         fee_reserve: string;
     }>;
     request?: string;
+    feeIndex?: number;
     inputs: SerializedProof[];
     outputData: SerializedOutputData[];
     mintPubkey?: string;
@@ -2597,11 +2711,17 @@ export type SerializedMintKeys = {
 // @public
 export type SerializedMintPreview = {
     method: string;
-    quote: string;
+    quote: string | SerializedMintQuote;
     outputData: SerializedOutputData[];
     signature?: string;
-    legacySignature?: string;
     mintPubkey?: string;
+};
+
+// @public
+export type SerializedMintQuote = {
+    quote: string;
+    pubkey?: string;
+    amountIssued?: string;
 };
 
 // @public
@@ -2653,9 +2773,7 @@ export function serializeMeltPreview(preview: MeltPreview<{
 export function serializeMintKeys(mintKeys: RawMintKeys): SerializedMintKeys;
 
 // @public
-export function serializeMintPreview(preview: MintPreview<{
-    quote: string;
-}>): SerializedMintPreview;
+export function serializeMintPreview(preview: MintPreview<MintPreviewQuote>): SerializedMintPreview;
 
 // @public
 export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array;
@@ -2679,39 +2797,6 @@ export function sha256(message: Uint8Array): Uint8Array;
 export interface SharedOutputTypeProps {
     denominations?: AmountLike[];
 }
-
-// @public (undocumented)
-export const SigAll: SigAllApi;
-
-// @public
-export type SigAllApi = {
-    computeDigests: (inputs: Array<Pick<Proof, 'secret' | 'C'>>, outputs: SerializedBlindedMessage[], quoteId?: string) => SigAllDigests;
-    extractSwapPackage: (preview: SwapPreview) => SigAllSigningPackage;
-    extractMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(preview: MeltPreview<TQuote>) => SigAllSigningPackage;
-    serializePackage: (pkg: SigAllSigningPackage) => string;
-    deserializePackage: (input: string) => SigAllSigningPackage;
-    signPackage: (pkg: SigAllSigningPackage, privkey: string) => SigAllSigningPackage;
-    signDigest: (hexDigest: string, privkey: string) => string;
-    mergeSwapPackage: (pkg: SigAllSigningPackage, preview: SwapPreview) => SwapPreview;
-    mergeMeltPackage: <TQuote extends Pick<MeltQuoteBaseResponse, 'quote'>>(pkg: SigAllSigningPackage, preview: MeltPreview<TQuote>) => MeltPreview<TQuote>;
-};
-
-// @public
-export type SigAllDigests = {
-    v0: string;
-};
-
-// @public
-export type SigAllSigningPackage = {
-    version: 'sigallA';
-    type: 'swap' | 'melt';
-    quote?: string;
-    inputs: Array<Pick<Proof, 'secret' | 'C'>>;
-    outputs: SerializedBlindedMessage[];
-    witness?: {
-        signatures: string[];
-    };
-};
 
 // @public (undocumented)
 export type SigFlag = (typeof SigFlags)[keyof typeof SigFlags];
@@ -2750,38 +2835,11 @@ export type SpendingConditionsBase = {
 };
 
 // @public
-export type SpendOption = {
-    leafIndex: number;
-    leaf: NutrootLeaf;
-    keys: Array<{
-        keyIndex: number;
-        pubkey: string;
-        blinded: boolean;
-    }>;
-    satisfiable: boolean;
-    blockedBy?: 'threshold' | 'locktime' | 'preimage' | 'commit' | 'unlisted';
-    availableAt?: number;
-};
-
-// @public
-export type SpendOptions = {
-    keyPath: boolean;
-    keyPathHeldBy: 'you' | 'bearer' | 'other' | 'nobody';
-    othersCanSpendAt?: number;
-    script: SpendOption[];
-    spendable: boolean;
-    blockedBy?: 'not-keyed-to-you' | 'locktime' | 'threshold' | 'preimage' | 'unlisted';
-    availableAt?: number;
-};
-
-// @public
 export function splitAmount(value: AmountLike, keys: Keys, split?: AmountLike[], order?: 'desc' | 'asc'): Amount[];
 
 // @public
-export class StaleKeysetError extends CTSError {
-    constructor(repaired: boolean, options?: {
-        cause?: unknown;
-    });
+export class StaleKeysetError extends MintOperationError {
+    constructor(repaired: boolean, cause: MintOperationError);
     readonly repaired: boolean;
 }
 
@@ -2928,11 +2986,14 @@ export function verifyMintQuoteSignature(pubkey: string, quote: string, blindedM
 export function verifyMintSignatures<T extends ProofLike>(proofs: T[], getKeyset: (id: string) => HasKeysetKeys, opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
 
 // @public
+export function verifyNutrootSpendInfo(secretHex: string, spendInfo: SpendInfo): void;
+
+// @public
 export function verifyP2PKSpendingConditions(proof: Proof, logger?: Logger, digest?: DigestInput): P2PKVerificationResult;
 
 // @public (undocumented)
 export type VerifyProofsOptions = {
-    require?: boolean;
+    requireDleq?: boolean;
     chunkSize?: number;
     budgetMs?: number;
     signal?: AbortSignal;
@@ -2969,6 +3030,10 @@ export class Wallet {
         logger?: Logger;
         wsKeepaliveMs?: number;
     });
+    assertPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, options?: {
+        expectedAmount?: AmountLike;
+        privkey?: string | string[];
+    }): void;
     batchRestore(config?: BatchRestoreConfig): Promise<{
         proofs: Proof[];
         lastCounterWithSignature?: number;
@@ -2995,28 +3060,33 @@ export class Wallet {
         budgetMs?: number;
     }): Promise<ProofState[]>;
     completeBatchMint(batchPreview: BatchMintPreview<Pick<MintQuoteBaseResponse, 'quote'>>, opts?: CompleteMintOptions): Promise<Proof[]>;
-    completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(meltPreview: MeltPreview<TQuote>, privkey?: string | string[], options?: CompleteMeltOptions): Promise<MeltProofsResponse<TQuote>>;
+    completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(meltPreview: MeltPreview<TQuote>, options?: CompleteMeltOptions): Promise<MeltProofsResponse<TQuote>>;
     completeMint(mintPreview: MintPreview<Pick<MintQuoteBaseResponse, 'quote'>>, opts?: CompleteMintOptions): Promise<Proof[]>;
-    completeSwap(swapPreview: SwapPreview, privkey?: string | string[], options?: CompleteSwapOptions): Promise<SendResponse>;
+    completeSwap(swapPreview: SwapPreview, options?: CompleteSwapOptions): Promise<SendResponse>;
     readonly counters: WalletCounters;
     createMeltChangeProofs(outputData: OutputDataLike[], changeSigs: SerializedBlindedSignature[]): Proof[];
     createMeltQuote<TRes extends MeltQuoteBaseResponse = MeltQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
         normalize?: (raw: Record<string, unknown>) => TRes;
     }): Promise<TRes>;
-    createMeltQuoteBolt11(invoice: string, amountMsat?: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt11Response>;
-    createMeltQuoteBolt12(offer: string, amountMsat?: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt12Response>;
-    createMeltQuoteOnchain(address: string, amount: AmountLike, opts?: AbortOptions): Promise<MeltQuoteOnchainResponse>;
+    createMeltQuoteBolt11(invoice: string, options?: AbortOptions & {
+        amountMsat?: AmountLike;
+    }): Promise<MeltQuoteBolt11Response>;
+    createMeltQuoteBolt12(offer: string, options?: AbortOptions & {
+        amountMsat?: AmountLike;
+    }): Promise<MeltQuoteBolt12Response>;
+    createMeltQuoteOnchain(address: string, amount: AmountLike, options?: AbortOptions): Promise<MeltQuoteOnchainResponse>;
     createMintQuote<TRes extends MintQuoteBaseResponse = MintQuoteGenericResponse>(method: string, payload: Record<string, unknown>, options?: AbortOptions & {
         normalize?: (raw: Record<string, unknown>) => TRes;
     }): Promise<TRes>;
-    createMintQuoteBolt11(amount: AmountLike, pubkey: string, description?: string, opts?: AbortOptions): Promise<MintQuoteBolt11Response>;
-    createMintQuoteBolt12(pubkey: string, options?: {
+    createMintQuoteBolt11(amount: AmountLike, pubkey: string, options?: AbortOptions & {
+        description?: string;
+    }): Promise<MintQuoteBolt11Response>;
+    createMintQuoteBolt12(pubkey: string, options?: AbortOptions & {
         amount?: AmountLike;
         description?: string;
-        signal?: AbortSignal;
     }): Promise<MintQuoteBolt12Response>;
-    createMintQuoteOnchain(pubkey: string, opts?: AbortOptions): Promise<MintQuoteOnchainResponse>;
-    createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, opts?: AbortOptions): Promise<MeltQuoteBolt11Response>;
+    createMintQuoteOnchain(pubkey: string, options?: AbortOptions): Promise<MintQuoteOnchainResponse>;
+    createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, options?: AbortOptions): Promise<MeltQuoteBolt11Response>;
     createQuoteLockKey(opts?: {
         random?: boolean;
     }): Promise<{
@@ -3034,17 +3104,16 @@ export class Wallet {
     }): Amount;
     getKeyset(id?: string): Keyset;
     getMintInfo(): MintInfo;
-    groupProofsByState<T extends ProofLike = Proof>(proofs: T[]): Promise<{
+    groupProofsByState<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: T[]): Promise<{
         unspent: T[];
         pending: T[];
         spent: T[];
     }>;
-    isPaymentRequestSatisfied(pr: PaymentRequest_2, proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>, expectedAmount?: AmountLike, opts?: {
-        privkeys?: string | string[];
-    }): boolean;
     get keyChain(): KeyChain;
     get keysetId(): string;
-    loadMint(forceRefresh?: boolean, opts?: AbortOptions): Promise<void>;
+    loadMint(options?: boolean | (AbortOptions & {
+        forceRefresh?: boolean;
+    })): Promise<void>;
     loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void;
     // (undocumented)
     get logger(): Logger;
@@ -3052,16 +3121,16 @@ export class Wallet {
     meltProofs<TQuote extends Pick<MeltQuoteBaseResponse, 'amount' | 'quote'>>(method: string, meltQuote: TQuote, proofsToSend: ProofLike[], config?: MeltProofsConfig, outputType?: OutputType): Promise<MeltProofsResponse<TQuote>>;
     meltProofsBolt11(meltQuote: MeltQuoteBolt11Response, proofsToSend: ProofLike[], config?: MeltProofsConfig, outputType?: OutputType): Promise<MeltProofsResponse<MeltQuoteBolt11Response>>;
     meltProofsBolt12(meltQuote: MeltQuoteBolt12Response, proofsToSend: ProofLike[], config?: MeltProofsConfig, outputType?: OutputType): Promise<MeltProofsResponse<MeltQuoteBolt12Response>>;
-    meltProofsOnchain(meltQuote: MeltQuoteOnchainResponse, proofsToSend: ProofLike[], feeIndex: number, config?: MeltProofsConfig): Promise<MeltProofsResponse<MeltQuoteOnchainResponse>>;
+    meltProofsOnchain(meltQuote: MeltQuoteOnchainResponse, proofsToSend: ProofLike[], feeIndex: number, config?: Omit<MeltProofsConfig, 'feeIndex'>): Promise<MeltProofsResponse<MeltQuoteOnchainResponse>>;
     readonly mint: Mint;
     mintProofs<TQuote extends Pick<MintQuoteBaseResponse, 'quote'>>(method: string, amount: AmountLike, quote: TQuote, config?: MintProofsConfig, outputType?: OutputType): Promise<Proof[]>;
     mintProofsBolt11(amount: AmountLike, quote: string | MintQuoteBolt11Response, config?: MintProofsConfig, outputType?: OutputType): Promise<Proof[]>;
-    mintProofsBolt12(amount: AmountLike, quote: MintQuoteBolt12Response, privkey: string, config?: Omit<MintProofsConfig, 'privkey'>, outputType?: OutputType): Promise<Proof[]>;
-    mintProofsOnchain(amount: AmountLike, quote: MintQuoteOnchainResponse, privkey: string, config?: Omit<MintProofsConfig, 'privkey'>, outputType?: OutputType): Promise<Proof[]>;
+    mintProofsBolt12(amount: AmountLike, quote: MintQuoteBolt12Response, config: MintProofsConfig, outputType?: OutputType): Promise<Proof[]>;
+    mintProofsOnchain(amount: AmountLike, quote: MintQuoteOnchainResponse, config: MintProofsConfig, outputType?: OutputType): Promise<Proof[]>;
     readonly on: WalletEvents;
     readonly ops: WalletOps;
-    planScriptPaths(proofs: Proof[], opts?: {
-        privkeys?: string | string[];
+    planScriptPaths(proofs: ProofLike[], opts?: {
+        privkey?: string | string[];
         now?: number;
         preimage?: string;
     }): ScriptPathPlan[];
@@ -3077,7 +3146,12 @@ export class Wallet {
         unselected: Proof[];
     }>;
     receive(token: Token | string | ProofLike[], config?: ReceiveConfig, outputType?: OutputType): Promise<Proof[]>;
-    recoverQuoteLockKey(pubkey: string, options?: AbortOptions): Promise<string | undefined>;
+    recoverQuoteLockKey(pubkey: string, options?: AbortOptions & {
+        mintPubkey?: string;
+        derivation?: 'hmac' | 'bip32';
+        minCounter?: number;
+        maxCounter?: number;
+    }): Promise<string | undefined>;
     restore(start: number, count: number, config?: RestoreConfig): Promise<{
         proofs: Proof[];
         lastCounterWithSignature?: number;
@@ -3091,12 +3165,14 @@ export class Wallet {
     send(amount: AmountLike, proofs: ProofLike[], config?: SendConfig, outputConfig?: OutputConfig): Promise<SendResponse>;
     sendOffline(amount: AmountLike, proofs: ProofLike[], config?: SendOfflineConfig): SendResponse;
     signP2PKProofs(proofs: ProofLike[], privkey: string | string[], outputData?: OutputDataLike[], quoteId?: string): Proof[];
-    signSwapPreview(swapPreview: SwapPreview, privkey?: string | string[], options?: CompleteSwapOptions): Promise<SwapPreview>;
-    spendOptions(proofs: Proof[], opts?: {
-        privkeys?: string | string[];
+    signSwapPreview(swapPreview: SwapPreview, options?: CompleteSwapOptions): Promise<SwapPreview>;
+    spendOptions(proofs: ProofLike[], opts?: {
+        privkey?: string | string[];
         now?: number;
-    }): SpendOptions[];
+        preimage?: string;
+    }): ProofSpendOptions[];
     get unit(): string;
+    validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): void;
     verifyMintSignatures<T extends ProofLike = Proof>(proofs: T[], opts?: VerifyProofsOptions): Promise<ProofVerification<T>>;
     withKeyset(id: string, opts?: {
         counterSource?: CounterSource;
@@ -3106,9 +3182,9 @@ export class Wallet {
 // @public
 export class WalletCounters {
     constructor(src: CounterSource);
-    advanceToAtLeast(keysetId: string, minNext: number): Promise<void>;
-    peekNext(keysetId: string): Promise<number>;
-    setNext(keysetId: string, next: number): Promise<void>;
+    advanceToAtLeast(counterKey: string, minNext: number): Promise<void>;
+    peekNext(counterKey: string): Promise<number>;
+    setNext(counterKey: string, next: number): Promise<void>;
     snapshot(): Promise<Record<string, number>>;
 }
 
@@ -3140,10 +3216,10 @@ export class WalletEvents {
     onceMintPaid<TRes extends MintQuoteBaseResponse = MintQuoteBolt11Response>(id: string, opts?: WatchOpts & {
         timeoutMs?: number;
     }): Promise<TRes>;
-    proofStatesStream<P extends ProofLike = Proof>(proofs: P[], opts?: ProofStatesStreamOpts<P>): AsyncIterable<ProofState & {
+    proofStatesStream<P extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: P[], opts?: ProofStatesStreamOpts<P>): AsyncIterable<ProofState & {
         proof: P;
     }>;
-    proofStateUpdates<T extends ProofLike = Proof>(proofs: T[], cb: (payload: ProofState & {
+    proofStateUpdates<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(proofs: T[], cb: (payload: ProofState & {
         proof: T;
     }) => void, err: (e: Error) => void, opts?: WatchOpts): Promise<SubscriptionCanceller>;
 }

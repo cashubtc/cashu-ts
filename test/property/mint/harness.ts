@@ -88,7 +88,7 @@ export async function newWallet(
     denominationTarget: 1,
     ...options,
   });
-  await wallet.loadMint(false, { signal });
+  await wallet.loadMint({ signal });
   return wallet;
 }
 
@@ -121,7 +121,7 @@ export async function apply(world: World, op: Op, signal?: AbortSignal): Promise
   switch (op.kind) {
     case 'mint': {
       const { pubkey, privkey } = await wallet.createQuoteLockKey();
-      const quote = await wallet.createMintQuoteBolt11(op.amount, pubkey, undefined, { signal });
+      const quote = await wallet.createMintQuoteBolt11(op.amount, pubkey, { signal });
       const proofs = await wallet.mintProofsBolt11(op.amount, op.byId ? quote.quote : quote, {
         privkey,
         signal,
@@ -149,7 +149,7 @@ export async function apply(world: World, op: Op, signal?: AbortSignal): Promise
     }
     case 'melt': {
       const request = invoice(op.amount, `${world.mint.log.length}`);
-      const quote = await wallet.createMeltQuoteBolt11(request, undefined, { signal });
+      const quote = await wallet.createMeltQuoteBolt11(request, { signal });
       const { keep, send } = await wallet.send(quote.amount.add(quote.fee_reserve), world.held, {
         includeFees: true,
         signal,

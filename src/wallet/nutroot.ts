@@ -1,4 +1,4 @@
-import { assertV3PointSecret, isBlsKeyset, isV3PointSecret, schnorrSignDigest } from '../crypto';
+import { assertNutrootSecret, isBlsKeyset, isNutrootSecret, schnorrSignDigest } from '../crypto';
 import {
   createRandomSecretKey,
   getPubKeyFromPrivKey,
@@ -6,16 +6,24 @@ import {
 } from '../crypto/curve_secp';
 import { hashToCurveHex } from '../crypto/curves';
 import { parseSecret } from '../crypto/NUT10';
-import { maybeDeriveP2BKPrivateKeys, p2pkToSpendLeaves } from '../crypto/NUT11';
-import { deriveQuoteLockKey } from '../crypto/NUT13';
+import {
+  getP2PKSigFlag,
+  getP2PKWitnessSignatures,
+  hasP2PKSignedProof,
+  maybeDeriveP2BKPrivateKeys,
+  p2pkToSpendLeaves,
+} from '../crypto/NUT11';
+import { createBip32KeyPairDeriver, deriveQuoteLockKey } from '../crypto/NUT13';
+import { verifyHTLCHash } from '../crypto/NUT14';
 import {
   assertPreimageOpensLeaf,
   buildScriptPathWitness,
-  isConditionLeaf,
   NUTROOT_LEAF_TYPE,
   nutrootLeafTypeHex,
   parseNutrootLeaf,
+  readDisclosedTree,
   type NutrootLeaf,
+  type UnknownNutrootLeaf,
   type KeyTrialCache,
   keyTrialCache,
   recoverLeafKeySecretKeys,
@@ -28,7 +36,7 @@ import {
   verifyNutrootSpendInfo,
 } from '../crypto/nutroot';
 import { inputsForPayload, signTransactionInput } from '../crypto/transcript';
-import { type Logger, fail } from '../logger';
+import { type Logger, fail, failIf } from '../logger';
 import { type Amount } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { type MeltRequest } from '../model/types';
@@ -37,7 +45,7 @@ import { bytesToHex, hexToBytes } from '../utils';
 import { budgetedYield, mapInChunks } from '../utils/chunked';
 
 import { quoteCounterKey } from './CounterSource';
-import type { ScriptPathPlan, SpendOption, SpendOptions } from './types';
+import type { ScriptPathPlan, LeafSpendOption, ProofSpendOptions } from './types';
 
 /**
  * Wallet-side nutroot secrets logic: witness attachment, spend info key recovery, and script path
@@ -74,12 +82,12 @@ export type ScriptPathSpend = {
  * Drops the transaction witness from v3 point-secret proofs.
  *
  * @remarks
- * A v3 witness signs one transaction (NUT-10), so it cannot follow a proof into a new one. Left in
- * place it would stop `attachTransactionWitnesses` signing, and the mint would refuse it.
+ * A nutroot witness signs one transaction (NUT-10), so it cannot follow a proof into a new one.
+ * Left in place it would stop `attachTransactionWitnesses` signing, and the mint would refuse it.
  */
 export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
   return proofs.map((proof) => {
-    if (!isBlsKeyset(proof.id) || !isV3PointSecret(proof.secret)) return proof;
+    if (!isBlsKeyset(proof.id) || !isNutrootSecret(proof.secret)) return proof;
     const { witness, ...withoutWitness } = proof;
     void witness;
     return withoutWitness;
@@ -91,23 +99,23 @@ export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
  *
  * @remarks
  * Builds the transcript from the request's own inputs and outputs, then signs each input's digest
- * with its spend-info key, delivered in `extraKeys`, or its script digest for a script path spend.
- * Signing is per input, so a mixed transaction signs its v3 inputs and leaves v0-v2 inputs to their
- * own rules (NUT-10). Inputs whose key is not recoverable are left unsigned and the mint rejects
- * them.
+ * with its spend-info key, delivered in `keyPathKeys`, or its script digest for a script path
+ * spend. Signing is per input, so a mixed transaction signs its v3 inputs and leaves v0-v2 inputs
+ * to their own rules (NUT-10). Inputs whose key is not recoverable are left unsigned and the mint
+ * rejects them.
  */
 export async function attachTransactionWitnesses(
   payload: Pick<MeltRequest, 'inputs' | 'outputs'>,
   meltQuote: { quoteId: string; amount: Amount; feeIndex?: number } | undefined,
-  extraKeys: Map<string, Uint8Array> | undefined,
+  keyPathKeys: Map<string, Uint8Array> | undefined,
   scriptSpends: Map<string, ScriptPathSpend> | undefined,
   state: NutrootWalletState,
   signal?: AbortSignal,
 ): Promise<void> {
-  const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret));
+  const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
   if (v3Inputs.length === 0) return;
   // Each input has its own input digest over the shared transcript (NUT-00), which names
-  // inputs by Y, so hash each v3 secret once here.
+  // inputs by Y, so hash each nutroot secret once here.
   // Hashing and signing are curve work per input, so both yield; nothing is posted yet, so an
   // abort here is safe.
   const Ys = new Map(
@@ -162,7 +170,7 @@ export async function attachTransactionWitnesses(
     v3Inputs,
     (input) => {
       if (input.witness) return; // pre-built witness (e.g. script path): leave it alone
-      const secretKey = extraKeys?.get(input.secret);
+      const secretKey = keyPathKeys?.get(input.secret);
       const context = inputContexts.get(Ys.get(input.secret)!);
       if (secretKey && context) input.witness = signTransactionInput(context.digest, secretKey);
     },
@@ -170,14 +178,13 @@ export async function attachTransactionWitnesses(
   );
   // Every v3 input signs (NUT-10), so an unsigned one is a request the mint will refuse.
   // Say which proof and why here, rather than letting it come back as a witness error naming
-  // nothing: the cause is always a key this wallet does not hold.
+  // nothing: the cause is a key this wallet does not hold, or a plan it was not handed.
   const unsigned = v3Inputs.find((p) => !p.witness);
   if (unsigned) {
-    fail(
-      'No key to sign a v3 input: its spend info holds neither a bearer key nor an ephemeral this wallet can derive from; a proof that lost its spend info is recovered with a NUT-09 restore',
-      state.logger,
-      { id: unsigned.id, amount: unsigned.amount.toString() },
-    );
+    fail('No key or script path plan to sign a v3 input', state.logger, {
+      id: unsigned.id,
+      amount: unsigned.amount.toString(),
+    });
   }
 }
 
@@ -186,14 +193,17 @@ export async function attachTransactionWitnesses(
  */
 export function proofSpendOptions(
   proofs: Proof[],
-  opts: { privkeys?: string | string[]; now?: number } | undefined,
+  opts: { privkey?: string | string[]; now?: number; preimage?: string } | undefined,
   state: NutrootWalletState,
-): SpendOptions[] {
-  const privkeys = opts?.privkeys === undefined ? [] : [opts.privkeys].flat();
+): ProofSpendOptions[] {
+  const privkeys = opts?.privkey === undefined ? [] : [opts.privkey].flat();
+  if (opts?.now != null && !Number.isFinite(opts.now)) {
+    throw new CTSError('now must be a finite number of Unix seconds');
+  }
   const now = opts?.now ?? Math.floor(Date.now() / 1000);
   // One cache for the call: a key is derived once however many proofs it is tried on.
   const cache = keyTrialCache();
-  return proofs.map((proof) => spendOptionsOf(proof, privkeys, now, cache, state));
+  return proofs.map((proof) => spendOptionsOf(proof, privkeys, now, cache, state, opts?.preimage));
 }
 
 function spendOptionsOf(
@@ -202,9 +212,10 @@ function spendOptionsOf(
   now: number,
   cache: KeyTrialCache,
   state: NutrootWalletState,
-): SpendOptions {
-  if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache);
-  assertV3PointSecret(proof.secret);
+  preimage?: string,
+): ProofSpendOptions {
+  if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache, preimage);
+  assertNutrootSecret(proof.secret);
 
   // Key path: the spend-info key, bearer or receiver-keyed. Nothing scans the seed: every v3
   // output this wallet makes keeps its key in spend info, and a lost one is a NUT-09 restore.
@@ -223,12 +234,11 @@ function spendOptionsOf(
   if (!K) throw new CTSError('Disclosed tree needs an internal key to verify the proof secret');
   verifyNutrootSpendInfo(proof.secret, { ...proof.spend_info, K });
 
-  // Parses every leaf, so an unknown one throws here rather than being reported as spendable.
-  const leaves = tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf)));
+  const leaves = readDisclosedTree(tree);
   const hits = recoverLeafKeySecretKeys(tree, proof.spend_info?.E, privkeys, cache);
   // `u` was checked against `K` above, so a NUMS key is one nobody signs for.
   const unkeyed = info?.u !== undefined ? 'nobody' : 'other';
-  const script = scriptOptions(leaves, hits, now, state.listedLeafTypes);
+  const script = scriptOptions(leaves, hits, now, preimage, state.listedLeafTypes);
   return withVerdict(keyPath, script, keyPath ? mine : unkeyed);
 }
 
@@ -241,7 +251,8 @@ function legacySpendOptions(
   privkeys: string[],
   now: number,
   cache: KeyTrialCache,
-): SpendOptions {
+  preimage?: string,
+): ProofSpendOptions {
   try {
     parseSecret(proof.secret);
   } catch (e) {
@@ -261,21 +272,43 @@ function legacySpendOptions(
       held.has(key.slice(2)) ? [{ leafIndex, keyIndex, blinded }] : [],
     ),
   );
-  return withVerdict(false, scriptOptions(leaves, hits, now), 'nobody');
+  // NUT-11: a SIG_INPUTS signature covers the secret alone, so one that came with the proof is
+  // already in other hands. A SIG_ALL one cannot be checked without its transaction, so any counts.
+  const signed = proof.witness ? getP2PKWitnessSignatures(proof.witness).length > 0 : false;
+  const sigAll = getP2PKSigFlag(proof.secret) === 'SIG_ALL';
+  const exposed = signed
+    ? (pubkey: string) => sigAll || hasP2PKSignedProof(pubkey, proof)
+    : undefined;
+  return withVerdict(false, scriptOptions(leaves, hits, now, preimage), 'nobody', exposed);
 }
 
 /**
- * Judges each leaf from the key hits against it, at `now`.
+ * Judges each leaf from the key hits against it, at `now`. A `preimage` opens the hashlock leaves
+ * whose hash it matches.
  */
 function scriptOptions(
-  leaves: NutrootLeaf[],
+  leaves: Array<NutrootLeaf | UnknownNutrootLeaf>,
   hits: Array<{ leafIndex: number; keyIndex: number; blinded: boolean }>,
   now: number,
+  preimage?: string,
   listed?: string[],
-): SpendOption[] {
+): LeafSpendOption[] {
   return leaves.map((leaf, leafIndex) => {
     if (leaf.type === 'commit') {
-      return { leafIndex, leaf, keys: [], satisfiable: false, blockedBy: 'commit' };
+      return { leafIndex, leaf, heldKeys: [], satisfiable: false, blockedBy: 'commit' };
+    }
+    if (leaf.type === 'unknown') {
+      // NUT-10: a mint treats a leaf type it does not list as unsatisfiable. With no list loaded
+      // the leaf counts as open to others.
+      const { version, leafType } = leaf;
+      const unlisted = listed && !listed.includes(bytesToHex(new Uint8Array([version, leafType])));
+      return {
+        leafIndex,
+        leaf: { type: 'unknown', version, leafType },
+        heldKeys: [],
+        satisfiable: false,
+        blockedBy: unlisted ? 'unlisted-by-mint' : 'unknown',
+      };
     }
     // One hit per leaf key slot: the same private key supplied twice is still one signer.
     const byKeyIndex = new Map(
@@ -285,18 +318,18 @@ function scriptOptions(
       // Report the on-tree key, never the recovered scalar: this surface is for
       // planning and diagnostics, which apps log and store.
       .map(({ keyIndex, blinded }) => ({ keyIndex, pubkey: leaf.keys[keyIndex], blinded }));
-    const option: SpendOption = { leafIndex, leaf, keys, satisfiable: false };
+    const option: LeafSpendOption = { leafIndex, leaf, heldKeys: keys, satisfiable: false };
     if (leaf.type === 'after') option.availableAt = leaf.time;
-    // Order matters: a locktime is absolute; then the key shortfall, which the leaf itself does
+    // Order matters: a locktime is absolute; then too few keys held, which the leaf itself does
     // not show; a hashlock's preimage need is readable off leaf.type, so it reports last.
     // NUT-00: a disclosed leaf counts only when the mint lists its type.
     if (listed && !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type]))) {
-      option.blockedBy = 'unlisted';
-    } else if (leaf.type === 'after' && leaf.time !== undefined && now < leaf.time) {
+      option.blockedBy = 'unlisted-by-mint';
+    } else if (leaf.type === 'after' && now < leaf.time) {
       option.blockedBy = 'locktime';
     } else if (keys.length < leaf.n) {
       option.blockedBy = 'threshold';
-    } else if (leaf.type === 'hashlock') {
+    } else if (leaf.type === 'hashlock' && !(preimage && verifyHTLCHash(preimage, leaf.hash))) {
       option.blockedBy = 'preimage';
     } else {
       option.satisfiable = true;
@@ -306,49 +339,78 @@ function scriptOptions(
 }
 
 /**
- * The one-line answer over the key path and every leaf; see `SpendOptions.blockedBy`.
+ * The one-line answer over the key path and every leaf; see `ProofSpendOptions.blockedBy`.
  */
 function withVerdict(
   keyPath: boolean,
-  script: SpendOption[],
-  keyPathHeldBy: SpendOptions['keyPathHeldBy'],
-): SpendOptions {
+  script: LeafSpendOption[],
+  keyPathHeldBy: ProofSpendOptions['keyPathHeldBy'],
+  exposed?: (pubkey: string) => boolean,
+): ProofSpendOptions {
   // A leaf is open to others when the keys this wallet does not hold meet its threshold; leaf keys
   // are distinct, as the leaf parsers reject duplicates. A leaf type the mint does not list is no
-  // spend path (NUT-10).
+  // spend path (NUT-10). A held key whose signature is `exposed` counts for the others too.
   const foreign = script.filter(
     (o) =>
-      isConditionLeaf(o.leaf) &&
-      o.blockedBy !== 'unlisted' &&
-      o.leaf.keys.length - o.keys.length >= o.leaf.n,
+      o.blockedBy === 'unknown' ||
+      (o.leaf.type !== 'commit' &&
+        o.leaf.type !== 'unknown' &&
+        o.blockedBy !== 'unlisted-by-mint' &&
+        o.leaf.keys.length - o.heldKeys.filter((k) => !exposed?.(k.pubkey)).length >= o.leaf.n),
   );
   const opens = foreign.map((o) => o.availableAt ?? 0);
-  // A key path another party holds spends at any time (NUT-00 receive check 2).
-  if (keyPathHeldBy === 'other') opens.push(0);
+  // A key path another party holds spends at any time (NUT-00 receive check 2), and a bearer key
+  // is anyone's who has seen the proof.
+  if (keyPathHeldBy === 'other' || keyPathHeldBy === 'bearer') opens.push(0);
   const base = {
-    keyPath,
+    canSpendKeyPath: keyPath,
     keyPathHeldBy,
-    ...(opens.length > 0 && { othersCanSpendAt: Math.min(...opens) }),
+    noOtherSpenderUntil: Math.min(...opens, Number.MAX_SAFE_INTEGER),
     script,
   };
   if (keyPath || script.some((o) => o.satisfiable)) return { ...base, spendable: true };
+  const covered = (o: LeafSpendOption) =>
+    o.leaf.type !== 'commit' && o.leaf.type !== 'unknown' && o.heldKeys.length >= o.leaf.n;
   const stuck = { ...base, spendable: false };
   // A locktime counts only on a leaf this wallet otherwise covers: a stranger's refund leaf is
   // not "unlocks later".
-  const waiting = script.filter(
-    (o) => o.blockedBy === 'locktime' && o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n,
-  );
+  const waiting = script.filter((o) => o.blockedBy === 'locktime' && covered(o));
   if (waiting.length) {
     const availableAt = Math.min(...waiting.map((o) => o.availableAt as number));
     return { ...stuck, blockedBy: 'locktime', availableAt };
   }
-  const covered = (o: SpendOption) => o.leaf.type !== 'commit' && o.keys.length >= o.leaf.n;
-  if (script.some((o) => o.blockedBy === 'unlisted' && covered(o))) {
-    return { ...stuck, blockedBy: 'unlisted' };
+  if (script.some((o) => o.blockedBy === 'unlisted-by-mint' && covered(o))) {
+    return { ...stuck, blockedBy: 'unlisted-by-mint' };
   }
   if (script.some((o) => o.blockedBy === 'preimage')) return { ...stuck, blockedBy: 'preimage' };
-  if (script.some((o) => o.keys.length > 0)) return { ...stuck, blockedBy: 'threshold' };
+  if (script.some((o) => o.heldKeys.length > 0)) return { ...stuck, blockedBy: 'threshold' };
   return { ...stuck, blockedBy: 'not-keyed-to-you' };
+}
+
+/**
+ * Plans the hashlock leaf `preimage` opens, for each v3 input that has no other way to sign.
+ *
+ * @remarks
+ * Skips an input that is signed, named in `skip`, or spendable by the key path, so a preimage is
+ * revealed only where it is needed.
+ * @param skip - Secrets that already have a plan or a key path key.
+ */
+export function planHashlockLeaves(
+  inputs: Proof[],
+  preimage: string,
+  privkeys: string[],
+  skip: Set<string>,
+  state: NutrootWalletState,
+  cache: KeyTrialCache,
+): ScriptPathPlan[] {
+  const now = Math.floor(Date.now() / 1000);
+  return inputs.flatMap((proof) => {
+    if (!isBlsKeyset(proof.id) || proof.witness || skip.has(proof.secret)) return [];
+    if (!proof.spend_info?.tree?.length) return [];
+    const { script } = spendOptionsOf(proof, privkeys, now, cache, state, preimage);
+    const open = script.find((o) => o.satisfiable && o.leaf.type === 'hashlock');
+    return open ? [{ secret: proof.secret, leafIndex: open.leafIndex, preimage }] : [];
+  });
 }
 
 /**
@@ -371,7 +433,7 @@ export function prepareScriptPathSpends(
   const listed = opts?.listed;
   const out = new Map<string, ScriptPathSpend>();
   for (const plan of plans) {
-    // Same-text legacy and v3 secrets are different proofs (NUT-10): only a v3 input can carry
+    // Same-text legacy and nutroot secrets are different proofs (NUT-10): only a v3 input can carry
     // the plan's tree.
     const proof = inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id));
     if (!proof) {
@@ -406,9 +468,7 @@ export function prepareScriptPathSpends(
     const recovered = recoverLeafKeySecretKeys(tree, proof.spend_info?.E, privkeys, cache)
       .filter((h) => h.leafIndex === plan.leafIndex)
       .map((h) => h.secretKey);
-    const keys = [
-      ...new Set([...recovered, ...(plan.extraKeys ?? []).map((k: string) => k.toLowerCase())]),
-    ];
+    const keys = [...new Set(recovered)];
     // A co-signer contributes signatures, not keys, so its share cannot be counted until the
     // digest exists. Everything else about the plan is checkable now.
     if (!plan.cosign && keys.length < leaf.n) {
@@ -539,10 +599,10 @@ export async function createQuoteLockKeyPair(
   mintPubkey: string | undefined,
   reserveQuoteCounter: () => Promise<number>,
 ): Promise<{ pubkey: string; privkey: string }> {
-  const privkey =
-    seed && mintPubkey
-      ? deriveQuoteLockKey(seed, mintPubkey, await reserveQuoteCounter())
-      : createRandomSecretKey();
+  if (seed && mintPubkey) {
+    return deriveQuoteLockKey(seed, mintPubkey, await reserveQuoteCounter());
+  }
+  const privkey = createRandomSecretKey();
   return { pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)), privkey: bytesToHex(privkey) };
 }
 
@@ -559,30 +619,91 @@ const QUOTE_SCAN_HEADROOM = 128;
 const QUOTE_SCAN_MIN_DEPTH = 1024;
 
 /**
- * Scans a mint's quote counter for the key behind a quote lock pubkey, returning it with the
- * counter it sits at; the full contract is documented on `Wallet.recoverQuoteLockKey`. Returns
- * undefined for a pubkey the seed never derived at this mint.
+ * Scans for the key behind a quote lock pubkey, returning it with the counter it sits at; the full
+ * contract is documented on `Wallet.recoverQuoteLockKey`. Returns undefined for a pubkey the seed
+ * never derived there.
+ *
+ * @remarks
+ * `publishedMintPubkey` is the mint's NUT-06 `pubkey`, the default scope. `counterKey` is absent
+ * for the NUT-20 BIP-32 path, which the wallet keeps no cursor for, so by default it is scanned to
+ * the floor depth.
  */
 export async function scanQuoteLockKey(
   pubkey: string,
-  mintPubkey: string,
+  publishedMintPubkey: string | undefined,
   state: NutrootWalletState,
-  signal?: AbortSignal,
-): Promise<{ privkey: string; counter: number } | undefined> {
+  options?: {
+    signal?: AbortSignal;
+    mintPubkey?: string;
+    derivation?: 'hmac' | 'bip32';
+    minCounter?: number;
+    maxCounter?: number;
+  },
+): Promise<{ privkey: string; counter: number; counterKey?: string } | undefined> {
   if (!state.seed) fail('recoverQuoteLockKey requires a seeded wallet', state.logger);
   const seed = state.seed;
+  const mintPubkey = quoteLockScanScope(publishedMintPubkey, options, state.logger);
+  const derive = mintPubkey
+    ? (counter: number) => deriveQuoteLockKey(seed, mintPubkey, counter)
+    : createBip32KeyPairDeriver(seed, 'QuoteLock');
   const normalizedPubkey = normalizeSecpPubkey(pubkey);
-  const next = await state.counters.peekNext(quoteCounterKey(mintPubkey));
-  const bound = Math.max(next + QUOTE_SCAN_HEADROOM, QUOTE_SCAN_MIN_DEPTH);
-  const step = budgetedYield(signal);
-  for (let counter = 0; counter < bound; counter++) {
+  const counterKey = mintPubkey ? quoteCounterKey(mintPubkey) : undefined;
+  const next = counterKey ? await state.counters.peekNext(counterKey) : 0;
+  // A BIP-32 counter is a non-hardened child index.
+  const ceiling = mintPubkey ? Number.MAX_SAFE_INTEGER : 2 ** 31 - 1;
+  const first = options?.minCounter ?? 0;
+  const defaultLast = Math.max(first + QUOTE_SCAN_MIN_DEPTH, next + QUOTE_SCAN_HEADROOM) - 1;
+  const last = options?.maxCounter ?? Math.min(defaultLast, ceiling);
+  failIf(
+    !Number.isSafeInteger(first) ||
+      !Number.isSafeInteger(last) ||
+      first < 0 ||
+      first > ceiling ||
+      last > ceiling,
+    `recoverQuoteLockKey: minCounter and maxCounter must be integers in [0, ${ceiling}]`,
+    state.logger,
+  );
+  failIf(last < first, 'recoverQuoteLockKey: maxCounter is below minCounter', state.logger);
+  const step = budgetedYield(options?.signal);
+  for (let counter = first; counter <= last; counter++) {
     await step();
-    const privkey = deriveQuoteLockKey(seed, mintPubkey, counter);
-    if (bytesToHex(getPubKeyFromPrivKey(privkey)) === normalizedPubkey) {
-      return { privkey: bytesToHex(privkey), counter };
-    }
+    const key = derive(counter);
+    if (key.pubkey === normalizedPubkey) return { privkey: key.privkey, counter, counterKey };
   }
   return undefined;
+}
+
+/**
+ * The mint identity key a quote lock scan runs under, or undefined for the NUT-20 BIP-32 path.
+ */
+function quoteLockScanScope(
+  publishedMintPubkey: string | undefined,
+  options: { mintPubkey?: string; derivation?: 'hmac' | 'bip32' } | undefined,
+  logger: Logger,
+): string | undefined {
+  const derivation = options?.derivation ?? 'hmac';
+  failIf(
+    derivation !== 'hmac' && derivation !== 'bip32',
+    "recoverQuoteLockKey: derivation must be 'hmac' or 'bip32'",
+    logger,
+  );
+  if (derivation === 'bip32') {
+    failIf(
+      !!options?.mintPubkey,
+      'recoverQuoteLockKey: mintPubkey does not apply to the bip32 derivation',
+      logger,
+    );
+    return undefined;
+  }
+  // The published pubkey is taken as is until mint info signatures are verified.
+  const scope = options?.mintPubkey || publishedMintPubkey;
+  if (!scope) {
+    fail(
+      'recoverQuoteLockKey: the mint publishes no NUT-06 pubkey to scope quote lock keys to',
+      logger,
+    );
+  }
+  return normalizeSecpPubkey(scope);
 }
 
 /**

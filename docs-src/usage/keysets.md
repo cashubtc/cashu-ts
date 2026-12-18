@@ -18,7 +18,7 @@ Keys load lazily because the retired-keyset set only grows: fetching every one u
 an unbounded series of `/v1/keys/{id}` calls per load. Keys are immutable per keyset id and
 verified against it, so loading them late is safe.
 
-The wire shape (`MintKeyset`, what `/v1/keysets` returns and what a cache stores) uses the NUT-02 field names, `active` and `input_fee_ppk`. The `Keyset` object the wallet hands you exposes the same values as `isActive` and `fee`; the wire names appear only on its constructor and `toJSON()`.
+The wire shape (`MintKeyset`, what `/v1/keysets` returns and what a cache stores) uses the NUT-02 field names, `active` and `input_fee_ppk`. The `Keyset` object the wallet hands you exposes the same values as `isActive` and `fee`; the wire names appear only on its constructor and `toMintKeyset()`.
 
 A keyset id is derived from the public keys, so it identifies the keys, not the mint. Seeing one id on two mints means they run the same private keys, which outside test mints on a default seed means the same operator.
 
@@ -65,7 +65,8 @@ id there throws a plain `CTSError`.
 **A mint rejection.** Your snapshot still calls a retired keyset active, so outputs get built on
 it and only the mint knows better. `completeSwap`, `completeMint`, `completeBatchMint` and
 `completeMelt` treat a NUT-00 keyset error (the 12xxx class) as evidence: they refresh, then throw
-`StaleKeysetError` with the mint's error as `cause`.
+`StaleKeysetError`. It is a `MintOperationError` carrying the mint's `code`, so handlers keyed on
+the code keep working, with the mint's own error as `cause`.
 
 `StaleKeysetError.repaired` tells you what to do:
 
@@ -106,8 +107,9 @@ try {
 } catch (e) {
   if (!(e instanceof MeltChangeError)) throw e;
   const sigs = e.quote.change ?? [];
-  // a permissive mint may sign change across keysets, so cover every id
-  await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // or persist e.outputData for later
+  // a permissive mint may sign change across keysets; a zero-value signature needs no keys
+  const valued = sigs.filter((s) => !s.amount.isZero());
+  await wallet.ensureOperableKeysets(valued.map((s) => s.id)); // or persist e.outputData for later
   const change = wallet.createMeltChangeProofs(e.outputData, sigs);
 }
 ```
@@ -172,7 +174,7 @@ What changes:
 | ---------------------------- | ------------------------------------------------------------------------------- |
 | Unknown keyset id            | `UnknownKeysetError` with `refreshed: false`, no repair attempt.                |
 | Known keyset, no keys loaded | `No keys loaded for keyset X` (receive), `Keyset has no keys loaded` (restore). |
-| Mint rejects a keyset        | `StaleKeysetError` with `repaired: false`.                                      |
+| Mint rejects a keyset        | `StaleKeysetError` with `repaired: false` and the mint's `code`.                |
 | `keychainUpdated`            | Never fires: nothing internal mutates the snapshot.                             |
 | `withKeyset()` derivatives   | Inherit the flag.                                                               |
 

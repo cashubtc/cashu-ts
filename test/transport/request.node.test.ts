@@ -717,9 +717,9 @@ describe('requests', { timeout: 7500 }, () => {
       );
 
       setRequestLogger(logger);
-      // Jitter sits in the upper half of the 100 ms base cap: 50 + random * 50.
+      // Jitter sits in the upper half of the 500 ms base cap: 250 + random * 250.
       const mockedRandom = 0.12345;
-      const expectedDelay = 50 + mockedRandom * 50;
+      const expectedDelay = 250 + mockedRandom * 250;
       vi.spyOn(Math, 'random').mockReturnValue(mockedRandom);
 
       try {
@@ -784,8 +784,37 @@ describe('requests', { timeout: 7500 }, () => {
           ...retryPolicy,
         }),
       ).rejects.toThrow(NetworkError);
-      // first request, then after 100 200 and 400ms. next one is after 800ms so it won't happen
-      expect(requestCount).toBe(4);
+      // first request, then one after 500ms. The next is 1000ms later, past the 1000ms ttl
+      expect(requestCount).toBe(2);
+    });
+
+    test('retries 502, 503 and 504 but not 500', async () => {
+      const endpoint = mintUrl + '/v1/keys';
+      const retryPolicy: Nut19Policy = {
+        ttl: 60000,
+        cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+      };
+      vi.spyOn(Math, 'random').mockReturnValue(0); // shortest jitter
+      for (const [status, attempts] of [
+        [500, 1],
+        [502, 2],
+        [503, 2],
+        [504, 2],
+      ]) {
+        let requestCount = 0;
+        server.use(
+          http.get(endpoint, () => {
+            requestCount++;
+            return requestCount === 1
+              ? new HttpResponse(JSON.stringify({ error: 'down' }), { status })
+              : HttpResponse.json({ keysets: [] });
+          }),
+        );
+        const outcome = request({ endpoint, ...retryPolicy });
+        if (status === 500) await expect(outcome).rejects.toBeInstanceOf(HttpResponseError);
+        else await expect(outcome).resolves.toEqual({ keysets: [] });
+        expect(requestCount).toBe(attempts);
+      }
     });
 
     test('does not retry on 4xx HttpResponseError (e.g., 404 Not Found)', async () => {
@@ -1257,7 +1286,7 @@ describe('requests', { timeout: 7500 }, () => {
         }),
       ).rejects.toThrow(NetworkError);
 
-      expect(requestCount).toBe(10);
+      expect(requestCount).toBe(4);
     });
 
     test('Worst time scenario stays within the capped backoff budget', async () => {
@@ -1269,8 +1298,7 @@ describe('requests', { timeout: 7500 }, () => {
           ttl: Infinity,
           cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
         };
-        // Maximum jitter yields the worst-case delay sequence:
-        // 100 + 200 + 400 + 800 + 1000 * 5 = 6500ms total.
+        // Maximum jitter yields the worst-case delay sequence: 500 + 1000 + 2000 = 3500ms total.
         vi.spyOn(Math, 'random').mockReturnValue(1);
 
         let requestCount = 0;
@@ -1285,13 +1313,13 @@ describe('requests', { timeout: 7500 }, () => {
         });
         const rejection = req.catch((err) => err);
 
-        await vi.advanceTimersByTimeAsync(6499);
-        expect(requestCount).toBeLessThan(10);
+        await vi.advanceTimersByTimeAsync(3499);
+        expect(requestCount).toBeLessThan(4);
 
         await vi.advanceTimersByTimeAsync(1);
         const thrown = await rejection;
         expect(thrown).toBeInstanceOf(NetworkError);
-        expect(requestCount).toBe(10);
+        expect(requestCount).toBe(4);
       } finally {
         vi.useRealTimers();
       }
@@ -2282,5 +2310,112 @@ describe('onResponseMeta callback', () => {
       'callback failed',
       expect.objectContaining({ scope: 'per-request' }),
     );
+  });
+});
+
+describe('request limiter', () => {
+  const endpoint = 'https://mint.example:3338/cashu/v1/keys';
+  const ok = () => new Response(JSON.stringify({ keysets: [] }), { status: 200 });
+
+  test('runs before each attempt, retries included, and releases after each answer', async () => {
+    const events: string[] = [];
+    let attempts = 0;
+    const fetchImpl = (async () => {
+      events.push('fetch');
+      attempts++;
+      if (attempts === 1) throw new TypeError('socket hang up');
+      return ok();
+    }) as unknown as RequestFetch;
+    const limiter = vi.fn(() => {
+      events.push('limiter');
+      return () => events.push('release');
+    });
+    await request({
+      endpoint,
+      fetch: fetchImpl,
+      limiter,
+      ttl: 1000,
+      cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+    });
+    expect(events).toEqual(['limiter', 'fetch', 'release', 'limiter', 'fetch', 'release']);
+    expect(limiter).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'mint.example:3338', endpoint, method: 'GET' }),
+    );
+  });
+
+  test('a refusal reaches the caller unchanged and is never retried, even as a NetworkError', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const refusal = new NetworkError('over the limit');
+    const limiter = vi.fn(() => {
+      throw refusal;
+    });
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        limiter,
+        ttl: 1000,
+        cached_endpoints: [{ method: 'GET', path: '/v1/keys' }],
+      }),
+    ).rejects.toBe(refusal);
+    await expect(request({ endpoint, fetch: fetchImpl, limiter })).rejects.toBe(refusal);
+    expect(limiter).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    // A thrown non-object passes through too
+    await expect(
+      request({
+        endpoint,
+        fetch: fetchImpl,
+        limiter: () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a limiter may throw anything
+          throw 'busy';
+        },
+      }),
+    ).rejects.toBe('busy');
+  });
+
+  test('time waiting at the limiter does not count against requestTimeout', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const limiter = () => new Promise<void>((resolve) => setTimeout(resolve, 60));
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter, requestTimeout: 30 }),
+    ).resolves.toEqual({
+      keysets: [],
+    });
+  });
+
+  test('releases once on a failed attempt, and a throwing release is contained', async () => {
+    const fetchImpl = (async () =>
+      new Response('nope', { status: 404 })) as unknown as RequestFetch;
+    const release = vi.fn(() => {
+      throw new Error('release broke');
+    });
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter: () => release }),
+    ).rejects.toBeInstanceOf(HttpResponseError);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  test('a global limiter applies to every request, and a per-call limiter wins', async () => {
+    const fetchImpl = (async () => ok()) as unknown as RequestFetch;
+    const globalLimiter = vi.fn();
+    const callLimiter = vi.fn();
+    setGlobalRequestOptions({ limiter: globalLimiter });
+    await request({ endpoint, fetch: fetchImpl });
+    await request({ endpoint, fetch: fetchImpl, limiter: callLimiter });
+    expect(globalLimiter).toHaveBeenCalledTimes(1);
+    expect(callLimiter).toHaveBeenCalledTimes(1);
+  });
+
+  test('an already aborted request is neither limited nor sent', async () => {
+    const fetchImpl = vi.fn(async () => ok()) as unknown as RequestFetch;
+    const limiter = vi.fn();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(
+      request({ endpoint, fetch: fetchImpl, limiter, signal: ac.signal }),
+    ).rejects.toThrow('aborted');
+    expect(limiter).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

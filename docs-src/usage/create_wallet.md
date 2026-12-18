@@ -82,6 +82,20 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 });
 ```
 
+### Keeping under a mint's request limit
+
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
+
+```typescript
+import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
+
+// At most 24 requests per host in any minute; a request with no room waits for one.
+// This replaces earlier global options, so pass them all in one call.
+setGlobalRequestOptions({ limiter: createRequestLimiter({ max: 24, perMs: 60_000 }) });
+```
+
+`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or a different policy per mint, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
+
 ### Transport policy
 
 cashu-ts does not enforce a transport policy. It accepts `http:` mint and identity-provider URLs, follows redirects on bodiless GETs, and does not know which networks are private, because Tor, LAN and local-development mints are legitimate. A server-side consumer that needs such a policy applies it in the fetch it passes in, once, and hands the same fetch to every entry point.
@@ -118,7 +132,9 @@ When ending an application session, cancel any device flow with its `cancel()` h
 
 Pass `outputDataCreator` when you need to replace the default output generation logic, for example to use a platform specific implementation for deterministic secrets.
 
-`OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and P2PK behavior.
+`OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and locked behavior.
+
+A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
 
 > [!CAUTION]
 > The only officially supported and maintained `OutputDataCreator` is the default Noble Curves based implementation exposed by `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, but their compatibility and maintenance are the integrator's responsibility.
@@ -127,25 +143,15 @@ Pass `outputDataCreator` when you need to replace the default output generation 
 import { OutputData, type OutputDataCreator, Wallet } from '@cashu/cashu-ts';
 
 class CustomOutputDataCreator implements OutputDataCreator {
-  createP2PKData(...args: Parameters<OutputDataCreator['createP2PKData']>) {
-    const [p2pk, amount, keyset, customSplit] = args;
-    return OutputData.createP2PKData(p2pk, amount, keyset, customSplit);
-  }
-
-  createSingleP2PKData(...args: Parameters<OutputDataCreator['createSingleP2PKData']>) {
-    const [p2pk, amount, keysetId, eBytes] = args;
-    // Forward eBytes as-is: a SIG_ALL batch relies on every output sharing this key.
-    return OutputData.createSingleP2PKData(p2pk, amount, keysetId, eBytes);
+  createLockedData(...args: Parameters<OutputDataCreator['createLockedData']>) {
+    const [lock, amount, keyset, customSplit] = args;
+    // The keyset picks the encoding: a nutroot secret on v3, NUT-11/14 tags before it.
+    return OutputData.createLockedData(lock, amount, keyset, customSplit);
   }
 
   createRandomData(...args: Parameters<OutputDataCreator['createRandomData']>) {
     const [amount, keyset, customSplit] = args;
     return OutputData.createRandomData(amount, keyset, customSplit);
-  }
-
-  createSingleRandomData(...args: Parameters<OutputDataCreator['createSingleRandomData']>) {
-    const [amount, keysetId] = args;
-    return OutputData.createSingleRandomData(amount, keysetId);
   }
 
   createDeterministicData(...args: Parameters<OutputDataCreator['createDeterministicData']>) {
@@ -175,7 +181,7 @@ The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)
 const wallet = new Wallet('http://localhost:3338', {
   hashToCurve: (secret, keysetId) =>
     isBlsKeyset(keysetId)
-      ? fastBlsHashToCurveHex(new TextEncoder().encode(secret))
+      ? fastBlsHashToCurveHex(hexToBytes(secret)) // a v3 secret is a point: hash its 33 bytes
       : hashToCurveHex(secret, keysetId),
 });
 ```

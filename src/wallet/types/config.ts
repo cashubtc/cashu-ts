@@ -1,10 +1,10 @@
 import { type NutrootLeaf } from '../../crypto/nutroot';
 import { type AmountLike } from '../../model/Amount';
+import { type CashuLockOptions } from '../../model/lock';
 import { type OutputDataFactory, type OutputDataLike } from '../../model/OutputData';
 import type { SerializedBlindedMessage } from '../../model/types/blinded';
-import type { ProofLike } from '../../model/types/proof';
+import type { ProofLike, SpendInfo } from '../../model/types/proof';
 import { type OperationCounters } from '../CounterSource';
-import { type LockOptions } from '../lock';
 
 export type SecretsPolicy = 'auto' | 'deterministic' | 'random';
 
@@ -83,7 +83,9 @@ export interface SharedOutputTypeProps {
  * Configuration for generating blinded message outputs.
  *
  * @remarks
- * A discriminated union based on the `type` field.
+ * A discriminated union based on the `type` field. cashu-ts builds `random`, `deterministic` and
+ * `lock` outputs, and their proofs come back with spend info. You build `factory` and `custom`
+ * outputs: cashu-ts only sanity-checks them, so getting them right is up to you.
  * @example
  *
  *     // Random with custom splits
@@ -115,17 +117,17 @@ export type OutputType =
        * Locked outputs: semantic spending conditions the wallet encodes for the active keyset
        * (NUT-11/14 tags on pre-v3, a nutroot tree on v3).
        *
-       * @see LockOptions
+       * @see CashuLockOptions
        */
       type: 'lock';
-      options: LockOptions;
+      options: CashuLockOptions;
     } & SharedOutputTypeProps)
   | ({
       /**
        * Factory-generated OutputData.
        *
        * @remarks
-       * Outputs count from denominations or basic split.
+       * Outputs count from denominations or basic split. Built by you: see {@link OutputType}.
        * @see OutputDataFactory
        */
       type: 'factory';
@@ -133,7 +135,7 @@ export type OutputType =
     } & SharedOutputTypeProps)
   | {
       /**
-       * Pre-created OutputData, bypassing splitting.
+       * Pre-created OutputData, bypassing splitting. Built by you: see {@link OutputType}.
        */
       type: 'custom';
       data: OutputDataLike[];
@@ -154,7 +156,7 @@ export type OutputType =
  *       send: { type: 'random', denominations: [1, 2] },
  *       keep: { type: 'deterministic', counter: 0 },
  *     };
- *     await wallet.send(3, proofs, config, { includeFees: true });
+ *     await wallet.send(3, proofs, { includeFees: true }, config);
  */
 export interface OutputConfig {
   send: OutputType;
@@ -168,8 +170,8 @@ export type OnCountersReserved = (info: OperationCounters) => void;
  *
  * @remarks
  * Keyed by `secret`, not by input index: selection decides the input order and the caller does not
- * see it before the transaction is built. The wallet supplies the slot keys it holds for the leaf;
- * `extraKeys` and `preimage` are what only the caller can provide.
+ * see it before the transaction is built. The wallet signs with the leaf keys it matches from the
+ * operation's `privkey`; a signer held elsewhere joins through `cosign`.
  */
 export type ScriptPathPlan = {
   /**
@@ -185,10 +187,6 @@ export type ScriptPathPlan = {
    */
   preimage?: string;
   /**
-   * Keys to sign with beyond those the wallet recovers itself, hex.
-   */
-  extraKeys?: string[];
-  /**
    * Co-signer hook for a leaf whose other keys live elsewhere, called once the transaction is fixed
    * and its digest known.
    *
@@ -201,12 +199,13 @@ export type ScriptPathPlan = {
 };
 
 /**
- * One locked mint quote to spend by a script path, for {@link ScriptPathApi.extractMintPackage}.
+ * One locked mint quote to spend by a script path, for {@link ScriptPathApi.createMintPackage}.
  *
  * @remarks
- * A quote carries no spend info, so the wallet that chose its lock key supplies the tree and `K`.
- * Quote locks are not receiver-keyed (NUT-28), so a plan carries no `E`.
- * @experimental Follows the draft signing package NUT; may change before GA.
+ * A quote's lock key is a nutroot secret (NUT-04), but a quote carries no spend info, so the wallet
+ * that chose the key supplies it. `buildNutrootSecret(K, leaves)` makes both: its `secret` is the
+ * quote's lock key and its `spendInfo` goes here.
+ * @experimental Follows the draft signing package NUT; may change in a minor release.
  */
 export type ScriptPathQuotePlan = {
   /**
@@ -214,15 +213,12 @@ export type ScriptPathQuotePlan = {
    */
   quote: string;
   /**
-   * The serialized leaves the quote's lock key commits to, hex.
+   * The lock key's spend info. A script path needs the serialized leaves the key commits to
+   * (`tree`) and the internal key, read as for a proof: `k*G` for a bearer `k`, else `K`.
    */
-  tree: string[];
+  spendInfo: SpendInfo & Required<Pick<SpendInfo, 'tree'>>;
   /**
-   * The internal key `K` the lock key is tweaked from, 33-byte hex.
-   */
-  K: string;
-  /**
-   * Which leaf of `tree` to exercise.
+   * Which leaf of the tree to exercise.
    */
   leafIndex: number;
   /**
@@ -255,7 +251,8 @@ export type SendConfig = {
   privkey?: string | string[];
   scriptPath?: ScriptPathPlan[];
   /**
-   * NUT-14: placed on the witness of every HTLC input whose hashlock it opens, before signing.
+   * Hashlock preimage, 64 hex characters: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose
+   * hash it matches. With prepare and complete, pass it to the complete step too.
    */
   preimage?: string;
   includeFees?: boolean;
@@ -286,7 +283,8 @@ export type ReceiveConfig = {
   privkey?: string | string[];
   scriptPath?: ScriptPathPlan[];
   /**
-   * NUT-14: placed on the witness of every HTLC input whose hashlock it opens, before signing.
+   * Hashlock preimage, 64 hex characters: opens the pre-v3 HTLC inputs and v3 hashlock leaves whose
+   * hash it matches. With prepare and complete, pass it to the complete step too.
    */
   preimage?: string;
   requireDleq?: boolean;
@@ -324,19 +322,18 @@ export type MintProofsConfig = {
   privkey?: string | string[];
   /**
    * Signs a locked quote whose key is not in the page (eg a NIP-07 extension): BIP-340 signature
-   * hex over `request.digest`. Ignored when `privkey` is given. The quote's single signer, unlike a
-   * script path `cosign`, which adds signatures beside the wallet's own. No legacy NUT-20 fallback
-   * signature is produced this way, so the mint must accept the amended message.
+   * hex over `request.digest`. Called only for a quote no `privkey` matches. The quote's single
+   * signer, unlike a script path `cosign`, which adds signatures beside the wallet's own.
    */
   sign?: (request: MintQuoteSignRequest) => Promise<string>;
   /**
-   * Leave a locked v3 quote that no `privkey` or `sign` covers unsigned (`null` in a batch), for
-   * `ScriptPath.extractMintPackage` to fill. Without it, a missing key fails fast. Complete the
-   * preview only after `ScriptPath.mergeMintPackage`: the mint rejects an unsigned locked quote.
+   * By default, prepare throws if a locked quote has no signature. Set this to defer that check, so
+   * cosigners can sign through a signing package (`ScriptPath.createMintPackage`) before you
+   * complete.
    *
-   * @experimental Follows the draft signing package NUT; may change before GA.
+   * @experimental Follows the draft signing package NUT; may change in a minor release.
    */
-  signingPackage?: boolean;
+  deferQuoteSignatures?: boolean;
   proofsWeHave?: Array<Pick<ProofLike, 'amount'>>;
   onCountersReserved?: OnCountersReserved;
   /**
@@ -353,6 +350,11 @@ export type MintProofsConfig = {
 export type MeltProofsConfig = {
   keysetId?: string;
   privkey?: string | string[];
+  /**
+   * The `fee_index` of the chosen fee option, for a quote offering `fee_options` (NUT-30). The
+   * preview carries it to the melt request and to the v3 input digests.
+   */
+  feeIndex?: number;
   scriptPath?: ScriptPathPlan[];
   onCountersReserved?: OnCountersReserved;
   /**
@@ -371,9 +373,18 @@ export type MeltProofsConfig = {
 
 export type CompleteSwapOptions = {
   /**
+   * The private key(s) to sign locked inputs with.
+   */
+  privkey?: string | string[];
+  /**
    * Script path spends for v3 inputs, evaluated when each transaction input digest exists.
    */
   scriptPath?: ScriptPathPlan[];
+  /**
+   * Hashlock preimage, 64 hex characters: goes on each pre-v3 HTLC input it opens, and plans the
+   * hashlock leaf it opens on a v3 input with no plan and no key path key.
+   */
+  preimage?: string;
   /**
    * Aborts the requests this call makes; the call rejects with `CallerAbortError`.
    */
@@ -381,10 +392,15 @@ export type CompleteSwapOptions = {
 };
 
 export type CompleteMeltOptions = {
+  /**
+   * The private key(s) to sign locked inputs with.
+   */
+  privkey?: string | string[];
   preferAsync?: boolean;
   /**
    * Method-specific fields merged into the melt request. Keys that collide with the prepared
-   * request (`quote`, `inputs`, `outputs`, `prefer_async`) are rejected.
+   * request (`quote`, `inputs`, `outputs`, `prefer_async`, `fee_index`) are rejected: pass
+   * `feeIndex` to `prepareMelt`.
    */
   extraPayload?: Record<string, unknown>;
   /**

@@ -16,6 +16,7 @@ import {
   MintOperationError,
   StaleKeysetError,
   UnknownKeysetError,
+  isMintOperationError,
   Amount,
   MeltQuoteState,
   MintQuoteState,
@@ -393,8 +394,8 @@ describe('mint rejection as rotation evidence', () => {
     const err = await wallet.completeSwap(stale).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StaleKeysetError);
     expect((err as StaleKeysetError).repaired).toBe(true);
+    expect((err as StaleKeysetError).code).toBe(12002);
     expect((err as StaleKeysetError).cause).toBeInstanceOf(MintOperationError);
-    expect(((err as StaleKeysetError).cause as MintOperationError).code).toBe(12002);
     expect(counts().keysetsRequests).toBe(1);
     expect(updates).toHaveLength(1); // the refreshed snapshot is worth persisting
     expect(wallet.keyChain.hasKeyset('009a1f293253e41e')).toBe(true);
@@ -415,7 +416,8 @@ describe('mint rejection as rotation evidence', () => {
     const err = await wallet.receive([proofOnA]).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StaleKeysetError);
     expect((err as StaleKeysetError).repaired).toBe(false);
-    expect(((err as StaleKeysetError).cause as MintOperationError).code).toBe(12002);
+    // Still a mint operation error, so a handler keyed on the protocol code needs no unwrapping.
+    expect(isMintOperationError(err) && err.code).toBe(12002);
     expect(counts().keysetsRequests).toBe(0);
     expect(swaps()).toBe(1); // one attempt, and the caller is told not to bother repeating it
   });
@@ -930,6 +932,23 @@ describe('send and melt inputs across a rotation', () => {
     expect(preview.inputs).toHaveLength(2);
     expect(preview.outputData[0].blindedMessage.id).toBe('009a1f293253e41e'); // NUT-08 blanks on the repaired binding
     expect(counts().keysetsRequests).toBe(1);
+  });
+
+  test('prepareMelt can use a refreshed keyset even when the mint dropped the wallet pin', async () => {
+    const wallet = new Wallet(mintUrl, { unit, keysetId: proofOnA.id });
+    await wallet.loadMint();
+    server.use(
+      http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [keysetB] })),
+      http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [keysB] })),
+    );
+
+    // The input triggers a repair. The missing pin must not discard the new keys for change.
+    const preview = await wallet.prepareMelt('bolt11', meltQuote, meltProofsOn(keysetB.id), {
+      keysetId: keysetB.id,
+    });
+    expect(preview.outputData[0].blindedMessage.id).toBe(keysetB.id);
+    expect(wallet.keysetId).toBe(proofOnA.id);
+    expect(wallet.keyChain.hasKeyset(proofOnA.id)).toBe(false);
   });
 
   test('prepareMelt proceeds past a delisted input keyset with a warning', async () => {

@@ -60,20 +60,21 @@ export type WatchOpts = SubscribeOpts & {
 /**
  * Options for {@link WalletEvents.proofStatesStream}.
  */
-export type ProofStatesStreamOpts<P extends ProofLike = Proof> = WatchOpts & {
-  /**
-   * Maximum queued payloads before `drop` applies.
-   */
-  maxBuffer?: number;
-  /**
-   * Overflow strategy when `maxBuffer` is reached. Default 'oldest'.
-   */
-  drop?: 'oldest' | 'newest';
-  /**
-   * Called with each dropped payload.
-   */
-  onDrop?: (payload: ProofState & { proof: P }) => void;
-};
+export type ProofStatesStreamOpts<P extends Pick<ProofLike, 'secret' | 'id'> = Proof> =
+  WatchOpts & {
+    /**
+     * Maximum queued payloads before `drop` applies.
+     */
+    maxBuffer?: number;
+    /**
+     * Overflow strategy when `maxBuffer` is reached. Default 'oldest'.
+     */
+    drop?: 'oldest' | 'newest';
+    /**
+     * Called with each dropped payload.
+     */
+    onDrop?: (payload: ProofState & { proof: P }) => void;
+  };
 
 /**
  * How to poll for what a subscription would push: `fetch` reads the current items, `key` identifies
@@ -749,10 +750,10 @@ export class WalletEvents {
   /**
    * Register a callback to be called whenever a subscribed proof state changes.
    *
-   * Only `secret` is read from each proof to derive the subscription filter; any `ProofLike`-shaped
-   * object (e.g. proofs loaded from storage where `amount` has not yet been normalized to `Amount`)
-   * may be passed without conversion. The original proof object is echoed back on the callback
-   * payload as the inferred input type.
+   * Only `secret` and `id` are read from each proof, as in `checkProofsStates`, so proofs loaded
+   * from storage (where `amount` has not yet been normalized to `Amount`) may be passed without
+   * conversion. The original proof object is echoed back on the callback payload as the inferred
+   * input type.
    *
    * @remarks
    * With `opts.pollMs` the subscription falls back to polling `checkProofsStates`; see
@@ -763,7 +764,7 @@ export class WalletEvents {
    * @param opts Abort signal and polling fallback.
    * @returns A function that cancels the subscription.
    */
-  async proofStateUpdates<T extends ProofLike = Proof>(
+  async proofStateUpdates<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(
     proofs: T[],
     cb: (payload: ProofState & { proof: T }) => void,
     err: (e: Error) => void,
@@ -1034,13 +1035,13 @@ export class WalletEvents {
    * }
    * ```
    *
-   * @param proofs The proofs to subscribe to. Only `secret` is required, so any `ProofLike`-shaped
-   *   object may be passed without first normalizing `amount` to `Amount`.
+   * @param proofs The proofs to subscribe to. Only `secret` and `id` are required, so proofs from
+   *   storage may be passed without first normalizing `amount` to `Amount`.
    * @param opts Optional controls, see {@link ProofStatesStreamOpts}.
    * @returns An async iterable of update payloads. The `proof` field on each payload preserves the
    *   input proof type.
    */
-  proofStatesStream<P extends ProofLike = Proof>(
+  proofStatesStream<P extends Pick<ProofLike, 'secret' | 'id'> = Proof>(
     proofs: P[],
     opts?: ProofStatesStreamOpts<P>,
   ): AsyncIterable<ProofState & { proof: P }> {

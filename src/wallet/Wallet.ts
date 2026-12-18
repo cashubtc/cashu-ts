@@ -9,7 +9,6 @@ import { type AuthProvider } from '../auth/AuthProvider';
 import {
   schnorrSignDigest,
   schnorrVerifyDigest,
-  signMintQuote,
   findSigningKey,
   signP2PKProofs as cryptoSignP2PKProofs,
   hashToCurveHex,
@@ -24,28 +23,20 @@ import {
   attachHTLCPreimage,
   getHTLCWitnessPreimage,
   createSecretAndBlindingFactorDeriver,
-  isV3PointSecret,
+  isNutrootSecret,
 } from '../crypto';
 // Internal transitional fallback — not part of crypto/index.ts
 import { getPubKeyFromPrivKey, isValidSecpPubkey, normalizeSecpPubkey } from '../crypto/curve_secp';
+import { serializeWitnessForMint } from '../crypto/NUT11';
+import { mintQuoteDigest } from '../crypto/NUT20';
 import {
-  p2pkOptionsToPRNut10,
-  p2pkToSpendLeaves,
-  serializeWitnessForMint,
-  type P2PKOptions,
-} from '../crypto/NUT11';
-import { verifyHTLCHash } from '../crypto/NUT14';
-import { mintQuoteDigest, signMintQuoteLegacy } from '../crypto/NUT20';
-import {
-  NUTROOT_LEAF_TYPE,
   NUTROOT_NUMS_KEY,
   type KeyTrialCache,
   keyTrialCache,
-  nutrootLeafTypeHex,
   recoverReceiverKeyedSecretKey,
   verifyNutrootRequestTree,
   verifyNutrootSpendInfo,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from '../crypto/nutroot';
 import { inputsForPayload, meltQuoteOutput } from '../crypto/transcript';
 import { type Logger, NULL_LOGGER, fail, failIf, failIfNullish, safeCallback } from '../logger';
@@ -60,10 +51,11 @@ import {
   UnknownKeysetError,
   isMintOperationError,
 } from '../model/Errors';
+import { lockOptionsOf, lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
-import { nut10ToP2PKOptions, type PaymentRequest } from '../model/PaymentRequest';
+import { type PaymentRequest } from '../model/PaymentRequest';
 import type {
   GetInfoResponse,
   MeltRequest,
@@ -82,7 +74,6 @@ import type {
   MintQuoteOnchainResponse,
   MintQuoteBolt11Request,
   MintQuoteBolt12Request,
-  SpendInfo,
   SwapRequest,
 } from '../model/types';
 import type { SerializedBlindedMessage, SerializedBlindedSignature } from '../model/types/blinded';
@@ -104,6 +95,7 @@ import {
   getDecodedToken,
   getDecodedTokenBinary,
   invoiceHasAmountInHRP,
+  isRecord,
   SEED_BYTES,
   normalizeMeltPreimage,
   normalizeMintUrl,
@@ -114,7 +106,7 @@ import {
   splitAmount,
   sumProofs,
 } from '../utils';
-import { hasLoneSurrogate } from '../utils/bytes';
+import { decodeUtf8Field, hasLoneSurrogate } from '../utils/bytes';
 import { mapInChunks, yieldToEventLoop, YIELD_BUDGET_MS, YIELD_CHUNK_SIZE } from '../utils/chunked';
 import type { ProofVerification, VerifyProofsOptions } from '../utils/verifyProofs';
 
@@ -137,7 +129,7 @@ import {
 } from './CounterSource';
 import { KeyChain } from './KeyChain';
 import { type Keyset } from './Keyset';
-import { lockToNutrootOptions, lockToP2PKOptions } from './lock';
+import { type LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
   assertQuoteLockedTo,
@@ -146,9 +138,18 @@ import {
   createQuoteLockKeyPair,
   dropTransactionWitnesses,
   prepareScriptPathSpends,
+  planHashlockLeaves,
   proofSpendOptions,
   scanQuoteLockKey,
 } from './nutroot';
+import {
+  assertCounterRange,
+  assertCreatorOutputs,
+  assertLockedOutputs,
+  assertSuppliedOutputs,
+  assertSecretIsLock,
+  encodeLockFor,
+} from './outputChecks';
 import { selectProofsRotating, type SelectProofs } from './SelectProofs';
 import {
   type MeltPreview,
@@ -166,7 +167,8 @@ import {
   type MeltProofsResponse,
   type SendResponse,
   type ScriptPathPlan,
-  type SpendOptions,
+  type LeafSpendOption,
+  type ProofSpendOptions,
   type MintQuoteSignRequest,
   type RestoreConfig,
   type BatchRestoreConfig,
@@ -184,8 +186,42 @@ import { WalletOps } from './WalletOps';
 
 const PENDING_KEYSET_ID = '__PENDING__';
 
+// A mint's clock can trail ours: an `after` leaf this recently opened may not be open there yet.
+const AFTER_LEAF_CLOCK_MARGIN_S = 60;
+
 // NUT-20 "Signature for mint request invalid"
 const MINT_QUOTE_SIGNATURE_INVALID_CODE = 20008;
+const BATCH_QUOTES_UNSIGNABLE =
+  'Can not sign locked quotes without private key or sign callback (see recoverQuoteLockKey)';
+
+/**
+ * The complete-step options a one-shot send or receive config implies.
+ */
+function completeSwapOptionsFrom(
+  config?: Pick<SendConfig, 'privkey' | 'scriptPath' | 'preimage'>,
+): CompleteSwapOptions | undefined {
+  const privkey = config?.privkey;
+  const scriptPath = config?.scriptPath?.length ? config.scriptPath : undefined;
+  const preimage = config?.preimage;
+  if (privkey === undefined && !scriptPath && preimage === undefined) return undefined;
+  return {
+    ...(privkey !== undefined && { privkey }),
+    ...(scriptPath && { scriptPath }),
+    ...(preimage !== undefined && { preimage }),
+  };
+}
+
+/**
+ * The complete-step options a one-shot melt config implies.
+ */
+function completeMeltOptionsFrom(
+  config?: Pick<MeltProofsConfig, 'privkey' | 'scriptPath'>,
+): CompleteMeltOptions | undefined {
+  const privkey = config?.privkey;
+  const scriptPath = config?.scriptPath?.length ? config.scriptPath : undefined;
+  if (privkey === undefined && !scriptPath) return undefined;
+  return { ...(privkey !== undefined && { privkey }), ...(scriptPath && { scriptPath }) };
+}
 
 /**
  * True when a proof's DLEQ has all of `e`, `s` and `r`.
@@ -281,7 +317,7 @@ class Wallet {
    *
    * Deterministic secrets, pass `bip39seed` and optionally `secretsPolicy`. Deterministic outputs
    * reserve counters from `counterSource`, or an ephemeral in memory source if not supplied.
-   * `initialCounter` applies only with a supplied `keysetId` and the ephemeral source.
+   * `counterInit` seeds that ephemeral source and is ignored when `counterSource` is supplied.
    *
    * Splitting, `denominationTarget` guides proof splits, default is 3. Override coin selection with
    * `selectProofs` if needed. Logging defaults to a null logger.
@@ -302,11 +338,12 @@ class Wallet {
    *   maintained implementation is the default Noble Curves based behavior exposed by
    *   `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, and
    *   compatibility and maintenance are the integrator's responsibility.
-   * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex; hash
-   *   the secret string as UTF-8, as `hashToCurveHex` does. The keyset id selects the curve (v3
-   *   `02…` ids are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native
-   *   implementation: a restore scan hashes every counter it visits, and the pure JS BLS hash
-   *   dominates that cost. Same support terms as `outputDataCreator`.
+   * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
+   *   `hashToCurveHex` does: hash the secret string as UTF-8, except a v3 secret, which is a point
+   *   in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids are
+   *   BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
+   *   restore scan hashes every counter it visits, and the pure JS BLS hash dominates that cost.
+   *   Same support terms as `outputDataCreator`.
    * @param options.requireSigDleq Fail mint/swap/melt responses when the mint advertises NUT-12
    *   support but omits DLEQ proofs on returned blinded signatures. This is a fail-fast consistency
    *   check, not protection against a malicious mint already consuming inputs or payments.
@@ -353,6 +390,17 @@ class Wallet {
     this._logger = options?.logger ?? NULL_LOGGER; // init early (seed can throw)
     this._selectProofs = options?.selectProofs ?? selectProofsRotating; // vital
     this._outputDataCreator = options?.outputDataCreator ?? new DefaultOutputDataCreator();
+    for (const method of [
+      'createLockedData',
+      'createRandomData',
+      'createDeterministicData',
+      'createSingleDeterministicData',
+    ] as const) {
+      this.failIf(
+        typeof this._outputDataCreator[method] !== 'function',
+        `outputDataCreator must implement ${method}; see the v5 migration guide`,
+      );
+    }
     this._hashToCurve = options?.hashToCurve ?? hashToCurveHex;
     this.mint =
       typeof mint === 'string'
@@ -367,7 +415,8 @@ class Wallet {
     this._unit = options?.unit ?? this._unit;
     this._boundKeysetId = options?.keysetId ?? this._boundKeysetId;
     this._explicitBind = options?.keysetId !== undefined;
-    if (options?.bip39seed) {
+    // Nullish means no seed; any other value must be one, so a falsy stand-in is not skipped.
+    if (options?.bip39seed != null) {
       // failIf forwards this context to the logger, so pass the type, never the seed.
       this.failIf(
         !(options.bip39seed instanceof Uint8Array),
@@ -486,22 +535,25 @@ class Wallet {
    * Must be called before other methods, unless loading from cache (`loadMintFromCache`). With
    * `forceRefresh`, metadata refreshes, held keys are kept, and an auto-bound wallet re-applies
    * cheapest-keyset selection on every refresh; pinned wallets stay pinned.
-   * @param forceRefresh If true, re-fetches data even if the wallet or its `Mint` already holds it.
+   * @param options `true` or `{ forceRefresh: true }` re-fetches data even if the wallet or its
+   *   `Mint` already holds it. `signal` aborts the requests.
    * @throws If fetching mint info, keysets, or keys fails.
    */
-  async loadMint(forceRefresh?: boolean, opts?: AbortOptions): Promise<void> {
-    this.throwIfAborted(opts?.signal);
-    const prevCache = this._keyChain.cache;
+  async loadMint(options?: boolean | (AbortOptions & { forceRefresh?: boolean })): Promise<void> {
+    // An earlier v5 build took the signal as a second argument, which would now be ignored.
+    this.failIf(
+      arguments.length > 1 ||
+        (options != null && typeof options !== 'boolean' && !isRecord(options)),
+      'loadMint takes true or one options object: { forceRefresh, signal }',
+    );
+    const opts = typeof options === 'object' && options !== null ? options : {};
+    const forceRefresh = typeof options === 'boolean' ? options : opts.forceRefresh;
+    this.throwIfAborted(opts.signal);
     const [info] = await Promise.all([
       this.mint.fetchMintInfo({ ...opts, forceRefresh }),
       this._keyChain.init(forceRefresh),
     ]);
-    try {
-      this.finishInit(info);
-    } catch (e) {
-      this._keyChain.loadFromCache(prevCache);
-      throw e;
-    }
+    this.finishInit(info);
   }
 
   /**
@@ -514,7 +566,7 @@ class Wallet {
    * The `cache` argument should usually come from `wallet.keyChain.cache`.
    */
   loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void {
-    // Snapshot the previous keychain so a rejected cache or pin leaves the wallet untouched.
+    // A rejected cache must not make a subsequent loadMint() skip fetching the keysets.
     const prevCache = this._keyChain.cache;
     this._keyChain.loadFromCache(cache);
     try {
@@ -684,7 +736,7 @@ class Wallet {
    * @throws If the keyset is not found, has no keys, or its unit differs from the wallet.
    */
   public getKeyset(id?: string): Keyset {
-    const keyset = this._keyChain.getKeyset(id ?? this.keysetId);
+    const keyset = this._keyChain.getKeyset(id === undefined ? this.keysetId : id);
     this.failIf(keyset.unit !== this._unit, 'Keyset unit does not match wallet unit', {
       keyset: keyset.id,
       unit: keyset.unit,
@@ -927,7 +979,7 @@ class Wallet {
       ) {
         throw e;
       }
-      throw new StaleKeysetError(await this.repairStaleSnapshot(), { cause: e });
+      throw new StaleKeysetError(await this.repairStaleSnapshot(), e);
     }
   }
 
@@ -1293,42 +1345,51 @@ class Wallet {
       );
     }
     let outputData: OutputDataLike[];
+    // What a creator is asked for, worked out before it runs, to check what it returns.
+    const split = () =>
+      splitAmount(
+        outputAmount,
+        keyset.keys,
+        'denominations' in outputType ? outputType.denominations : undefined,
+      );
     switch (outputType.type) {
-      case 'random':
+      case 'random': {
+        const amounts = split();
         outputData = this._outputDataCreator.createRandomData(
           outputAmount,
           keyset,
           outputType.denominations,
         );
+        assertCreatorOutputs('createRandomData', keyset.id, amounts, outputData, this._logger);
         break;
+      }
       case 'deterministic':
         this.failIfNullish(
           this._seed,
           'Deterministic outputs require a seed configured in the wallet',
         );
-        outputData = this._outputDataCreator.createDeterministicData(
-          outputAmount,
-          this._seed,
-          outputType.counter,
-          keyset,
-          outputType.denominations,
-        );
+        {
+          const amounts = split();
+          assertCounterRange(outputType.counter, amounts.length, this._logger);
+          outputData = this._outputDataCreator.createDeterministicData(
+            outputAmount,
+            this._seed,
+            outputType.counter,
+            keyset,
+            outputType.denominations,
+          );
+          const method = 'createDeterministicData';
+          assertCreatorOutputs(method, keyset.id, amounts, outputData, this._logger);
+        }
         break;
       case 'lock':
         // The one place the keyset version is known: semantic lock options encode here, so
         // consumers never pick an encoding. Inexpressible shapes refuse naming the reason.
         // A mint signs a lock blind and reads it only at spend time, so a kind it does not
         // support spends as a bearer proof (NUT-10). v3 keysets enforce locks by construction.
-        if (!isBlsKeyset(keyset.id)) {
-          const info = this.getMintInfo();
-          this.failIf(
-            !info.isSupported(11).supported,
-            'Mint does not support NUT-11: the lock would be spendable by anyone',
-          );
-          this.failIf(
-            outputType.options.hashlock !== undefined && !info.isSupported(14).supported,
-            'Mint does not support NUT-14: the hashlock would be spendable by anyone',
-          );
+        {
+          const [refusal] = this.lockMintRefusals(outputType.options, keyset.id);
+          this.failIf(refusal !== undefined, refusal);
         }
         // Allowed for testing, but the refund path (or anyone, with no refund keys) can spend now.
         if (
@@ -1339,23 +1400,23 @@ class Wallet {
             locktime: outputType.options.locktime,
           });
         }
-        outputData = isBlsKeyset(keyset.id)
-          ? OutputData.createNutrootData(
-              this.listedLeavesOnly(lockToNutrootOptions(outputType.options)),
-              outputAmount,
-              keyset,
-              outputType.denominations,
-            )
-          : this._outputDataCreator.createP2PKData(
-              lockToP2PKOptions(outputType.options),
-              outputAmount,
-              keyset,
-              outputType.denominations,
-            );
+        {
+          const expected = encodeLockFor(outputType.options, keyset.id);
+          const amounts = split();
+          outputData = this._outputDataCreator.createLockedData(
+            outputType.options,
+            outputAmount,
+            keyset,
+            outputType.denominations,
+          );
+          assertCreatorOutputs('createLockedData', keyset.id, amounts, outputData, this._logger);
+          assertLockedOutputs(expected, outputData, this._logger);
+        }
         break;
       case 'factory': {
         const factorySplit = splitAmount(outputAmount, keyset.keys, outputType.denominations);
         outputData = factorySplit.map((a) => outputType.factory(a, keyset));
+        assertSuppliedOutputs('factory', outputData, this._logger);
         break;
       }
       case 'custom': {
@@ -1369,7 +1430,7 @@ class Wallet {
           !customTotal.equals(outputAmount),
           `Custom output data total (${customTotal.toString()}) does not match amount (${outputAmount.toString()})`,
         );
-
+        assertSuppliedOutputs('custom', outputData, this._logger);
         break;
       }
       default: {
@@ -1392,12 +1453,6 @@ class Wallet {
         `Output secret too long at index ${i} (${output.secret.length} bytes), maximum is ${MAX_SECRET_LENGTH}`,
         { index: i },
       );
-      // A random v3 output's key rides to the proof as spend info; mirror it for a custom
-      // factory that set only secretKey, so the proof still carries its own key.
-      const data = output as { secretKey?: Uint8Array; spendInfo?: SpendInfo };
-      if (data.secretKey && !data.spendInfo) {
-        data.spendInfo = { k: bytesToHex(data.secretKey) };
-      }
     }
     return outputData;
   }
@@ -1500,11 +1555,7 @@ class Wallet {
     // Prepare and complete the send
     const txn = await this.prepareSwapToReceive(token, config, outputType);
     // no abort
-    const { keep } = await this.completeSwap(
-      txn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    const { keep } = await this.completeSwap(txn, completeSwapOptionsFrom(config));
     return keep;
   }
 
@@ -1587,7 +1638,7 @@ class Wallet {
     // `requireDleq: true` opts into the stricter "DLEQ must also be present" policy.
     // For v3 (BLS) proofs the single multi-pairing replaces per-proof DLEQ verification.
     const verified = await verifyReceivedProofs(proofs, (id) => this._keyChain.getKeyset(id), {
-      require: requireDleq,
+      requireDleq,
       signal: config?.signal,
     });
     if (verified.invalid.length > 0) throw verified.invalid[0].error;
@@ -1699,7 +1750,7 @@ class Wallet {
    *
    * // With Custom output configuration
    * const customConfig: OutputConfig = {
-   *   send: { type: 'p2pk', options: { kind: 'P2PK', data: '...' } },
+   *   send: { type: 'lock', options: { mainKeys: ['02...'] } },
    *   keep: { type: 'deterministic', counter: 0 },
    * };
    * const customResult = await wallet.send(5, proofs, { includeFees: true }, customConfig);
@@ -1764,7 +1815,7 @@ class Wallet {
       });
       // Plain throws: the catch below falls back to a swap, so none of these is an error.
       const legacy = send.filter((p) => !isBlsKeyset(p.id));
-      if (this.spendOptions(legacy).some((o) => !o.keyPath)) {
+      if (this.spendOptions(legacy).some((o) => !o.canSpendKeyPath)) {
         throw new CTSError('A locked legacy proof requires a swap');
       }
       // Only bearer material can be forwarded to a new holder without a v3 swap.
@@ -1795,11 +1846,7 @@ class Wallet {
       outputConfig,
     );
     // no abort
-    const result = await this.completeSwap(
-      preview,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    const result = await this.completeSwap(preview, completeSwapOptionsFrom(config));
     // One-shot callers never see the split, so keep is the full remainder.
     return { ...result, keep: [...result.keep, ...unselected] };
   }
@@ -1830,7 +1877,7 @@ class Wallet {
    * @param config Optional parameters for the swap.
    * @returns The swap preview, and the proofs it did not select. `unselected` take no part in the
    *   swap: return them to storage, they are not in `completeSwap`'s `keep`.
-   * @throws Throws if the send cannot be completed offline or if funds are insufficient.
+   * @throws If funds are insufficient.
    */
   async prepareSwapToSend(
     amount: AmountLike,
@@ -1961,21 +2008,21 @@ class Wallet {
    * ```
    *
    * @param swapPreview With metadata for swap transaction.
-   * @param privkey The private key(s) for signing.
+   * @param options The `privkey`, script path plans or preimage to sign with, and `signal`.
    * @returns SendResponse with keep/send proofs. `keep` is only what the swap produced.
    * @throws {@link StaleKeysetError} If the mint rejects the outputs' keyset.
    */
   async completeSwap(
     swapPreview: SwapPreview,
-    privkey?: string | string[],
     options?: CompleteSwapOptions,
   ): Promise<SendResponse> {
+    this.failIfPositionalKey(options, arguments.length);
     this.assertPreviewMint(swapPreview);
     const keepOutputs: OutputDataLike[] = swapPreview?.keepOutputs ? swapPreview.keepOutputs : [];
     const sendOutputs: OutputDataLike[] = swapPreview.sendOutputs ? swapPreview.sendOutputs : [];
 
     // Witnesses stay on the preview, so a retry of this object replays the same signatures.
-    const { inputs } = await this.signSwapPreview(swapPreview, privkey, options);
+    const { inputs } = await this.signSwapPreview(swapPreview, options);
     if (!Object.isFrozen(swapPreview)) swapPreview.inputs = inputs;
 
     // Create swap transaction
@@ -2031,42 +2078,54 @@ class Wallet {
    * Signatures are random, so a preview persisted unsigned signs afresh on replay and misses the
    * mint's NUT-19 cache. Persist the signed copy. Inputs that are already signed are left alone.
    * @param swapPreview The preview to sign.
-   * @param privkey The private key(s) for signing. A bearer v3 input needs none.
+   * @param options The `privkey`, script path plans or preimage to sign with. A bearer v3 input
+   *   needs none.
    * @returns The preview with its input witnesses attached.
    */
   async signSwapPreview(
     swapPreview: SwapPreview,
-    privkey?: string | string[],
     options?: CompleteSwapOptions,
   ): Promise<SwapPreview> {
+    this.failIfPositionalKey(options, arguments.length);
+    const privkey = options?.privkey;
     this.throwIfAborted(options?.signal);
     this.failIf(!Array.isArray(swapPreview?.inputs), 'signSwapPreview: preview has no inputs');
     const keepOutputs: OutputDataLike[] = swapPreview.keepOutputs ?? [];
     const sendOutputs: OutputDataLike[] = swapPreview.sendOutputs ?? [];
 
-    // SIG_ALL covers the outputs, so it must see them in the order the payload will carry, which
-    // is what orderOutputsForPayload decides for both.
-    const inputs = privkey
-      ? this.signP2PKProofs(
-          swapPreview.inputs,
-          privkey,
-          orderOutputsForPayload(keepOutputs, sendOutputs).outputData,
-        )
-      : swapPreview.inputs;
+    // Pre-v3 inputs first: an HTLC takes the preimage on its witness, then any signatures.
+    const preimage = options?.preimage;
+    let inputs = swapPreview.inputs;
+    if (preimage !== undefined) inputs = attachHTLCPreimage(inputs, preimage);
+    if (privkey) {
+      // SIG_ALL covers the outputs, so it must see them in the order the payload will carry.
+      const { outputData } = orderOutputsForPayload(keepOutputs, sendOutputs);
+      inputs = this.signP2PKProofs(inputs, privkey, outputData);
+    }
 
     // A signed script path input keeps its witness: planning it again would re-sign, and call any
     // co-signer a second time.
-    const scriptPath = options?.scriptPath?.filter(
+    const scriptPath = (options?.scriptPath ?? []).filter(
       (plan) => !inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id))?.witness,
     );
     const { payload } = this.createSwapTransaction(inputs, keepOutputs, sendOutputs);
     const privkeys = privkey === undefined ? [] : [privkey].flat();
     const cache = keyTrialCache();
+    const keyPathKeys = collectSpendInfoKeys(inputs, privkey, this._logger, cache);
+    if (preimage !== undefined) {
+      // Inputs that already have a way to sign, by secret: a caller's plan or a key path key.
+      const planned = scriptPath.map((plan) => plan.secret);
+      const keyed = keyPathKeys.keys();
+      const skip = new Set([...planned, ...keyed]);
+      scriptPath.push(
+        ...planHashlockLeaves(inputs, preimage, privkeys, skip, this._nutrootState(), cache),
+      );
+    }
     await attachTransactionWitnesses(
       payload,
       undefined,
-      collectSpendInfoKeys(inputs, privkey, this._logger, cache),
-      scriptPath?.length
+      keyPathKeys,
+      scriptPath.length
         ? prepareScriptPathSpends(inputs, scriptPath, privkeys, {
             cache,
             listed: this._mintInfo?.nutrootLeafTypes,
@@ -2181,28 +2240,39 @@ class Wallet {
   }
 
   /**
-   * Payee-side NUT-18 check: do these received proofs pay the request?
+   * Payee-side NUT-18 check: throws unless these received proofs pay the request.
    *
    * @remarks
    * Checks the net amount (after fees), the requested lock, and that this mint may settle the
-   * request; the rules are in `docs-src/usage/payment_requests.md`. Satisfied is not final: receive
+   * request; the rules are in `docs-src/usage/payment_requests.md`. Passing is not final: receive
    * the proofs before treating the payment as settled.
-   * @param expectedAmount - For an amountless request; ignored when the request sets `a`.
-   * @param opts.privkeys - The payee's key(s). Required when the request keys anything to them.
-   * @returns False when the proofs fall short of the amount.
-   * @throws If the request is invalid, this mint cannot settle it, or a proof does not carry the
-   *   requested lock or cannot be spent by the payee.
+   * @param options.expectedAmount - For an amountless request; ignored when the request sets `a`.
+   * @param options.privkey - The payee's key(s). Required when the request keys anything to them.
+   * @throws If the proofs fall short of the amount, the request is invalid, this mint cannot settle
+   *   it, or a proof does not carry the requested lock or cannot be spent by the payee.
    */
-  isPaymentRequestSatisfied(
+  assertPaymentRequestSatisfied(
     pr: PaymentRequest,
-    proofs: Array<Pick<Proof, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
-    expectedAmount?: AmountLike,
-    opts?: { privkeys?: string | string[] },
-  ): boolean {
+    proofs: Array<Pick<ProofLike, 'id' | 'amount' | 'secret' | 'spend_info' | 'p2pk_e'>>,
+    options?: { expectedAmount?: AmountLike; privkey?: string | string[] },
+  ): void {
+    // v4 took the amount third and the key fourth; an `Amount` is an object with a `value`.
+    this.failIf(
+      arguments.length > 3 ||
+        (options != null && (typeof options !== 'object' || 'value' in options)),
+      'expectedAmount is now passed in options: { expectedAmount } (see the v5 migration guide)',
+    );
+    const expectedAmount = options?.expectedAmount;
     const expected =
       pr.amount ?? (expectedAmount !== undefined ? Amount.from(expectedAmount) : undefined);
     if (!expected) {
       throw new CTSError('amountless payment request: pass the expected amount to check against');
+    }
+    // NUT-18: u MUST be set if a or sm is set.
+    if (!pr.unit && (pr.amount !== undefined || pr.supportedMethods?.length)) {
+      throw new CTSError(
+        'invalid payment request: unit (u) is required when an amount (a) or supported methods (sm) are set',
+      );
     }
     if (pr.unit && pr.unit !== this._unit) {
       throw new CTSError(`request unit '${pr.unit}' does not match wallet unit '${this._unit}'`);
@@ -2215,17 +2285,19 @@ class Wallet {
     // checked against its own option.
     const nutrootOption = pr.toNutrootOptions();
     if (nutrootOption || pr.nut10) {
-      const privkeys = this.receiverKeysFor(nutrootOption, opts?.privkeys);
-      const nut10Lock = pr.nut10 ? pr.toP2PKOptions() : undefined;
+      const privkeys = this.receiverKeysFor(nutrootOption, options?.privkey);
+      // NUT-18: each proof follows the option for its keyset, so nut10 is read for a pre-v3 proof.
+      const nut10Lock =
+        pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) ? pr.toP2PKOptions() : undefined;
       this.failIf(
-        !!pr.nut10 && !nut10Lock,
+        !!pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) && !nut10Lock,
         `cannot check the request's nut10 lock kind '${pr.nut10?.kind}'`,
       );
       const cache = keyTrialCache();
       for (const p of proofs) {
         // The keyset alone picks the family: a v3 keyset spends only point secrets.
         if (isBlsKeyset(p.id)) {
-          this.failIf(!isV3PointSecret(p.secret), 'v3 proof: the secret is not a v3 point secret');
+          this.failIf(!isNutrootSecret(p.secret), 'v3 proof: the secret is not a nutroot secret');
           this.failIfNullish(nutrootOption, 'v3 proof: the request carries no nutroot option');
           verifyNutrootRequestTree(nutrootOption, p.spend_info, privkeys, cache);
           verifyNutrootSpendInfo(p.secret, p.spend_info!);
@@ -2233,13 +2305,15 @@ class Wallet {
           continue;
         }
         this.failIfNullish(nut10Lock, 'legacy proof: the request is for v3 proofs only');
-        this.assertNut10Lock(nut10Lock, p.secret);
+        assertSecretIsLock(nut10Lock, p.secret, 'nut10 request', this._logger);
       }
     } else {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
       // to the amount and transfer nothing, while proofs locked to a key the payee holds still pay.
       // `spendOptions` reads only the fields the Pick carries; the cast keeps its signature.
-      for (const { spendable, blockedBy } of this.spendOptions(proofs as Proof[], opts)) {
+      for (const { spendable, blockedBy } of this.spendOptions(proofs as ProofLike[], {
+        privkey: options?.privkey,
+      })) {
         this.failIf(!spendable, `unlocked request: the payee cannot spend a proof (${blockedBy})`);
       }
     }
@@ -2264,26 +2338,62 @@ class Wallet {
       mf = listed ? Amount.zero() : pr.feesFor(this.mint.mintUrl, meltMethods);
     }
     const needed = expected.add(mf).add(this.getFeesForProofs(proofs));
-    return sumProofs(proofs).compareTo(needed) >= 0;
+    const received = sumProofs(proofs);
+    this.failIf(
+      received.compareTo(needed) < 0,
+      `payment falls short: ${received.toString()} received, ${needed.toString()} needed after fees`,
+      { received: received.toString(), needed: needed.toString() },
+    );
   }
 
   /**
-   * Refuses a lock using a leaf type the mint does not list (NUT-10).
+   * What the mint's info rules out for a lock on a keyset, beyond the encoder's own checks.
    *
    * @remarks
-   * A mint treats an unlisted leaf type as unsatisfiable, so that path could never be spent.
+   * A pre-v3 mint signs a lock blind and reads it only at spend time, so a kind it does not support
+   * spends as a bearer proof (NUT-10). A v3 mint treats an unlisted leaf type as unsatisfiable.
+   * @throws If the lock does not encode for a v3 keyset.
    */
-  private listedLeavesOnly(option: ParsedNutrootOption): ParsedNutrootOption {
+  private lockMintRefusals(lock: CashuLockOptions, keysetId: string): string[] {
+    const info = this.getMintInfo();
+    if (!isBlsKeyset(keysetId)) {
+      const refusals: string[] = [];
+      if (!info.isSupported(11).supported) {
+        refusals.push('Mint does not support NUT-11: the lock would be spendable by anyone');
+      }
+      if (lock.hashlock !== undefined && !info.isSupported(14).supported) {
+        refusals.push('Mint does not support NUT-14: the hashlock would be spendable by anyone');
+      }
+      return refusals;
+    }
     // NUT-10: a wallet MUST only build a lock from leaf types the mint lists.
-    const listed = this.getMintInfo().nutrootLeafTypes;
-    const unlisted = (option.leaves ?? []).find(
-      (leaf) => !listed.includes(nutrootLeafTypeHex(NUTROOT_LEAF_TYPE[leaf.type])),
-    );
-    this.failIf(
-      unlisted !== undefined,
-      `Mint does not list the ${unlisted?.type} leaf type (NUT-10): that path of the lock could not be spent`,
-    );
-    return option;
+    const types = new Set((lockToNutrootOptions(lock).leaves ?? []).map((leaf) => leaf.type));
+    return [...types]
+      .filter((type) => !info.supportsNutrootLeaf(type))
+      .map(
+        (type) =>
+          `Mint does not list the ${type} leaf type (NUT-10): that path of the lock could not be spent`,
+      );
+  }
+
+  /**
+   * Throws if this wallet would refuse to build a lock.
+   *
+   * @remarks
+   * Offline. Runs the build's own checks in the build's order, so it throws the error a build
+   * would: the builder's own checks, the keyset, the mint's info (an unlisted leaf type, or NUT-11
+   * or NUT-14 missing on a pre-v3 keyset), then the keyset's lock encoder.
+   * @param keysetId Defaults to the wallet's keyset.
+   * @throws {@link CTSError} The first refusal, or if the wallet has no mint info.
+   */
+  validateLock(lock: CashuLockOptions | LockBuilder, keysetId?: string): void {
+    this.getMintInfo();
+    const options = lockOptionsOf(lock);
+    const { id } = this.getOutputKeyset(keysetId);
+    const [refusal] = this.lockMintRefusals(options, id);
+    if (refusal) throw new CTSError(refusal);
+    const issue = lockEncodeIssue(options, isBlsKeyset(id) ? 'nutroot' : 'p2pk');
+    if (issue) throw issue;
   }
 
   /**
@@ -2296,7 +2406,7 @@ class Wallet {
    * @throws If a receiver-keyed request is checked with no key, or a key is not a 32-byte scalar.
    */
   private receiverKeysFor(
-    option: ParsedNutrootOption | undefined,
+    option: NutrootOptions | undefined,
     privkeys: string | string[] | undefined,
   ): string[] {
     if (!option) return [];
@@ -2305,7 +2415,7 @@ class Wallet {
     const keys = privkeys === undefined ? [] : [privkeys].flat();
     this.failIf(
       keys.length === 0,
-      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as opts.privkeys, the proofs cannot be checked without them`,
+      `${keyed ? 'receiver-keyed' : 'blind-me'} nutroot request: pass the requested key(s) as options.privkey, the proofs cannot be checked without them`,
     );
     const bad = keys.find((k) => {
       if (!/^[0-9a-f]{64}$/i.test(k)) return true;
@@ -2316,7 +2426,7 @@ class Wallet {
         return true;
       }
     });
-    this.failIf(bad !== undefined, 'opts.privkeys must be valid 32-byte hex private keys');
+    this.failIf(bad !== undefined, 'options.privkey must be valid 32-byte hex private keys');
     return keys;
   }
 
@@ -2331,7 +2441,7 @@ class Wallet {
    * @throws If no private key is the receiver key, or none reproduces the proof's secret.
    */
   private assertKeyedToReceiver(
-    option: ParsedNutrootOption,
+    option: NutrootOptions,
     proof: Pick<Proof, 'secret' | 'spend_info'>,
     privkeys: string[],
     cache: KeyTrialCache,
@@ -2341,7 +2451,7 @@ class Wallet {
     const receiverPrivs = privkeys.filter((priv) => cache.pubkey(priv).slice(2) === receiverX);
     this.failIf(
       receiverPrivs.length === 0,
-      'Nutroot request: opts.privkeys holds no key for the requested receiver key',
+      'Nutroot request: options.privkey holds no key for the requested receiver key',
     );
     // `E` is present: verifyNutrootRequestTree rejects a receiver-keyed proof without one.
     const E = proof.spend_info?.E as string;
@@ -2351,37 +2461,6 @@ class Wallet {
         recoverReceiverKeyedSecretKey(proof.secret, E, priv, tree, cache),
       ),
       'Nutroot request: proof is not keyed to the requested receiver key',
-    );
-  }
-
-  /**
-   * Asserts a legacy proof's secret is exactly the lock the request asked for.
-   *
-   * @remarks
-   * Both sides canonicalise through the same NUT-11 builder, so tag order and pubkey form do not
-   * matter but content does: an unrequested `refund`/`locktime` pair is a payer clawback, and an
-   * unlocked bearer secret is no lock at all. The held lock must first pass the spending verifier's
-   * rules, as the builder would otherwise repair a malformed one (eg drop a repeated key).
-   * @throws If the proof is unlocked, or carries a condition other than the requested one.
-   */
-  private assertNut10Lock(requested: P2PKOptions, secret: string): void {
-    let held: string | undefined;
-    try {
-      // Judge as the spending verifier would: canonicalising below repairs some malformed locks.
-      p2pkToSpendLeaves(secret);
-      const [kind, data] = parseSecret(secret);
-      const options = nut10ToP2PKOptions({ kind, data: data.data, tags: data.tags });
-      held = options && JSON.stringify(p2pkOptionsToPRNut10(options));
-    } catch {
-      held = undefined;
-    }
-    this.failIfNullish(
-      held,
-      'nut10 request: proof does not carry a valid NUT-10 lock of the requested kind',
-    );
-    this.failIf(
-      held !== JSON.stringify(p2pkOptionsToPRNut10(requested)),
-      'nut10 request: proof lock is not the requested spending condition',
     );
   }
 
@@ -2413,6 +2492,9 @@ class Wallet {
     const seen = new Set<string>();
     for (const [i, p] of proofs.entries()) {
       // Report the position, never the secret: it is the spending material.
+      this.failIf(typeof p?.secret !== 'string', `Proof at index ${i} needs a secret`, {
+        index: i,
+      });
       this.failIf(
         hasLoneSurrogate(p.secret),
         `Proof secret at index ${i} must be well-formed UTF-16`,
@@ -2559,60 +2641,73 @@ class Wallet {
    *
    * @remarks
    * Offline, and it changes nothing; one result per proof, in input order. It fails closed: a proof
-   * or leaf it cannot read throws. `spendable` is not sole control (see `othersCanSpendAt`). The
+   * or leaf it cannot read throws. `spendable` is not sole control (see `noOtherSpenderUntil`). The
    * full contract is in `docs-src/wallet_ops/spend_locked.md`.
-   * @param opts.privkeys Static keys to trial-match, for receiver-keyed proofs and leaf keys.
+   * @param opts.privkey Static keys to trial-match, for receiver-keyed proofs and leaf keys.
    * @param opts.now Unix seconds to judge locktimes against. Defaults to the current time.
-   * @throws If `proofs` is not an array, or a proof, its lock or a disclosed leaf cannot be read.
+   * @param opts.preimage 64 hex characters. A hashlock leaf it opens is satisfiable once its keys
+   *   are covered, on a pre-v3 HTLC as well.
+   * @throws If `proofs` is not an array, `opts.preimage` is malformed, or a proof, its lock or a
+   *   disclosed leaf cannot be read.
    */
   spendOptions(
-    proofs: Proof[],
-    opts?: { privkeys?: string | string[]; now?: number },
-  ): SpendOptions[] {
+    proofs: ProofLike[],
+    opts?: { privkey?: string | string[]; now?: number; preimage?: string },
+  ): ProofSpendOptions[] {
     this.failIf(!Array.isArray(proofs), 'spendOptions takes an array of proofs');
-    return proofSpendOptions(proofs, opts, this._nutrootState());
+    this.failIf(
+      opts?.preimage !== undefined && !/^[0-9a-f]{64}$/i.test(opts.preimage),
+      'spendOptions: preimage must be 64 hex characters',
+    );
+    return proofSpendOptions(normalizeProofAmounts(proofs), opts, this._nutrootState());
   }
 
   /**
    * Builds script path plans for the v3 proofs the key path cannot spend: first satisfiable leaf
-   * each, else the hashlock leaf a supplied preimage opens, for `ReceiveConfig.scriptPath`.
+   * each, else the hashlock leaf a supplied preimage opens, for the `scriptPath` of a send, receive
+   * or melt.
    *
    * @remarks
    * Skips non-v3 proofs (they sign in receive, not by plan), proofs the key path spends, and proofs
    * with no plannable leaf; ask {@link Wallet.spendOptions | spendOptions} why a missing proof is
    * stuck. A hashlock leaf is never satisfiable on its own: with `opts.preimage` it is planned when
-   * its keys are covered and the preimage opens its hash. Leaf choice is policy: name plans
+   * its keys are covered and the preimage opens its hash. An `after` leaf that opened within the
+   * last minute is used only when no other leaf is satisfiable. Leaf choice is policy: name plans
    * yourself when a later leaf is preferable (eg a cheaper key roster).
-   * @throws If `opts.preimage` is not 64 hex characters.
+   * @throws If `proofs` is not an array, or `opts.preimage` is not 64 hex characters.
    */
   planScriptPaths(
-    proofs: Proof[],
-    opts?: { privkeys?: string | string[]; now?: number; preimage?: string },
+    proofs: ProofLike[],
+    opts?: { privkey?: string | string[]; now?: number; preimage?: string },
   ): ScriptPathPlan[] {
+    this.failIf(!Array.isArray(proofs), 'planScriptPaths takes an array of proofs');
     const preimage = opts?.preimage;
     this.failIf(
       preimage !== undefined && !/^[0-9a-f]{64}$/i.test(preimage),
       'planScriptPaths: preimage must be 64 hex characters',
     );
     const plans: ScriptPathPlan[] = [];
-    const v3 = proofs.filter((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret));
-    const spends = proofSpendOptions(v3, opts, this._nutrootState());
-    for (const [i, proof] of v3.entries()) {
+    const now = opts?.now ?? Math.floor(Date.now() / 1000);
+    const justOpened = (leaf: LeafSpendOption['leaf']) =>
+      leaf.type === 'after' && leaf.time > now - AFTER_LEAF_CLOCK_MARGIN_S;
+    // Lower is better: a hashlock reveals its preimage; a just-opened leaf may still be shut at the mint
+    const cost = (o: LeafSpendOption) =>
+      o.leaf.type === 'hashlock' ? 2 : justOpened(o.leaf) ? 1 : 0;
+    const blsProofs = normalizeProofAmounts(
+      proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret)),
+    );
+    const spends = proofSpendOptions(blsProofs, opts, this._nutrootState());
+    for (const [i, proof] of blsProofs.entries()) {
       const spend = spends[i];
-      if (spend.keyPath) continue;
-      const open = spend.script.find((o) => o.satisfiable);
-      if (open) {
-        plans.push({ secret: proof.secret, leafIndex: open.leafIndex });
-        continue;
-      }
-      if (preimage === undefined) continue;
-      const hashlock = spend.script.find(
-        (o) =>
-          o.blockedBy === 'preimage' &&
-          o.leaf.hash !== undefined &&
-          verifyHTLCHash(preimage, o.leaf.hash),
-      );
-      if (hashlock) plans.push({ secret: proof.secret, leafIndex: hashlock.leafIndex, preimage });
+      if (spend.canSpendKeyPath) continue;
+      const open = spend.script.filter((o) => o.satisfiable).sort((a, b) => cost(a) - cost(b))[0];
+      if (!open) continue;
+      const hashlock = open.leaf.type === 'hashlock';
+      plans.push({
+        secret: proof.secret,
+        leafIndex: open.leafIndex,
+        ...(hashlock && { preimage }),
+      });
     }
     return plans;
   }
@@ -2627,7 +2722,7 @@ class Wallet {
   private _normalizeWitness(proof: Proof): string | undefined {
     if (!proof.witness) return undefined;
     // Nutroot (v3) point secrets carry transaction witnesses (key or script path): keep them.
-    if (isBlsKeyset(proof.id) && isV3PointSecret(proof.secret)) {
+    if (isBlsKeyset(proof.id) && isNutrootSecret(proof.secret)) {
       return typeof proof.witness !== 'string' ? JSON.stringify(proof.witness) : proof.witness;
     }
     const witness =
@@ -2686,6 +2781,11 @@ class Wallet {
   async batchRestore(
     config?: BatchRestoreConfig,
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
+    // v4 took positional numbers; read as options they would silently scan with the defaults.
+    this.failIf(
+      arguments.length > 1 || (config !== undefined && !isRecord(config)),
+      'batchRestore takes one options object (see the v5 migration guide)',
+    );
     const keysetId = config?.keysetId ?? this.keysetId;
     const profile = scanProfile(keysetId);
     // Batches in flight each yield on their own budget, so share one frame budget between them:
@@ -2832,6 +2932,7 @@ class Wallet {
     config?: RestoreConfig,
   ): Promise<{ proofs: Proof[]; lastCounterWithSignature?: number }> {
     this.failIfNullish(this._seed, 'Cashu Wallet must be initialized with a seed to use restore');
+    assertCounterRange(start, count, this._logger);
     const { keysetId } = config || {};
 
     // Ensure we have keys - wallet only loads active keysets by default.
@@ -2851,16 +2952,17 @@ class Wallet {
       this.throwIfAborted(config?.signal);
       if (offset > 0) await yieldToEventLoop();
       this.throwIfAborted(config?.signal);
-      const zeros = Array(Math.min(YIELD_CHUNK_SIZE, count - offset)).fill(0);
-      for (const d of this._outputDataCreator.createDeterministicData(
+      const zeros = Array<number>(Math.min(YIELD_CHUNK_SIZE, count - offset)).fill(0);
+      const chunk = this._outputDataCreator.createDeterministicData(
         0,
         seed,
         start + offset,
         keyset,
         zeros,
-      )) {
-        outputData.push(d);
-      }
+      );
+      // One output per counter: the response is mapped back to counters by position.
+      assertCreatorOutputs('createDeterministicData', keyset.id, zeros, chunk, this._logger);
+      for (const d of chunk) outputData.push(d);
     }
 
     // One request per maxArrayLength outputs, merged so pairing by B_ still covers the whole range
@@ -2988,12 +3090,14 @@ class Wallet {
     // through the output creator, so a custom crypto backend is honoured here as it is in a swap.
     let lastIssued = -1;
     const outputCounters: number[] = [];
+    const secretOf = new Map<number, string>();
     states.forEach((state, i) => {
       if (state.state === CheckStateEnum.SPENT) {
         lastIssued = Math.max(lastIssued, counters[i]);
         return;
       }
       outputCounters.push(counters[i]);
+      secretOf.set(counters[i], secrets[i]);
     });
     // Every counter spent: the range is used but holds nothing, so skip the restore entirely.
     if (outputCounters.length === 0) {
@@ -3001,7 +3105,17 @@ class Wallet {
     }
     const outputs = await mapInChunks(
       outputCounters,
-      (c) => this._outputDataCreator.createSingleDeterministicData(0, seed, c, keyset.id),
+      (c) => {
+        const method = 'createSingleDeterministicData';
+        const output = this._outputDataCreator[method](0, seed, c, keyset.id);
+        assertCreatorOutputs(method, keyset.id, [0], [output], this._logger);
+        // The response maps back to counters by position, so each output must be its counter's.
+        this.failIf(
+          decodeUtf8Field(output.secret) !== secretOf.get(c),
+          `${method} output for counter ${c} does not carry that counter's secret`,
+        );
+        return output;
+      },
       opts,
     );
 
@@ -3103,17 +3217,26 @@ class Wallet {
    * unlocked legacy quote, drop to the generic `createMintQuote()`.
    * @param amount Amount requesting for mint.
    * @param pubkey Public key to lock the quote to.
-   * @param description Optional description for the mint quote.
+   * @param options.description Optional description for the mint quote.
+   * @param options.signal Aborts the request.
    */
   async createMintQuoteBolt11(
     amount: AmountLike,
     pubkey: string,
-    description?: string,
-    opts?: AbortOptions,
+    options?: AbortOptions & { description?: string },
   ): Promise<MintQuoteBolt11Response> {
     this.requireSupport('mint', 'bolt11');
     this.requireMintableKeyset('createMintQuoteBolt11');
     this.failIf(typeof pubkey !== 'string', 'A pubkey is required to lock the mint quote');
+    this.failIf(
+      typeof options === 'string',
+      'The description is now passed in options: { description } (see the v5 migration guide)',
+    );
+    const description = options?.description;
+    this.failIf(
+      description !== undefined && typeof description !== 'string',
+      'description must be a string',
+    );
     const normPubkey = normalizeSecpPubkey(pubkey);
     const mintAmount = this.parseAmount(amount, 'createMintQuoteBolt11');
     // Check if mint supports description for bolt11
@@ -3129,7 +3252,7 @@ class Wallet {
       description: description,
       pubkey: normPubkey,
     };
-    const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, opts);
+    const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, options);
     assertQuoteUnit(res, this.unit, this._logger);
     this.assertBolt11MintQuoteAmount(res, mintAmount);
     assertQuoteLockedTo(res, normPubkey, this._logger);
@@ -3147,9 +3270,6 @@ class Wallet {
    * estimation) that must not pollute the recovery scan, or for a mint that publishes no NUT-06
    * `pubkey` to scope the derivation to.
    * @throws {@link CTSError} On a seeded wallet whose mint publishes no `pubkey`, unless `random`.
-   * @experimental Seed derivation follows draft NUT-13 type `0x04` and draft NUT-06 identity
-   *   scoping and may change before GA; a key derived now may then no longer be found by scan, so
-   *   persist the `privkey` with its quote.
    */
   async createQuoteLockKey(opts?: {
     random?: boolean;
@@ -3176,23 +3296,38 @@ class Wallet {
    * counter. Returns undefined for a pubkey this seed never derived.
    *
    * @remarks
-   * Offline disaster recovery for a lost quote `privkey`; the happy path is persisting the key the
-   * quote response carries. Targeted, not discovery: one HMAC and one point multiply per counter.
-   * Keys are scoped to the mint identity, not a keyset (NUT-13 type `0x04`), so a rotation cannot
-   * strand the key but only this mint's quotes are found. A key found at or past the quote counter
-   * moves the counter past it, reported through `countersReserved`. The scan yields every few
-   * frames; `signal` stops it with `CallerAbortError`.
+   * Offline disaster recovery for a lost quote `privkey`; the happy path is persisting the
+   * `privkey` that `createQuoteLockKey` returns, beside the quote. Targeted, not discovery: one
+   * HMAC and one point multiply per counter. Keys are scoped to the mint identity, not a keyset
+   * (NUT-13 type `0x04`), so a rotation cannot strand the key but only this mint's quotes are
+   * found. A key found at or past the quote counter moves the counter past it, reported through
+   * `countersReserved`. The scan yields every few frames; `signal` stops it with
+   * `CallerAbortError`.
+   * @param options.mintPubkey - Scan under this NUT-06 identity key instead of the mint's current
+   *   one, for a quote created before the mint changed it.
+   * @param options.derivation - `'bip32'` scans the NUT-20 BIP-32 path instead, for a quote locked
+   *   by another wallet on the same seed. This wallet never issues on that path and keeps no
+   *   counter for it.
+   * @param options.minCounter - First counter scanned. Default 0.
+   * @param options.maxCounter - Last counter scanned (inclusive). Defaults to 1024 counters from
+   *   `minCounter`, or 128 past the quote counter if that is further.
    * @throws {@link CTSError} On a seedless wallet, which has nothing to scan, or a mint with no
-   *   NUT-06 `pubkey`.
-   * @experimental The scan follows draft NUT-13 type `0x04` and draft NUT-06 identity scoping and
-   *   may change before GA, so it finds only keys derived under the current scheme.
+   *   NUT-06 `pubkey` when no `mintPubkey` is given.
    */
-  async recoverQuoteLockKey(pubkey: string, options?: AbortOptions): Promise<string | undefined> {
+  async recoverQuoteLockKey(
+    pubkey: string,
+    options?: AbortOptions & {
+      mintPubkey?: string;
+      derivation?: 'hmac' | 'bip32';
+      minCounter?: number;
+      maxCounter?: number;
+    },
+  ): Promise<string | undefined> {
     this.failIf(!this._seed, 'recoverQuoteLockKey requires a seeded wallet');
-    const mintPubkey = this.requireMintIdentity('recoverQuoteLockKey');
-    const found = await scanQuoteLockKey(pubkey, mintPubkey, this._nutrootState(), options?.signal);
-    if (!found) return undefined;
-    const counterKey = quoteCounterKey(mintPubkey);
+    const published = this.getMintInfo().pubkey;
+    const found = await scanQuoteLockKey(pubkey, published, this._nutrootState(), options);
+    if (!found?.counterKey) return found?.privkey;
+    const { counterKey } = found;
     const before = await this.counters.peekNext(counterKey);
     if (found.counter >= before) {
       // The key was handed out before, so the cursor must not hand it out again.
@@ -3249,16 +3384,13 @@ class Wallet {
    * @param options.amount BOLT12 offer amount requesting for mint. If not specified, the offer will
    *   be amountless.
    * @param options.description Description for the mint quote.
+   * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a BOLT12 offer for minting tokens of the
    *   specified amount and unit.
    */
   async createMintQuoteBolt12(
     pubkey: string,
-    options?: {
-      amount?: AmountLike;
-      description?: string;
-      signal?: AbortSignal;
-    },
+    options?: AbortOptions & { amount?: AmountLike; description?: string },
   ): Promise<MintQuoteBolt12Response> {
     this.requireSupport('mint', 'bolt12');
     this.requireMintableKeyset('createMintQuoteBolt12');
@@ -3302,12 +3434,13 @@ class Wallet {
    * requested unit.
    *
    * @param pubkey Public key to lock the quote to. Required for onchain minting.
+   * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a Bitcoin address for minting tokens.
    * @experimental Onchain support follows NUT-30 semantics and may change.
    */
   async createMintQuoteOnchain(
     pubkey: string,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MintQuoteOnchainResponse> {
     this.requireSupport('mint', 'onchain');
     this.requireMintableKeyset('createMintQuoteOnchain');
@@ -3315,7 +3448,7 @@ class Wallet {
     const normPubkey = normalizeSecpPubkey(pubkey);
     const res = await this.mint.createMintQuoteOnchain(
       { unit: this._unit, pubkey: normPubkey },
-      opts,
+      options,
     );
     assertQuoteUnit(res, this.unit, this._logger);
     assertQuoteLockedTo(res, normPubkey, this._logger);
@@ -3606,26 +3739,20 @@ class Wallet {
    * based API or want to persist a replay-safe preview before completion.
    * @param amount Amount to mint.
    * @param quote Bolt12 mint quote.
-   * @param privkey Private key to unlock the quote.
-   * @param config Optional parameters (e.g. keysetId).
+   * @param config The quote's `privkey` or a `sign` callback, plus optional parameters (e.g.
+   *   keysetId).
    * @param outputType Configuration for proof generation. Defaults to wallet.defaultOutputType().
    * @returns Minted proofs.
    */
   async mintProofsBolt12(
     amount: AmountLike,
     quote: MintQuoteBolt12Response,
-    privkey: string,
-    config?: Omit<MintProofsConfig, 'privkey'>,
+    config: MintProofsConfig,
     outputType?: OutputType,
   ): Promise<Proof[]> {
+    this.failIfPositionalPrivkey(config);
     this.requireSupport('mint', 'bolt12');
-    const preview = await this.prepareMint(
-      'bolt12',
-      amount,
-      quote,
-      { ...config, privkey },
-      outputType,
-    );
+    const preview = await this.prepareMint('bolt12', amount, quote, config, outputType);
     return this.completeMint(preview); // no abort
   }
 
@@ -3634,12 +3761,12 @@ class Wallet {
    *
    * @remarks
    * Convenience helper for the onchain flow. Pubkey is always required for onchain mint quotes, so
-   * `privkey` is always needed. Use `prepareMint()` directly when you need the generic method based
-   * API or want to persist a replay-safe preview before completion.
+   * `privkey` or `sign` is always needed. Use `prepareMint()` directly when you need the generic
+   * method based API or want to persist a replay-safe preview before completion.
    * @param amount Amount to mint.
    * @param quote Onchain mint quote.
-   * @param privkey Private key matching the pubkey the quote is locked to.
-   * @param config Optional parameters (e.g. keysetId).
+   * @param config The `privkey` for the pubkey the quote is locked to, or a `sign` callback, plus
+   *   optional parameters (e.g. keysetId).
    * @param outputType Configuration for proof generation. Defaults to wallet.defaultOutputType().
    * @returns Minted proofs.
    * @experimental Onchain support follows NUT-30 semantics and may change.
@@ -3647,19 +3774,23 @@ class Wallet {
   async mintProofsOnchain(
     amount: AmountLike,
     quote: MintQuoteOnchainResponse,
-    privkey: string,
-    config?: Omit<MintProofsConfig, 'privkey'>,
+    config: MintProofsConfig,
     outputType?: OutputType,
   ): Promise<Proof[]> {
+    this.failIfPositionalPrivkey(config);
     this.requireSupport('mint', 'onchain');
-    const preview = await this.prepareMint(
-      'onchain',
-      amount,
-      quote,
-      { ...config, privkey },
-      outputType,
-    );
+    const preview = await this.prepareMint('onchain', amount, quote, config, outputType);
     return this.completeMint(preview); // no abort
+  }
+
+  /**
+   * Refuses a key in the config slot, which is where v4 took it positionally.
+   */
+  private failIfPositionalPrivkey(config: unknown): void {
+    this.failIf(
+      typeof config === 'string',
+      'The quote key is now passed in config: { privkey } (see the v5 migration guide)',
+    );
   }
 
   /**
@@ -3758,12 +3889,11 @@ class Wallet {
     // Sign whenever a privkey or sign callback is provided — quote.pubkey may be absent if only
     // the quote ID was stored, but the caller still needs to produce a NUT-20 signature
     let signature: string | undefined;
-    let legacySignature: string | undefined;
     // The key is caller state, passed in config; nothing is recovered implicitly
     // (recoverQuoteLockKey is the explicit tool for a seeded wallet that lost it).
-    const sign = privkey ? undefined : config?.sign;
+    const sign = config?.sign;
     const quotePubkey = resolvedQuote.pubkey;
-    if (quotePubkey && !(v3 && config?.signingPackage)) {
+    if (quotePubkey && !(v3 && config?.deferQuoteSignatures)) {
       this.failIf(
         !privkey && !sign,
         'Can not sign locked quote without private key or sign callback (see recoverQuoteLockKey)',
@@ -3777,11 +3907,14 @@ class Wallet {
           `prepareMint: multiple privkeys supplied for a quote without pubkey`,
         );
         signingKey = quotePubkey
-          ? findSigningKey(quotePubkey, privkey)
+          ? this.quoteSigningKey(quotePubkey, privkey, !!sign)
           : Array.isArray(privkey)
             ? privkey[0]
             : privkey;
-        this.failIf(!signingKey, 'prepareMint: privkey is empty or correct privkey not provided');
+        this.failIf(
+          !signingKey && !sign,
+          'prepareMint: privkey is empty or correct privkey not provided',
+        );
       }
       const request: MintQuoteSignRequest = {
         digest: new Uint8Array(),
@@ -3815,11 +3948,6 @@ class Wallet {
       }
       if (signingKey) {
         signature = schnorrSignDigest(request.digest, signingKey);
-        // Keep a legacy (pre nuts#375) signature over the same outputs as a fallback for
-        // not-yet-upgraded mints — see completeMint(). Never on v3 keysets.
-        if (!v3) {
-          legacySignature = signMintQuoteLegacy(signingKey, resolvedQuote.quote, blindedMessages);
-        }
       } else {
         signature = await sign!(request);
         // A wrong signer fails here, not at the mint; without a quote pubkey there is nothing
@@ -3837,33 +3965,23 @@ class Wallet {
       quote: resolvedQuote,
       outputData: outputs,
       signature,
-      legacySignature,
       ...this.previewMint(),
     };
   }
 
   /**
-   * Send a mint request, retrying with the legacy NUT-20 signature for legacy mints.
-   *
-   * TODO: Remove this compat shim when legacy message support is dropped.
+   * Runs a mint request, logging the likely cause when the mint refuses the quote signature.
    */
-  private async withLegacyQuoteSigFallback(
-    hasLegacySignature: boolean,
+  private async withQuoteSignatureHint(
     attempt: () => Promise<MintResponse>,
-    retryWithLegacySignature: () => Promise<MintResponse>,
   ): Promise<MintResponse> {
     try {
       return await attempt();
     } catch (e) {
-      if (
-        hasLegacySignature &&
-        isMintOperationError(e) &&
-        e.code === MINT_QUOTE_SIGNATURE_INVALID_CODE
-      ) {
+      if (isMintOperationError(e) && e.code === MINT_QUOTE_SIGNATURE_INVALID_CODE) {
         this._logger.warn(
-          'Mint rejected the amended NUT-20 quote signature (20008); retrying with the legacy message.',
+          'Mint rejected the NUT-20 quote signature (20008). A mint older than Nutshell 0.20.3 or CDK 0.18.0 expects a message cashu-ts no longer signs.',
         );
-        return retryWithLegacySignature();
       }
       throw e;
     }
@@ -3884,20 +4002,15 @@ class Wallet {
     opts?: CompleteMintOptions,
   ): Promise<Proof[]> {
     this.assertPreviewMint(mintPreview);
-    const { quote, outputData, method, signature, legacySignature } = mintPreview;
+    const { quote, outputData, method, signature } = mintPreview;
     this.assertUniqueOutputSecrets(outputData);
     const request: MintRequest = {
       quote: quote.quote,
       outputs: outputsForWire(outputData),
       ...(signature !== undefined ? { signature } : {}),
     };
-    // TODO: Remove legacy message support
     const { signatures } = await this.withStaleKeysetRepair(() =>
-      this.withLegacyQuoteSigFallback(
-        legacySignature !== undefined,
-        () => this.mint.mint(method, request, opts),
-        () => this.mint.mint(method, { ...request, signature: legacySignature }, opts),
-      ),
+      this.withQuoteSignatureHint(() => this.mint.mint(method, request, opts)),
     );
     this.failIf(
       signatures.length !== outputData.length,
@@ -3916,6 +4029,138 @@ class Wallet {
   }
 
   /**
+   * Validates a batch's quotes and reads back, in one request, those that are not a full mint
+   * response (as `prepareMint` does for one quote).
+   */
+  private async resolveBatchMintQuotes<TQuote extends Pick<MintQuoteBaseResponse, 'quote'>>(
+    method: string,
+    entries: Array<{ amount: AmountLike; quote: TQuote & Partial<MintQuoteBaseResponse> }>,
+    signal?: AbortSignal,
+  ): Promise<Array<{ amount: AmountLike; quote: TQuote & Partial<MintQuoteBaseResponse> }>> {
+    const unresolved: string[] = [];
+    for (const entry of entries) {
+      this.failIf(
+        typeof entry.quote !== 'object' || entry.quote === null,
+        `prepareBatchMint: expected a quote object, not a string ID. Pass { quote: id } and the wallet reads it from the mint.`,
+      );
+      this.failIf(
+        typeof entry.quote.quote !== 'string' || entry.quote.quote.length === 0,
+        'prepareBatchMint: every quote needs its id',
+      );
+      if (
+        entry.quote.unit != null &&
+        entry.quote.amount_paid != null &&
+        entry.quote.amount_issued != null
+      ) {
+        assertQuoteUnit(entry.quote, this.unit, this._logger);
+      } else {
+        unresolved.push(entry.quote.quote);
+      }
+    }
+    if (unresolved.length === 0) return entries;
+    const fetched = new Map<string, MintQuoteBaseResponse>();
+    for (const quote of await this.checkMintQuoteBatch<MintQuoteBaseResponse>(
+      method,
+      [...new Set(unresolved)],
+      { signal },
+    )) {
+      assertQuoteUnit(quote, this.unit, this._logger);
+      fetched.set(quote.quote, quote);
+    }
+    // As in prepareMint, the mint's values win and the caller's own fields survive.
+    return entries.map((entry) => {
+      const resolved = fetched.get(entry.quote.quote);
+      return resolved ? { ...entry, quote: { ...entry.quote, ...definedOnly(resolved) } } : entry;
+    });
+  }
+
+  /**
+   * Signs a batch's locked quotes over all its outputs (NUT-29), in quote order.
+   *
+   * @remarks
+   * A quote is signed by the `privkey` that matches its lock key, else by the `sign` callback. An
+   * entry is `null` for an unlocked quote, and for a v3 quote left to a signing package
+   * (`deferQuoteSignatures`).
+   */
+  private async signBatchMintQuotes(
+    quotes: Array<Pick<MintQuoteBaseResponse, 'quote'> & Partial<MintQuoteBaseResponse>>,
+    amounts: Amount[],
+    outputs: SerializedBlindedMessage[],
+    config?: MintProofsConfig,
+  ): Promise<Array<string | null>> {
+    const privkeys = config?.privkey ? [config.privkey].flat() : [];
+    const sign = config?.sign;
+    const v3 = this.mintsOntoV3(outputs);
+    // Only a v3 quote has a signing package to wait for.
+    const defer = v3 && !!config?.deferQuoteSignatures;
+    this.failIf(
+      !defer && privkeys.length === 0 && !sign && quotes.some((q) => q.pubkey),
+      BATCH_QUOTES_UNSIGNABLE,
+    );
+
+    // NUT-10: a v3 batch is one transaction, and each quote signs its own input digest.
+    let transaction: ReturnType<typeof inputsForPayload> | undefined;
+    if (v3) {
+      // NUT-29: every quote of a v3 batch is a signing input, so none may be unlocked.
+      const unlocked = quotes.findIndex((q) => !q.pubkey);
+      this.failIf(
+        unlocked >= 0,
+        `prepareBatchMint: quote #${unlocked + 1} is unlocked; every quote minting onto a v3 keyset must be locked`,
+      );
+      transaction = inputsForPayload({
+        mintQuotes: quotes.map((q, i) => ({
+          quoteId: q.quote,
+          amount: amounts[i],
+          lockKey: q.pubkey!,
+          issued: q.amount_issued!,
+        })),
+        outputs,
+      });
+    }
+
+    const signatures: Array<string | null> = [];
+    for (const [i, quote] of quotes.entries()) {
+      if (!quote.pubkey) {
+        if (privkeys.length > 0) {
+          this._logger.warn(
+            `prepareBatchMint: privkey supplied but quote #${i + 1} has no pubkey; treating as unlocked`,
+          );
+        }
+        signatures.push(null);
+        continue;
+      }
+      const input = transaction?.quotes.get(quote.quote);
+      const request: MintQuoteSignRequest = {
+        digest: input?.digest ?? mintQuoteDigest(quote.quote, outputs),
+        quoteId: quote.quote,
+        outputs,
+        ...(input && {
+          transactionMessage: transaction!.transactionMessage,
+          inputContainer: input.inputContainer,
+        }),
+      };
+      // With nothing else to sign the quote, a key that matches no quote is an error.
+      const key =
+        privkeys.length > 0
+          ? this.quoteSigningKey(quote.pubkey, privkeys, defer || !!sign)
+          : undefined;
+      if (key) {
+        signatures.push(schnorrSignDigest(request.digest, key));
+      } else if (sign) {
+        const signature = await sign(request);
+        this.failIf(
+          !schnorrVerifyDigest(signature, request.digest, quote.pubkey),
+          `prepareBatchMint: the sign callback returned a signature quote #${i + 1}'s pubkey does not verify`,
+        );
+        signatures.push(signature);
+      } else {
+        signatures.push(null);
+      }
+    }
+    return signatures;
+  }
+
+  /**
    * Prepare a batched mint transaction (NUT-29).
    *
    * @remarks
@@ -3926,8 +4171,8 @@ class Wallet {
    * NOTE:
    *
    * - Any quote without a pubkey is considered unlocked. Pass `pubkey` for locked quotes.
-   * - With `config.signingPackage` on a v3 keyset, a locked quote no `privkey` matches gets `null`,
-   *   for `ScriptPath.extractMintPackage` to fill.
+   * - With `config.deferQuoteSignatures` on a v3 keyset, a locked quote no `privkey` matches gets
+   *   `null`, for `ScriptPath.createMintPackage` to fill.
    * - Check all quotes are in the PAID state. If any quote is unpaid, the entire batch will fail.
    *
    * @param method Payment method identifier (e.g., 'bolt11', 'bolt12').
@@ -3955,64 +4200,19 @@ class Wallet {
 
     const { privkey, keysetId, proofsWeHave, onCountersReserved } = config ?? {};
 
-    let resolvedEntries: Array<{
-      amount: AmountLike;
-      quote: TQuote & Partial<MintQuoteBaseResponse>;
-    }> = entries;
-    // Validate every quote, and sort them: as in prepareMint, a mint response is used as given
-    // and anything the caller built is read back, all of those in one request.
-    const unresolved: string[] = [];
-    for (const entry of resolvedEntries) {
-      this.failIf(
-        typeof entry.quote !== 'object' || entry.quote === null,
-        `prepareBatchMint: expected a quote object, not a string ID. Pass { quote: id } and the wallet reads it from the mint.`,
-      );
-      this.failIf(
-        typeof entry.quote.quote !== 'string' || entry.quote.quote.length === 0,
-        'prepareBatchMint: every quote needs its id',
-      );
-      if (
-        entry.quote.unit != null &&
-        entry.quote.amount_paid != null &&
-        entry.quote.amount_issued != null
-      ) {
-        assertQuoteUnit(entry.quote, this.unit, this._logger);
-      } else {
-        unresolved.push(entry.quote.quote);
-      }
-    }
-    if (unresolved.length) {
-      const fetched = new Map<string, MintQuoteBaseResponse>();
-      for (const quote of await this.checkMintQuoteBatch<MintQuoteBaseResponse>(
-        method,
-        [...new Set(unresolved)],
-        { signal: config?.signal },
-      )) {
-        assertQuoteUnit(quote, this.unit, this._logger);
-        fetched.set(quote.quote, quote);
-      }
-      // As in prepareMint, the mint's values win and the caller's own fields survive.
-      resolvedEntries = resolvedEntries.map((entry) => {
-        const resolved = fetched.get(entry.quote.quote);
-        return resolved ? { ...entry, quote: { ...entry.quote, ...definedOnly(resolved) } } : entry;
-      });
-    }
+    const resolvedEntries = await this.resolveBatchMintQuotes(method, entries, config?.signal);
 
     const keyset = this.getOutputKeyset(keysetId);
-    // Keys are caller state, passed in config; findSigningKey matches each locked quote's pubkey.
-    const signingKeys = privkey ? [privkey].flat() : [];
+    // Fail before any counter is reserved. With `deferQuoteSignatures` the check waits for the
+    // outputs, which show whether the batch is v3 (signBatchMintQuotes).
+    this.failIf(
+      !config?.deferQuoteSignatures &&
+        [privkey ?? []].flat().length === 0 &&
+        !config?.sign &&
+        resolvedEntries.some((e) => e.quote.pubkey),
+      BATCH_QUOTES_UNSIGNABLE,
+    );
 
-    // Check locked quotes: require a privkey and verify it can sign
-    const hasLockedQuotes = resolvedEntries.some((e) => e.quote.pubkey);
-    // With config.signingPackage this waits until the outputs show whether the batch is v3.
-    if (hasLockedQuotes && !config?.signingPackage) {
-      this.failIf(
-        signingKeys.length === 0,
-        'Can not sign locked quotes without private key (see recoverQuoteLockKey)',
-      );
-    }
-
-    // Parse amounts and determine keyset
     const amounts = resolvedEntries.map(({ amount, quote }) => {
       const requestedAmount = this.parseAmount(amount, `prepareBatchMint: ${method}`);
       this.failIfNullish(quote.amount_paid, 'prepareBatchMint: quote accounting is unavailable');
@@ -4047,78 +4247,12 @@ class Wallet {
     // Create consolidated output data
     const outputs = this.createOutputData(totalAmount, keyset, mintOT);
     const blindedMessages = outputsForWire(outputs);
-    const v3 = this.mintsOntoV3(blindedMessages);
-
-    // Sign each locked quote over ALL blinded messages (NUT-29).
-    // Unlocked quotes get null. If no quotes are locked, omit signatures entirely.
-    // Each locked quote's pubkey is matched against the provided privkey(s).
-    const signatures: Array<string | null> = [];
-    const legacySignatures: Array<string | null> = []; // Temporary legacy message support
-    let hasSignatures = false;
-    // V3: the batch is one transaction; every locked quote signs its own input
-    // digest over the shared transcript covering all quote inputs (request order)
-    // and all outputs (NUT-10).
-    // Every quote in a v3 batch is a signing input, so an unlocked one has no witness and the
-    // mint must reject the batch (NUT-29). Fail here, before any request is built.
-    if (v3) {
-      const unlocked = resolvedEntries.findIndex((e) => !e.quote.pubkey);
-      this.failIf(
-        unlocked >= 0,
-        `prepareBatchMint: quote #${unlocked + 1} is unlocked; every quote minting onto a v3 keyset must be locked`,
-      );
-    }
-    const v3BatchDigests = v3
-      ? inputsForPayload({
-          // Each quote input commits its quote_amounts entry (NUT-29).
-          mintQuotes: resolvedEntries.map((e, i) => ({
-            quoteId: e.quote.quote,
-            amount: amounts[i],
-            lockKey: e.quote.pubkey!,
-            issued: e.quote.amount_issued!,
-          })),
-          outputs: blindedMessages,
-        }).quotes
-      : undefined;
-    const deferUnmatched = !!config?.signingPackage && v3;
-    this.failIf(
-      hasLockedQuotes && !!config?.signingPackage && !v3 && signingKeys.length === 0,
-      'Can not sign locked quotes without private key (see recoverQuoteLockKey)',
+    const signatures = await this.signBatchMintQuotes(
+      resolvedEntries.map((e) => e.quote),
+      amounts,
+      blindedMessages,
+      config,
     );
-    const signerXOnly = signingKeys.map((key) =>
-      bytesToHex(getPubKeyFromPrivKey(hexToBytes(key))).slice(2),
-    );
-    // A quote no key matches is left for its signing package (config.signingPackage).
-    const keyForQuote = (pubkey: string): string | undefined =>
-      deferUnmatched && !signerXOnly.includes(pubkey.toLowerCase().slice(2))
-        ? undefined
-        : findSigningKey(pubkey, signingKeys);
-    for (const [i, entry] of resolvedEntries.entries()) {
-      const quotePubkey = entry.quote.pubkey;
-      const signingKey =
-        quotePubkey && signingKeys.length > 0 ? keyForQuote(quotePubkey) : undefined;
-      if (quotePubkey && signingKey) {
-        if (v3BatchDigests) {
-          signatures.push(
-            schnorrSignDigest(v3BatchDigests.get(entry.quote.quote)!.digest, signingKey),
-          );
-          legacySignatures.push(null);
-        } else {
-          signatures.push(signMintQuote(signingKey, entry.quote.quote, blindedMessages));
-          legacySignatures.push(
-            signMintQuoteLegacy(signingKey, entry.quote.quote, blindedMessages),
-          );
-        }
-        hasSignatures = true;
-      } else {
-        if (privkey && !quotePubkey) {
-          this._logger.warn(
-            `prepareBatchMint: privkey supplied but quote #${i + 1} has no pubkey; treating as unlocked`,
-          );
-        }
-        signatures.push(null);
-        legacySignatures.push(null);
-      }
-    }
 
     this.throwIfAborted(config?.signal);
     return {
@@ -4126,8 +4260,8 @@ class Wallet {
       quotes: resolvedEntries.map((e) => e.quote),
       amounts,
       outputData: outputs,
-      // A v3 batch has no legacy message to fall back to.
-      ...(hasSignatures ? { signatures, ...(!v3 && { legacySignatures }) } : {}),
+      // Omitted when no quote is signed here.
+      ...(signatures.some((sig) => sig !== null) && { signatures }),
       ...this.previewMint(),
     };
   }
@@ -4147,7 +4281,7 @@ class Wallet {
     opts?: CompleteMintOptions,
   ): Promise<Proof[]> {
     this.assertPreviewMint(batchPreview);
-    const { method, quotes, amounts, outputData, signatures, legacySignatures } = batchPreview;
+    const { method, quotes, amounts, outputData, signatures } = batchPreview;
     this.assertUniqueOutputSecrets(outputData);
     const request: BatchMintRequest = {
       quotes: quotes.map((q) => q.quote),
@@ -4155,13 +4289,8 @@ class Wallet {
       outputs: outputsForWire(outputData),
       ...(signatures ? { signatures } : {}),
     };
-    // TODO: Remove legacy message support
     const { signatures: sigs } = await this.withStaleKeysetRepair(() =>
-      this.withLegacyQuoteSigFallback(
-        legacySignatures !== undefined,
-        () => this.mint.mintBatch(method, request, opts),
-        () => this.mint.mintBatch(method, { ...request, signatures: legacySignatures! }, opts),
-      ),
+      this.withQuoteSignatureHint(() => this.mint.mintBatch(method, request, opts)),
     );
     this.failIf(
       sigs.length !== outputData.length,
@@ -4251,21 +4380,36 @@ class Wallet {
   }
 
   /**
+   * Refuses the v4 call shape, where the millisat amount was the second argument.
+   *
+   * @remarks
+   * An `Amount`, or a structured clone of one, is an object with a `value`.
+   */
+  private requireMeltQuoteOptions(options: unknown): void {
+    this.failIf(
+      options != null && (typeof options !== 'object' || 'value' in options),
+      'amountMsat is now passed in options: { amountMsat } (see the v5 migration guide)',
+    );
+  }
+
+  /**
    * Requests a melt quote from the mint. Response returns amount and fees for a given unit in order
    * to pay a Lightning invoice.
    *
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param amountMsat Optional amount in millisatoshis to attach for amountless invoices, must not
-   *   be provided for invoices that already encode an amount.
+   * @param options.amountMsat Amount in millisatoshis for an amountless invoice. Must be omitted
+   *   for an invoice that already encodes an amount.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
    */
   async createMeltQuoteBolt11(
     invoice: string,
-    amountMsat?: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions & { amountMsat?: AmountLike },
   ): Promise<MeltQuoteBolt11Response> {
     this.requireSupport('melt', 'bolt11');
+    this.requireMeltQuoteOptions(options);
+    const amountMsat = options?.amountMsat;
     const normalizedAmountMsat =
       amountMsat !== undefined ? this.parseAmount(amountMsat, 'createMeltQuoteBolt11') : undefined;
 
@@ -4292,7 +4436,7 @@ class Wallet {
           }
         : {}),
     };
-    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, opts);
+    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, options);
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     let expectedMsat: AmountLike | null = null;
     try {
@@ -4312,17 +4456,19 @@ class Wallet {
    * to pay a BOLT12 offer.
    *
    * @param offer BOLT12 offer that needs to get a fee estimate.
-   * @param amountMsat Amount in millisatoshis for amount-less offers. If this is defined and the
-   *   offer has an amount, they **MUST** be equal.
+   * @param options.amountMsat Amount in millisatoshis for an amount-less offer. A quote above it,
+   *   after rounding up to the wallet unit, is refused.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the offer with an amount and fee
    *   reserve.
    */
   async createMeltQuoteBolt12(
     offer: string,
-    amountMsat?: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions & { amountMsat?: AmountLike },
   ): Promise<MeltQuoteBolt12Response> {
     this.requireSupport('melt', 'bolt12');
+    this.requireMeltQuoteOptions(options);
+    const amountMsat = options?.amountMsat;
     const normalizedAmountMsat =
       amountMsat !== undefined ? this.parseAmount(amountMsat, 'createMeltQuoteBolt12') : undefined;
     const meltQuote = await this.mint.createMeltQuoteBolt12(
@@ -4337,7 +4483,7 @@ class Wallet {
             }
           : undefined,
       },
-      opts,
+      options,
     );
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     // The offer itself is opaque here, so only an explicit caller amount bounds the quote.
@@ -4350,13 +4496,14 @@ class Wallet {
    *
    * @param address Bitcoin address to send to.
    * @param amount Amount to melt.
+   * @param options.signal Aborts the request.
    * @returns Melt quote with fee options.
    * @experimental Onchain support follows NUT-30 semantics and may change.
    */
   async createMeltQuoteOnchain(
     address: string,
     amount: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MeltQuoteOnchainResponse> {
     this.requireSupport('melt', 'onchain');
     const normalizedAmount = this.parseAmount(amount, 'createMeltQuoteOnchain');
@@ -4366,7 +4513,7 @@ class Wallet {
         request: address,
         amount: normalizedAmount,
       },
-      opts,
+      options,
     );
     assertQuoteUnit(quote, this.unit, this._logger);
     // Onchain amounts are already in the wallet unit, so the quote must match exactly.
@@ -4383,7 +4530,9 @@ class Wallet {
    * @remarks
    * Uses NUT-15 Partial multi-path payments for BOLT11.
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param partialAmount The partial amount of the invoice's total to be paid by this instance.
+   * @param millisatPartialAmount The partial amount of the invoice's total to be paid by this
+   *   instance, in millisatoshis.
+   * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
    * @see https://github.com/cashubtc/nuts/blob/main/15.md
@@ -4391,7 +4540,7 @@ class Wallet {
   async createMultiPathMeltQuote(
     invoice: string,
     millisatPartialAmount: AmountLike,
-    opts?: AbortOptions,
+    options?: AbortOptions,
   ): Promise<MeltQuoteBolt11Response> {
     const normalizedMillisatPartialAmount = this.parseAmount(
       millisatPartialAmount,
@@ -4408,7 +4557,7 @@ class Wallet {
       request: invoice,
       options: { mpp: { amount: normalizedMillisatPartialAmount } },
     };
-    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, opts);
+    const meltQuote = await this.mint.createMeltQuoteBolt11(meltQuotePayload, options);
     assertQuoteUnit(meltQuote, this.unit, this._logger);
     // A partial quote is bounded by the caller's own millisat share, not the invoice total.
     this.assertBolt11MeltQuoteAmount(meltQuote, normalizedMillisatPartialAmount);
@@ -4528,11 +4677,7 @@ class Wallet {
   ): Promise<MeltProofsResponse<TQuote>> {
     const meltTxn = await this.prepareMelt(method, meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<TQuote>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<TQuote>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4556,11 +4701,7 @@ class Wallet {
     this.requireSupport('melt', 'bolt11');
     const meltTxn = await this.prepareMelt('bolt11', meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<MeltQuoteBolt11Response>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<MeltQuoteBolt11Response>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4584,11 +4725,7 @@ class Wallet {
     this.requireSupport('melt', 'bolt12');
     const meltTxn = await this.prepareMelt('bolt12', meltQuote, proofsToSend, config, outputType);
     // no abort
-    return this.completeMelt<MeltQuoteBolt12Response>(
-      meltTxn,
-      config?.privkey,
-      config?.scriptPath?.length ? { scriptPath: config.scriptPath } : undefined,
-    );
+    return this.completeMelt<MeltQuoteBolt12Response>(meltTxn, completeMeltOptionsFrom(config));
   }
 
   /**
@@ -4604,7 +4741,8 @@ class Wallet {
    * @param meltQuote The onchain melt quote.
    * @param proofsToSend Proofs to melt.
    * @param feeIndex Selected `fee_index` value from `meltQuote.fee_options`.
-   * @param config Optional parameters (e.g. privkey for P2PK proofs, keysetId).
+   * @param config Optional parameters (e.g. privkey for P2PK proofs, keysetId). The `feeIndex`
+   *   argument is the one used.
    * @returns MeltProofsResponse with quote, any immediate change, and `outputData` for
    *   deferred-change reconstruction.
    * @experimental Onchain support follows NUT-30 semantics and may change.
@@ -4613,7 +4751,7 @@ class Wallet {
     meltQuote: MeltQuoteOnchainResponse,
     proofsToSend: ProofLike[],
     feeIndex: number,
-    config?: MeltProofsConfig,
+    config?: Omit<MeltProofsConfig, 'feeIndex'>,
   ): Promise<MeltProofsResponse<MeltQuoteOnchainResponse>> {
     this.requireSupport('melt', 'onchain');
     assertQuoteUnit(meltQuote, this.unit, this._logger);
@@ -4636,7 +4774,8 @@ class Wallet {
     // Ensure we have enough proofs
     const inputFee = this.getFeesForProofs(normalizedProofs);
     const sendAmount = sumProofs(normalizedProofs);
-    const totalRequired = meltQuote.amount.add(feeOption.fee_reserve).add(inputFee);
+    // A quote revived from JSON carries its amounts as strings.
+    const totalRequired = Amount.from(meltQuote.amount).add(feeOption.fee_reserve).add(inputFee);
     this.failIf(sendAmount.lessThan(totalRequired), 'Not enough proofs to cover amount + fee', {
       sendAmount: sendAmount.toString(),
       totalRequired: totalRequired.toString(),
@@ -4645,12 +4784,15 @@ class Wallet {
       inputFee: inputFee.toString(),
     });
     // Perform melt
-    const meltTxn = await this.prepareMelt('onchain', meltQuote, normalizedProofs, config);
-    // no abort
-    const response = await this.completeMelt<MeltQuoteOnchainResponse>(meltTxn, config?.privkey, {
-      extraPayload: { fee_index: feeIndex },
-      ...(config?.scriptPath?.length && { scriptPath: config.scriptPath }),
+    const meltTxn = await this.prepareMelt('onchain', meltQuote, normalizedProofs, {
+      ...config,
+      feeIndex,
     });
+    // no abort
+    const response = await this.completeMelt<MeltQuoteOnchainResponse>(
+      meltTxn,
+      completeMeltOptionsFrom(config),
+    );
     return response;
   }
 
@@ -4699,12 +4841,21 @@ class Wallet {
     }
     assertQuoteUnit(resolvedQuote, this.unit, this._logger);
     outputType = outputType ?? this.defaultOutputType(); // Fallback to policy
-    const { keysetId, onCountersReserved, nut08Change = true } = config || {};
+    const { keysetId, onCountersReserved, nut08Change = true, feeIndex } = config || {};
+    // NUT-30: a quote with fee options needs the chosen fee_index, and only such a quote takes one.
+    const feeOptions = (resolvedQuote as Partial<MeltQuoteOnchainResponse>).fee_options;
+    if (feeOptions?.length || feeIndex !== undefined) {
+      this.failIf(
+        !feeOptions?.some((o) => o.fee_index === feeIndex),
+        'feeIndex must match a fee option of the melt quote',
+        { feeIndex, feeOptions: feeOptions?.map((o) => o.fee_index) },
+      );
+    }
 
     // Rotation evidence check: repair the snapshot so the output binding is current.
-    // bolt11/bolt12 melts never consult the input keyset (no keys, no fee metadata), so an
-    // id the mint delisted but still honors must not block the withdrawal: proceed and let
-    // the mint judge. Strict mode still refuses; so do non-keyset errors.
+    // Whatever the method, nothing here consults the input keyset (no keys, no fee metadata),
+    // so an id the mint delisted but still honors must not block the withdrawal: proceed and
+    // let the mint judge. Strict mode still refuses; so do non-keyset errors.
     try {
       await this._ensureOperableKeysets(
         proofsToSend.map((p) => p.id),
@@ -4741,6 +4892,7 @@ class Wallet {
     if (outputType.type === 'custom') {
       outputData = outputType.data;
       outputsForWire(outputData); // refuse a bad B_ before the preview exists, as createOutputData does
+      assertSuppliedOutputs('custom', outputData, this._logger);
     }
 
     // Create NUT-08 blanks for return of melt change (if supported)
@@ -4795,11 +4947,41 @@ class Wallet {
       inputs: normalizedProofs,
       outputData,
       quote: resolvedQuote,
+      ...(feeIndex !== undefined && { feeIndex }),
       ...this.previewMint(),
     };
 
     this.throwIfAborted(config?.signal);
     return meltPreview;
+  }
+
+  /**
+   * The private key that signs for a quote's lock key. With `optional`, undefined when none
+   * matches, so a `sign` callback can take the quote.
+   */
+  private quoteSigningKey(
+    pubkey: string,
+    privkeys: string | string[],
+    optional: boolean,
+  ): string | undefined {
+    try {
+      return findSigningKey(pubkey, privkeys);
+    } catch (e) {
+      // findSigningKey reports no match as a CTSError; a malformed key still throws.
+      if (!optional || !(e instanceof CTSError)) throw e;
+      return undefined;
+    }
+  }
+
+  /**
+   * Refuses a key in the options slot, which is where v4 took it positionally, and anything after
+   * the options, which would be ignored.
+   */
+  private failIfPositionalKey(options: unknown, argCount: number): void {
+    this.failIf(
+      typeof options === 'string' || Array.isArray(options) || argCount > 2,
+      'The signing key is now passed in options: { privkey } (see the v5 migration guide)',
+    );
   }
 
   /**
@@ -4829,8 +5011,8 @@ class Wallet {
    * Use with a `MeltPreview` returned from `prepareMelt()`. This method lets you sign P2PK locked
    * proofs before melting. If the payment is pending or unpaid, the change array will be empty.
    * @param meltPreview The preview from prepareMelt().
-   * @param privkey The private key(s) for signing.
-   * @param options Optional override to request NUT-06 asynchronous melt or method-specific fields.
+   * @param options The `privkey` or script path plans to sign with, plus NUT-06 asynchronous melt
+   *   and method-specific fields.
    * @returns Updated MeltProofsResponse.
    * @throws If melt fails or signatures don't match output count.
    * @throws {@link StaleKeysetError} If the mint rejects the outputs' keyset.
@@ -4839,10 +5021,11 @@ class Wallet {
    */
   async completeMelt<TQuote extends Pick<MeltQuoteBaseResponse, 'quote'> = MeltQuoteBaseResponse>(
     meltPreview: MeltPreview<TQuote>,
-    privkey?: string | string[],
     options?: CompleteMeltOptions,
   ): Promise<MeltProofsResponse<TQuote>> {
+    this.failIfPositionalKey(options, arguments.length);
     const completeOptions: CompleteMeltOptions = options ?? {};
+    const privkey = completeOptions.privkey;
     this.failIfMeltRevealsPreimage(meltPreview.inputs, completeOptions);
 
     this.assertPreviewMint(meltPreview);
@@ -4865,7 +5048,7 @@ class Wallet {
     const extra = completeOptions.extraPayload;
     if (extra) {
       // Object.keys mirrors what the spread below copies (own enumerable keys).
-      const owned = ['quote', 'inputs', 'outputs', 'prefer_async'];
+      const owned = ['quote', 'inputs', 'outputs', 'prefer_async', 'fee_index'];
       const reserved = Object.keys(extra).filter((k) => owned.includes(k));
       this.failIf(reserved.length > 0, 'extraPayload cannot override reserved melt fields', {
         reserved,
@@ -4876,20 +5059,21 @@ class Wallet {
       inputs,
       outputs,
       ...(completeOptions.preferAsync ? { prefer_async: true } : {}),
+      ...(meltPreview.feeIndex !== undefined && { fee_index: meltPreview.feeIndex }),
       ...extra,
     };
 
     // Attach nutroot transaction witnesses (v3 keysets). The digest binds the melt output's
     // amount (quote amount plus the selected fee reserve) and any selected fee index, so a slim
     // quote object cannot sign v3 inputs: fail fast rather than send them unsigned.
-    if (inputs.some((p) => isBlsKeyset(p.id) && isV3PointSecret(p.secret))) {
+    if (inputs.some((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret))) {
       const quoteAmount =
         'amount' in meltPreview.quote ? (meltPreview.quote.amount as AmountLike) : undefined;
       this.failIfNullish(
         quoteAmount,
         'melting v3 inputs needs the melt quote amount; pass the full quote object',
       );
-      const feeIndex = typeof extra?.fee_index === 'number' ? extra.fee_index : undefined;
+      const feeIndex = meltPreview.feeIndex;
       const cache = keyTrialCache();
       await attachTransactionWitnesses(
         meltPayload,
@@ -5054,6 +5238,14 @@ class Wallet {
     proofs: Array<Pick<ProofLike, 'secret' | 'id'>>,
     opts?: AbortOptions & { budgetMs?: number },
   ): Promise<ProofState[]> {
+    this.failIf(!Array.isArray(proofs), 'checkProofsStates takes an array of proofs');
+    proofs.forEach((p, i) => {
+      this.failIf(
+        typeof p?.secret !== 'string' || typeof p.id !== 'string',
+        `Proof at index ${i} needs its secret and keyset id`,
+        { index: i },
+      );
+    });
     const Ys = await mapInChunks(proofs, (p) => this.computeY(p.secret, p.id), {
       signal: opts?.signal,
       budgetMs: opts?.budgetMs,
@@ -5124,11 +5316,11 @@ class Wallet {
    *
    * @remarks
    * Returns the same type you supply, eg: pass `MyProof[]` in, get `MyProof[]` back.
-   * @param proofs Accepts {@link ProofLike} so proofs from storage work without conversion. Only the
-   *   `secret` field is used for the state check; amounts are passed through as-is.
+   * @param proofs Proofs from storage work without conversion: only `secret` and `id` are used for
+   *   the state check, and everything else is passed through as-is.
    * @returns An object with arrays of proofs grouped by CheckStateEnum state.
    */
-  async groupProofsByState<T extends ProofLike = Proof>(
+  async groupProofsByState<T extends Pick<ProofLike, 'secret' | 'id'> = Proof>(
     proofs: T[],
   ): Promise<{ unspent: T[]; pending: T[]; spent: T[] }> {
     const states: ProofState[] = await this.checkProofsStates(proofs);

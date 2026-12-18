@@ -2,6 +2,8 @@ import { test, describe, expect } from 'vitest';
 
 import {
   LockBuilder,
+  type CashuLockOptions,
+  type LockFamily,
   lockToP2PKOptions,
   parseNutrootLeafHex,
   PaymentRequest,
@@ -133,12 +135,12 @@ describe('PaymentRequestBuilder', () => {
     expect(pr.getTransport(PaymentRequestTransportType.NOSTR)?.tags).toEqual([['n', '17', '04']]);
   });
 
-  test('lock() accepts a LockBuilder and semantic LockOptions directly', () => {
+  test('lock() accepts a LockBuilder and semantic CashuLockOptions directly', () => {
     const viaBuilder = new PaymentRequestBuilder()
       .lock(new LockBuilder().addMainPubkey(PUBKEY))
       .build();
-    expect(viaBuilder.nut10?.kind).toBe('P2PK');
-    expect(viaBuilder.nut10?.data).toBe(PUBKEY);
+    expect(viaBuilder.nutroot).toEqual({ receiverKey: PUBKEY });
+    expect(viaBuilder.nut10).toEqual({ kind: 'P2PK', data: PUBKEY });
 
     const viaOptions = new PaymentRequestBuilder()
       .lock({ mainKeys: [PUBKEY, PUBKEY2], requiredMainSignatures: 2 })
@@ -146,86 +148,115 @@ describe('PaymentRequestBuilder', () => {
     expect(viaOptions.nut10?.data).toBe(PUBKEY);
     expect(viaOptions.nut10?.tags).toContainEqual(['pubkeys', PUBKEY2]);
     expect(viaOptions.nut10?.tags).toContainEqual(['n_sigs', '2']);
+    expect(viaOptions.nutroot?.leaves).toHaveLength(1);
   });
 
-  test('lock() emits both encodings when both can express the condition', () => {
-    const pr = new PaymentRequestBuilder().lock({ mainKeys: [PUBKEY] }).build();
-    expect(pr.nut10?.kind).toBe('P2PK');
-    expect(pr.nut10?.data).toBe(PUBKEY);
-    expect(pr.nutroot?.receiverKey).toBe(PUBKEY);
+  test('lock() writes both options by default, and one with only', () => {
+    const lock = { mainKeys: [PUBKEY], locktime: 2085000000, refundKeys: [PUBKEY2] };
+    const both = new PaymentRequestBuilder().lock(lock).build();
+    expect(both.nutroot?.receiverKey).toBe(PUBKEY);
+    expect(parseNutrootLeafHex(both.nutroot!.leaves![0])).toEqual({
+      type: 'after',
+      n: 1,
+      time: 2085000001, // the leaf opens at its time, the tag after it
+      keys: [PUBKEY2],
+    });
+    expect(both.nut10?.data).toBe(PUBKEY);
+    expect(both.nut10?.tags).toContainEqual(['locktime', '2085000000']);
+    expect(both.nut10?.tags).toContainEqual(['refund', PUBKEY2]);
+
+    const modern = new PaymentRequestBuilder().lock(lock, { only: 'nutroot' }).build();
+    expect(modern.nutroot).toEqual(both.nutroot);
+    expect(modern.nut10).toBeUndefined();
+
+    const legacy = new PaymentRequestBuilder().lock(lock, { only: 'p2pk' }).build();
+    expect(legacy.nut10).toEqual(both.nut10);
+    expect(legacy.nutroot).toBeUndefined();
   });
 
-  test('lock() emits only the encoding that fits a one-sided shape', () => {
-    const tagged = new PaymentRequestBuilder()
-      .lock({ mainKeys: [PUBKEY], additionalTags: [['e', 'abc']] })
+  test('lock() throws when an option it writes cannot express the lock, and changes nothing', () => {
+    const tagged: CashuLockOptions = { mainKeys: [PUBKEY], additionalTags: [['e', 'abc']] };
+    const treed: CashuLockOptions = {
+      mainKeys: [PUBKEY],
+      leaves: [{ type: 'after', n: 1, time: 2085000000, keys: [PUBKEY2] }],
+    };
+    const b = new PaymentRequestBuilder().lock({ mainKeys: [PUBKEY2] });
+    const before = b.build();
+    // Extra tags are pre-v3 only; a tree is v3 only. The default needs both to fit.
+    expect(() => b.lock(tagged)).toThrow(/does not fit a nutroot request: Extra tags/);
+    expect(() => b.lock(tagged, { only: 'nutroot' })).toThrow(/does not fit a nutroot request/);
+    expect(() => b.lock(treed)).toThrow(/does not fit a nut10 request: Leaf locks/);
+    expect(() => b.lock(treed, { only: 'p2pk' })).toThrow(/does not fit a nut10 request/);
+    // The other one-family locks named in the docs.
+    expect(() => b.lock({ mainKeys: [PUBKEY], blindKeys: true })).toThrow(/fit a nut10 request/);
+    expect(() => b.lock({ mainKeys: [PUBKEY], locktime: 2085000000 })).toThrow(
+      /fit a nutroot request/,
+    );
+    expect(() => b.lock({ hashlock: 'ab'.repeat(32) })).toThrow(/fit a nutroot request/);
+    // Plain JS: a stray value must not pick an option.
+    for (const only of ['nut10', null, true]) {
+      expect(() => b.lock(treed, { only: only as unknown as LockFamily })).toThrow(
+        /only must be 'nutroot' or 'p2pk'/,
+      );
+    }
+    for (const opts of [false, 'p2pk', null]) {
+      expect(() => b.lock(treed, opts as unknown as { only?: LockFamily })).toThrow(
+        /options must be an object/,
+      );
+    }
+    expect(b.build()).toEqual(before);
+
+    // Named for the family that takes it, each builds, and replaces the other option.
+    const legacyOnly = b.lock(tagged, { only: 'p2pk' }).build();
+    expect(legacyOnly.nut10?.tags).toContainEqual(['e', 'abc']);
+    expect(legacyOnly.nutroot).toBeUndefined();
+    const modernOnly = b.lock(treed, { only: 'nutroot' }).build();
+    expect(modernOnly.nutroot?.leaves).toHaveLength(1);
+    expect(modernOnly.nut10).toBeUndefined();
+  });
+
+  test('wire P2PKOptions write nut10 alone, replacing an older lock', () => {
+    for (const opts of [undefined, { only: 'p2pk' as const }]) {
+      const pr = new PaymentRequestBuilder()
+        .nutroot({ receiverKey: PUBKEY })
+        .lock({ kind: 'P2PK', data: PUBKEY2 }, opts)
+        .build();
+      expect(pr.nut10?.data).toBe(PUBKEY2);
+      expect(pr.nutroot).toBeUndefined();
+    }
+    // They are the legacy option, so asking for nutroot only is refused, and changes nothing.
+    const b = new PaymentRequestBuilder().nutroot({ receiverKey: PUBKEY });
+    const before = b.build();
+    const wire: P2PKOptions = { kind: 'P2PK', data: PUBKEY2 };
+    expect(() => b.lock(wire, { only: 'nutroot' })).toThrow(/only: 'nutroot' does not apply/);
+    expect(() => b.lock(wire, { only: 'no' as unknown as LockFamily })).toThrow(
+      /only must be 'nutroot' or 'p2pk'/,
+    );
+    expect(() => b.lock({ kind: 'P2PK', data: 'garbage' })).toThrow();
+    expect(() => b.nutroot({ receiverKey: 'garbage' })).toThrow();
+    expect(b.build()).toEqual(before);
+  });
+
+  test('nut10() and nutroot() each set one option and leave the other', () => {
+    const custom = { kind: 'DLC', data: 'deadbeef', tags: [['x', 'y']] };
+    const withNut10 = new PaymentRequestBuilder()
+      .lock({ mainKeys: [PUBKEY] })
+      .nut10(custom)
       .build();
-    expect(tagged.nut10?.tags).toContainEqual(['e', 'abc']);
-    expect(tagged.nutroot).toBeUndefined();
+    expect(withNut10.nutroot?.receiverKey).toBe(PUBKEY);
+    expect(withNut10.nut10).toEqual(custom);
 
-    const treed = new PaymentRequestBuilder()
-      .lock({
-        mainKeys: [PUBKEY],
-        leaves: [{ type: 'after', n: 1, time: 2085000000, keys: [PUBKEY2] }],
-      })
+    const withNutroot = new PaymentRequestBuilder()
+      .lock({ mainKeys: [PUBKEY] })
+      .nutroot({ receiverKey: PUBKEY2 })
       .build();
-    expect(treed.nut10).toBeUndefined();
-    expect(treed.nutroot?.receiverKey).toBe(PUBKEY);
-    expect(treed.nutroot?.leaves).toHaveLength(1);
+    expect(withNutroot.nut10?.data).toBe(PUBKEY);
+    expect(withNutroot.nutroot?.receiverKey).toBe(PUBKEY2);
   });
 
-  test('lock() refuses a shape neither encoding expresses', () => {
-    expect(() =>
-      new PaymentRequestBuilder().lock({
-        mainKeys: [PUBKEY],
-        additionalTags: [['e', 'abc']],
-        leaves: [{ type: 'threshold', n: 1, keys: [PUBKEY2] }],
-      }),
-    ).toThrow(/no permitted request encoding/i);
-  });
-
-  test('omitted names why an encoding was dropped, and clears on the next lock()', () => {
-    const b = new PaymentRequestBuilder();
-    expect(b.omitted).toEqual({});
-    b.lock({ mainKeys: [PUBKEY], blindKeys: true });
-    expect(b.build().nutroot?.receiverKey).toBe(PUBKEY);
-    expect(b.build().nut10).toBeUndefined();
-    expect(b.omitted.nut10).toMatch(/P2BK/);
-    expect(b.omitted.nutroot).toBeUndefined();
-    b.lock({ mainKeys: [PUBKEY] });
-    expect(b.omitted).toEqual({});
-  });
-
-  test('legacy: false generates the current spec alone', () => {
-    const pr = new PaymentRequestBuilder().lock({ mainKeys: [PUBKEY] }, { legacy: false }).build();
-    expect(pr.nutroot?.receiverKey).toBe(PUBKEY);
-    expect(pr.nut10).toBeUndefined();
-    // A v2-only shape with legacy emission disabled has nowhere to go.
-    expect(() =>
-      new PaymentRequestBuilder().lock(
-        { mainKeys: [PUBKEY], additionalTags: [['e', 'abc']] },
-        { legacy: false },
-      ),
-    ).toThrow();
-  });
-
-  test('wire P2PKOptions input still targets nut10 alone', () => {
-    const pr = new PaymentRequestBuilder().lock({ kind: 'P2PK', data: PUBKEY }).build();
-    expect(pr.nut10?.data).toBe(PUBKEY);
-    expect(pr.nutroot).toBeUndefined();
-  });
-
-  test('wire P2PKOptions replaces an older nutroot condition', () => {
+  test('nutroot() accepts semantic CashuLockOptions and serializes the tree', () => {
     const pr = new PaymentRequestBuilder()
-      .requestNutroot({ receiverKey: PUBKEY })
-      .lock({ kind: 'P2PK', data: PUBKEY2 })
-      .build();
-    expect(pr.nut10?.data).toBe(PUBKEY2);
-    expect(pr.nutroot).toBeUndefined();
-  });
-
-  test('requestNutroot() accepts semantic LockOptions and serializes the tree', () => {
-    const pr = new PaymentRequestBuilder()
-      .requestNutroot({
+      .nutroot({
         mainKeys: [PUBKEY],
         leaves: [{ type: 'after', n: 1, time: 2085000000, keys: [PUBKEY2] }],
         blindKeys: [PUBKEY2],
@@ -240,6 +271,18 @@ describe('PaymentRequestBuilder', () => {
       keys: [PUBKEY2],
     });
     expect(pr.nutroot?.blindKeys).toEqual([PUBKEY2]);
+  });
+
+  test('nutroot() writes a repeated blind-me key once, so the request still reads back', () => {
+    const { leaves } = new PaymentRequestBuilder()
+      .nutroot({ mainKeys: [PUBKEY], leaves: [{ type: 'threshold', n: 1, keys: [PUBKEY2] }] })
+      .build().nutroot!;
+    const pr = new PaymentRequestBuilder()
+      .nutroot({ receiverKey: PUBKEY, leaves, blindKeys: [PUBKEY2, PUBKEY2.toUpperCase()] })
+      .build();
+    expect(pr.nutroot?.blindKeys).toEqual([PUBKEY2]);
+    const read = PaymentRequest.fromEncodedRequest(pr.toEncodedRequest());
+    expect(read.toNutrootOptions()?.blindKeys).toEqual([PUBKEY2]);
   });
 
   test('lock() accepts encoded LockBuilder output and round-trips via toP2PKOptions()', () => {
@@ -265,7 +308,11 @@ describe('PaymentRequestBuilder', () => {
 
   test('lock() accepts raw P2PKOptions and validates them', () => {
     const pr = new PaymentRequestBuilder().lock({ kind: 'P2PK', data: PUBKEY }).build();
-    expect(pr.nut10).toEqual({ kind: 'P2PK', data: PUBKEY, tags: [] });
+    expect(pr.nut10).toEqual({ kind: 'P2PK', data: PUBKEY });
+    // A lock with no tags is written without `t`, and reads back as the same lock.
+    expect(pr.toRawRequest().nut10).toEqual({ k: 'P2PK', d: PUBKEY });
+    const read = PaymentRequest.fromEncodedRequest(pr.toEncodedRequest());
+    expect(read.toP2PKOptions()).toEqual(pr.toP2PKOptions());
 
     expect(() =>
       new PaymentRequestBuilder().lock({ kind: 'P2PK', data: 'garbage' }),

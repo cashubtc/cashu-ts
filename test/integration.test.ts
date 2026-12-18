@@ -171,7 +171,7 @@ async function lockedMintQuote(
   description?: string,
 ): Promise<LockedQuote> {
   const { pubkey, privkey } = await wallet.createQuoteLockKey();
-  return { ...(await wallet.createMintQuoteBolt11(amount, pubkey, description)), privkey };
+  return { ...(await wallet.createMintQuoteBolt11(amount, pubkey, { description })), privkey };
 }
 
 describe('mint api', () => {
@@ -443,7 +443,9 @@ describe('mint api', () => {
     const encoded = getEncodedToken({ mint: mintUrl, proofs: send });
     const txn = await wallet.prepareSwapToReceive(encoded);
     // Try and receive them with Alice's secret key (should fail)
-    const result = await wallet.completeSwap(txn, bytesToHex(privKeyAlice)).catch((e) => e);
+    const result = await wallet
+      .completeSwap(txn, { privkey: bytesToHex(privKeyAlice) })
+      .catch((e) => e);
     expect(result).toBeInstanceOf(MintOperationError);
     const e = result as MintOperationError;
     expect(e.name).toBe('MintOperationError');
@@ -453,7 +455,7 @@ describe('mint api', () => {
       /no witness|no signatures in proof|signatures not provided/,
     ); // nutshell + cdk
     // Try and receive them with Bob's secret key (should suceed)
-    const { keep } = await wallet.completeSwap(txn, bytesToHex(privKeyBob));
+    const { keep } = await wallet.completeSwap(txn, { privkey: bytesToHex(privKeyBob) });
     expect(sumProofs(keep).equals(64)).toBeTruthy();
   });
   testPreV3('send and receive p2pk with additional tags', async () => {
@@ -644,7 +646,7 @@ describe('mint api', () => {
     const fee = meltRequest.fee_reserve;
     expect(fee.greaterThan(0)).toBeTruthy();
     const melt = await wallet.prepareMelt('bolt11', meltRequest, proofs);
-    const response = await wallet.completeMelt(melt, bytesToHex(privKeyBob));
+    const response = await wallet.completeMelt(melt, { privkey: bytesToHex(privKeyBob) });
     expect(response).toBeDefined();
     // console.log('melt response', response);
     expect(response.quote.state == MeltQuoteState.PAID).toBe(true);
@@ -666,7 +668,7 @@ describe('mint api', () => {
     expect(fee.greaterThan(0)).toBeTruthy();
     const melt = await wallet.prepareMelt('bolt11', meltRequest, proofs);
     // complete melt async
-    const response = await wallet.completeMelt(melt, undefined, { preferAsync: true });
+    const response = await wallet.completeMelt(melt, { preferAsync: true });
     // console.log('melt response', response);
     expect(response).toBeDefined();
     if (response.quote.state === MeltQuoteState.PAID) {
@@ -1224,9 +1226,7 @@ describe('CDK Mint NUT-19 Cache Tests', () => {
     const nut19 = mintInfo.isSupported(19);
     expect(nut19.supported).toBe(true);
 
-    // Deliberately an unlocked quote (the generic escape hatch): a locked quote signs the
-    // amended NUT-20 message, and a mint without it (CDK) triggers the legacy-signature
-    // retry, adding a POST this test's call count would misread as a cache retry.
+    // An unlocked quote (the generic escape hatch) keeps this test about the cache alone.
     const request = await wallet.createMintQuote('bolt11', { amount: 100 });
     await untilMintQuotePaid(wallet, request);
 

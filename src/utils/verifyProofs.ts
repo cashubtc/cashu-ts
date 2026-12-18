@@ -3,7 +3,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 import {
   type G1Point,
   type G2Point,
-  assertV3PointSecret,
+  assertNutrootSecret,
   batchVerifyUnblindedSignatureBls,
   isBlsKeyset,
   pointFromHex,
@@ -35,7 +35,7 @@ export type VerifyProofsOptions = {
    * When true, a v0/v1/v2 proof without a DLEQ is invalid. The NUT-12 default accepts it ("verify
    * if present"). Ignored for v3, which always pairing-verifies.
    */
-  require?: boolean;
+  requireDleq?: boolean;
   /**
    * Most proofs checked between yields to the event loop. Default 32; the time budget usually
    * yields earlier.
@@ -159,14 +159,18 @@ function verifySecp(raw: ProofLike, getKeyset: Lookup, require: boolean): Failur
  * @remarks
  * The batch falls back to per-proof only when it fails, so a bad proof is named without paying a
  * pairing each on the happy path. With `cascade`, spend info must reconstruct the secret before
- * anything else is looked at (nutroot secrets 2.5.1).
+ * anything else is looked at.
  */
 function verifyBlsSlice(
   slice: ProofLike[],
   getKeyset: Lookup,
-  opts: { require: boolean; cascade: boolean },
+  opts: { cascade: boolean },
 ): Failure[] {
-  const fail = failFor(opts.require);
+  // fail helper: v3 proofs check pairing against the mint's signature itself.
+  const fail = (p: ProofLike) =>
+    new CTSError(
+      `Token contains a proof with an invalid mint signature (keyset ${p.id}, amount ${p.amount.toString()})`,
+    );
   const errors: Failure[] = new Array<Failure>(slice.length).fill(undefined);
   const items: Array<{ K2: G2Point; C: G1Point; secret: Uint8Array; index: number }> = [];
   slice.forEach((raw, index) => {
@@ -194,7 +198,7 @@ function verifyBlsSlice(
       return;
     }
     try {
-      assertV3PointSecret(p.secret);
+      assertNutrootSecret(p.secret);
       items.push({
         K2: pointFromHexG2(found.key),
         C: pointFromHexG1(p.C),
@@ -231,7 +235,10 @@ async function verify<T extends ProofLike>(
       `Token contains too many proofs: ${proofs.length}, maximum is ${ABSOLUTE_MAX_ARRAY_LENGTH}`,
     );
   }
-  const require = opts?.require ?? false;
+  if (opts && 'require' in opts) {
+    throw new CTSError('The require option is now requireDleq (see the v5 migration guide)');
+  }
+  const requireDleq = opts?.requireDleq ?? false;
   const cap = chunkSizeOrThrow(opts?.chunkSize);
   const budget = budgetOrThrow(opts?.budgetMs);
   const total = proofs.length;
@@ -247,7 +254,7 @@ async function verify<T extends ProofLike>(
     if (!errors[i]) (isBlsKeyset(p.id) ? bls : secp).push(i);
   });
   const malformed = total - secp.length - bls.length;
-  await mapInChunks(secp, (i) => (errors[i] = verifySecp(proofs[i], getKeyset, require)), {
+  await mapInChunks(secp, (i) => (errors[i] = verifySecp(proofs[i], getKeyset, requireDleq)), {
     chunkSize: cap,
     budgetMs: budget,
     signal: opts?.signal,
@@ -271,7 +278,7 @@ async function verify<T extends ProofLike>(
     const found = verifyBlsSlice(
       idx.map((i) => proofs[i]),
       getKeyset,
-      { require, cascade },
+      { cascade },
     );
     const perItem = (performance.now() - t0) / idx.length;
     idx.forEach((i, k) => (errors[i] = found[k]));

@@ -18,8 +18,8 @@ export {
   lockToP2PKOptions,
   nutrootToLockOptions,
   p2pkToLockOptions,
-  type LockOptions,
-} from './wallet/lock';
+  type CashuLockOptions,
+} from './model/lock';
 export { type SelectProofs, selectProofsRGLI, selectProofsRotating } from './wallet/SelectProofs';
 export {
   serializeSwapPreview,
@@ -33,6 +33,7 @@ export {
   type SerializedProof,
   type SerializedSwapPreview,
   type SerializedMintPreview,
+  type SerializedMintQuote,
   type SerializedBatchMintPreview,
   type SerializedMeltPreview,
 } from './wallet/previews';
@@ -99,10 +100,194 @@ export type * from './model/types/proof';
 export type { Token, TokenMetadata } from './model/types/token';
 
 // Crypto
-export * from './crypto';
+export { signMintQuote, verifyMintQuoteSignature } from './crypto/NUT20';
+export { mnemonicToSeedSync } from './crypto/bip39';
+export {
+  type PrivKey,
+  type DigestInput,
+  type BlindSignature,
+  type RawBlindedMessage,
+  type DLEQ,
+  type ProofDLEQ,
+  type UnblindedSignature,
+  sha256,
+  taggedHash,
+  computeMessageDigest,
+  schnorrSignDigest,
+  schnorrSignMessage,
+  schnorrVerifyMessage,
+  schnorrVerifyDigest,
+  findSigningKey,
+  getValidSigners,
+  meetsSignerThreshold,
+} from './crypto/core';
+export {
+  type G1Point,
+  type G2Point,
+  BLS_HASH_TO_CURVE_DST,
+  BLS_FR_ORDER,
+  BLS_FP_ORDER,
+  hashToCurveBls,
+  isNutrootSecret,
+  assertNutrootSecret,
+  pointFromHexG1,
+  pointFromHexG2,
+  getG2PubKeyFromPrivKey,
+  createRandomBlsSecretKey,
+  blindMessageBls,
+  unblindSignatureBls,
+  constructUnblindedSignatureBls,
+  createBlindSignatureBls,
+  verifyUnblindedSignatureBls,
+  batchVerifyUnblindedSignatureBls,
+} from './crypto/curve_bls';
+export {
+  hashToCurve,
+  hash_e,
+  pointFromBytes,
+  pointFromHex,
+  normalizeSecpPubkey,
+  isValidSecpPubkey,
+  getPubKeyFromPrivKey,
+  normalizeXOnlySecretKey,
+  createRandomSecretKey,
+  createBlindSignature,
+  createRandomRawBlindedMessage,
+  blindMessage,
+  unblindSignature,
+  constructUnblindedSignature,
+} from './crypto/curve_secp';
+export {
+  type CurvePoint,
+  asSecpPoint,
+  asBlsG1Point,
+  pointFromHexAuto,
+  pointToHex,
+  isBlsKeyset,
+  hashToCurveHex,
+  getKeysetIdInt,
+} from './crypto/curves';
+export {
+  type RawMintKeys,
+  type SerializedMintKeys,
+  type Enumerate,
+  type IntRange,
+  type KeysetPair,
+  serializeMintKeys,
+  deserializeMintKeys,
+  createNewMintKeys,
+  verifyUnblindedSignature,
+} from './crypto/NUT01';
+export {
+  type SecretKind,
+  type SecretData,
+  type Secret,
+  type SpendingConditionsBase,
+  createSecret,
+  parseSecret,
+  assertSecretKind,
+  getSecretKind,
+  getSecretData,
+  getDataField,
+  getTags,
+  hasTag,
+  getTag,
+  getTagScalar,
+  getTagInt,
+} from './crypto/NUT10';
+export {
+  SigFlags,
+  type SigFlag,
+  type LockState,
+  type P2PKSpendingPath,
+  type P2PKTag,
+  type LockConditions,
+  type P2PKOptions,
+  type P2PKPathInfo,
+  type P2PKVerificationResult,
+  createP2PKsecret,
+  parseP2PKSecret,
+  p2pkOptionsToPRNut10,
+  getP2PKExpectedWitnessPubkeys,
+  getP2PKSigFlag,
+  getP2PKWitnessSignatures,
+  buildP2PKSigAllMessageV0,
+  signP2PKProofs,
+  signP2PKProof,
+  hasP2PKSignedProof,
+  verifyP2PKSpendingConditions,
+  isP2PKSpendAuthorised,
+  maybeDeriveP2BKPrivateKeys,
+} from './crypto/NUT11';
+export { verifyDLEQProof, verifyDLEQProof_reblind, createDLEQProof } from './crypto/NUT12';
+export {
+  type Bip32KeyPurpose,
+  type DerivedSecretAndBlindingFactor,
+  findLegacyDerivationCollisions,
+  deriveSecretAndBlindingFactor,
+  deriveBip32KeyPair,
+  createBip32KeyPairDeriver,
+  DERIVATION_TYPE,
+  deriveNumsOffset,
+  deriveLeafKey,
+  deriveQuoteLockKey,
+  recoverNutrootLeafKeys,
+  recoverNutrootSecretKeys,
+} from './crypto/NUT13';
+export {
+  createHTLCsecret,
+  parseHTLCSecret,
+  createHTLCHash,
+  verifyHTLCHash,
+  verifyHTLCSpendingConditions,
+  isHTLCSpendAuthorised,
+  getHTLCWitnessPreimage,
+  attachHTLCPreimage,
+} from './crypto/NUT14';
+export {
+  MINT_BACKUP_KIND,
+  MINT_BACKUP_D_TAG,
+  type MintBackupPayload,
+  deriveMintBackupKeys,
+  buildMintBackupPayload,
+  parseMintBackupPayload,
+} from './crypto/NUT27';
+export {
+  deriveP2BKBlindedPubkeys,
+  deriveP2BKBlindedPubkeyAtSlot,
+  deriveP2BKSecretKeys,
+  deriveP2BKSecretKey,
+  deriveP2BKSlotSecretKeyCandidates,
+} from './crypto/NUT28';
 
 // Core Utils
-export * from './utils/core';
+export {
+  splitAmount,
+  getKeysetAmounts,
+  hasCorrespondingKey,
+  hexToNumber,
+  numberToHexPadded64,
+  getEncodedToken,
+  getDecodedToken,
+  getTokenMetadata,
+  type CashuPayloadKind,
+  findCashuPayload,
+  type DeriveKeysetIdOptions,
+  deriveKeysetId,
+  isBlsProof,
+  type NutrootSpendInfoShape,
+  classifyNutrootSpendInfo,
+  sortProofsById,
+  normalizeMintUrl,
+  sumProofs,
+  normalizeProofAmounts,
+  serializeProofs,
+  deserializeProofs,
+  decodePaymentRequest,
+  stripDleq,
+  getEncodedTokenBinary,
+  getDecodedTokenBinary,
+} from './utils/core';
 export * from './utils/verifyProofs';
 export { JSONInt, type JSONIntApi } from './utils/JSONInt';
 // Public byte conversion is intentionally limited to strict hex codecs.
@@ -124,7 +309,7 @@ export type {
   RawTransport,
   NUT10Option,
   RawNUT10Option,
-  NutrootOption,
+  NutrootRequestOption,
   RawNutrootOption,
 } from './wallet/types';
 
@@ -162,21 +347,23 @@ export { OutputData } from './model/OutputData';
 export type { OutputDataLike, OutputDataFactory, SerializedOutputData } from './model/OutputData';
 export type { OutputDataCreator } from './model/OutputDataCreator';
 export { MintInfo } from './model/MintInfo';
-export { WSConnection, injectWebSocketImpl, setGlobalRequestOptions } from './transport';
+export {
+  WSConnection,
+  createRequestLimiter,
+  injectWebSocketImpl,
+  setGlobalRequestOptions,
+  type RequestLimiterOptions,
+} from './transport';
 export type {
   RequestFn,
   RequestFetch,
   RequestArgs,
+  RequestLimiter,
+  RequestLimiterInfo,
   RequestOptions,
   ResponseMeta,
   WSCloseEvent,
 } from './transport';
-export {
-  SigAll,
-  type SigAllApi,
-  type SigAllDigests,
-  type SigAllSigningPackage,
-} from './model/SigAll';
 export {
   CashuNip07,
   type CashuNip07Api,
@@ -187,18 +374,24 @@ export {
   ScriptPath,
   type ScriptPathApi,
   type ScriptPathSigningPackage,
+  type ScriptPathPackageSummary,
   type ScriptPathSpendRequest,
 } from './model/ScriptPath';
 export {
+  buildNutrootSecret,
+  deriveReceiverKeyedSecret,
+  verifyNutrootSpendInfo,
   parseNutrootLeaf,
   parseNutrootLeafHex,
   serializeNutrootLeaf,
   serializeNutrootLeafHex,
+  nutrootScriptDigest,
   NUTROOT_LEAF_TYPE,
   isConditionLeaf,
   NUTROOT_NUMS_KEY,
   type NutrootLeaf,
+  type NutrootUnknownLeaf,
   type NutrootConditionLeaf,
   type NutrootCommitLeaf,
-  type ParsedNutrootOption,
+  type NutrootOptions,
 } from './crypto/nutroot';

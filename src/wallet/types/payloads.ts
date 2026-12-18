@@ -4,6 +4,13 @@ import { type MeltQuoteBaseResponse, type MintQuoteBaseResponse } from '../../mo
 import { type Proof } from '../../model/types/proof';
 
 /**
+ * The quote fields a mint preview keeps when serialized: the id, plus the lock key and issued
+ * amount a `ScriptPath` mint package signs over.
+ */
+export type MintPreviewQuote = Pick<MintQuoteBaseResponse, 'quote' | 'pubkey'> &
+  Partial<Pick<MintQuoteBaseResponse, 'amount_issued'>>;
+
+/**
  * Preview of a mint transaction created by prepareMint.
  *
  * @remarks
@@ -23,13 +30,10 @@ export interface MintPreview<
    */
   outputData: OutputDataLike[];
   /**
-   * NUT-20 signature over the quote and outputs, present when the quote is locked.
+   * NUT-20 signature over the quote and outputs. Absent for an unlocked quote, and for a locked one
+   * prepared with `deferQuoteSignatures`.
    */
   signature?: string;
-  /**
-   * @deprecated Temporary compatibility for legacy mints.
-   */
-  legacySignature?: string;
   /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.
@@ -61,13 +65,10 @@ export interface BatchMintPreview<
    */
   outputData: OutputDataLike[];
   /**
-   * NUT-20 signatures in `quotes` order, `null` for an unlocked quote; omitted when none is locked.
+   * NUT-20 signatures in `quotes` order, `null` for a quote not signed here (unlocked, or
+   * deferred); omitted when none was signed.
    */
   signatures?: Array<string | null>;
-  /**
-   * @deprecated Temporary compatibility for legacy mints.
-   */
-  legacySignatures?: Array<string | null>;
   /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.
@@ -99,6 +100,10 @@ export interface MeltPreview<
    */
   quote: TQuote;
   /**
+   * The `fee_index` chosen at prepare, for a quote offering `fee_options` (NUT-30).
+   */
+  feeIndex?: number;
+  /**
    * NUT-06 `pubkey` of the mint this preview was prepared at; completing it on a wallet for another
    * mint is refused. Absent when the mint publishes none.
    */
@@ -106,7 +111,7 @@ export interface MeltPreview<
 }
 
 /**
- * Preview of a swap transaction created by prepareSend / prepareReceive.
+ * Preview of a swap transaction created by prepareSwapToSend / prepareSwapToReceive.
  *
  * @remarks
  * Contains JSON-unsafe values (`bigint`, `Uint8Array`); persist via `serializeSwapPreview` and

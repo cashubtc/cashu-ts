@@ -1,19 +1,21 @@
+import { bls12_381 } from '@noble/curves/bls12-381.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, test, vi } from 'vitest';
 
-import { LockBuilder, type Logger, Wallet } from '../../src';
+import { CTSError, LockBuilder, type Logger, Wallet } from '../../src';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
 import { NUTROOT_NUMS_KEY, parseNutrootLeaf, serializeNutrootLeaf } from '../../src/crypto/nutroot';
 import { NULL_LOGGER } from '../../src/logger';
 import { Amount } from '../../src/model/Amount';
-import type { OutputData } from '../../src/model/OutputData';
-import { bytesToHex, hexToBytes } from '../../src/utils';
 import {
   lockToNutrootOptions,
   lockToP2PKOptions,
   nutrootToLockOptions,
   p2pkToLockOptions,
-  type LockOptions,
-} from '../../src/wallet/lock';
+  type CashuLockOptions,
+} from '../../src/model/lock';
+import type { OutputData } from '../../src/model/OutputData';
+import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 import type { OutputType } from '../../src/wallet/types';
 
 const PUB_A = bytesToHex(getPubKeyFromPrivKey(hexToBytes('11'.repeat(32))));
@@ -55,7 +57,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       lockToNutrootOptions({ mainKeys: [PUB_A], locktime: TIME, refundKeys: [PUB_R] }),
     ).toEqual({
       receiverKey: PUB_A,
-      leaves: [{ type: 'after', n: 1, time: TIME, keys: [PUB_R] }],
+      leaves: [{ type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] }],
     });
   });
 
@@ -69,7 +71,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       }),
     ).toEqual({
       receiverKey: PUB_A,
-      leaves: [{ type: 'after', n: 2, time: TIME, keys: [PUB_R, PUB_B] }],
+      leaves: [{ type: 'after', n: 2, time: TIME + 1, keys: [PUB_R, PUB_B] }],
     });
   });
 
@@ -99,7 +101,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [
         { type: 'hashlock', n: 2, hash: HASH, keys: [PUB_A, PUB_B] },
-        { type: 'after', n: 1, time: TIME, keys: [PUB_R] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] },
       ],
     });
   });
@@ -141,7 +143,7 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [
         { type: 'threshold', n: 1, keys: [PUB_A, PUB_B] },
-        { type: 'after', n: 1, time: TIME, keys: [PUB_B, PUB_R] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_B, PUB_R] },
       ],
       blindKeys: [PUB_A, PUB_B, PUB_R],
     });
@@ -163,6 +165,23 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
   test('blindKeys true on a bare single-key lock adds nothing: derivation already blinds it', () => {
     expect(lockToNutrootOptions({ mainKeys: [PUB_A], blindKeys: true })).toEqual({
       receiverKey: PUB_A,
+    });
+  });
+
+  test('a blind-me list drops the key path key: derivation already blinds it', () => {
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], blindKeys: [PUB_A] })).toEqual({
+      receiverKey: PUB_A,
+    });
+    const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
+    expect(
+      lockToNutrootOptions({ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }),
+    ).toEqual({ receiverKey: PUB_A, leaves: [leaf], blindKeys: [PUB_R] });
+    // The same key in a leaf stays on the list, so that occurrence is blinded too.
+    const own = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_A] };
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], leaves: [own], blindKeys: [PUB_A] })).toEqual({
+      receiverKey: PUB_A,
+      leaves: [own],
+      blindKeys: [PUB_A],
     });
   });
 
@@ -204,6 +223,56 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
     );
   });
 
+  test('scriptOnly: a single main key goes in a 1-of-1 leaf under NUMS, verbatim', () => {
+    expect(lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true })).toEqual({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [{ type: 'threshold', n: 1, keys: [PUB_A] }],
+    });
+  });
+
+  test('scriptOnly is independent of blindKeys: the leaf key is blinded only when named', () => {
+    const leaves = [{ type: 'threshold', n: 1, keys: [PUB_A] }];
+    for (const blindKeys of [true, [PUB_A]]) {
+      expect(lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true, blindKeys })).toEqual({
+        receiverKey: NUTROOT_NUMS_KEY,
+        leaves,
+        blindKeys: [PUB_A],
+      });
+    }
+  });
+
+  test('scriptOnly keeps the refund leaf beside the main leaf', () => {
+    expect(
+      lockToNutrootOptions({
+        mainKeys: [PUB_A],
+        scriptOnly: true,
+        locktime: TIME,
+        refundKeys: [PUB_R],
+      }),
+    ).toEqual({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [
+        { type: 'threshold', n: 1, keys: [PUB_A] },
+        { type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] },
+      ],
+    });
+  });
+
+  test.each<CashuLockOptions>([
+    { mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 2 },
+    { hashlock: HASH, mainKeys: [PUB_A] },
+    { leaves: [{ type: 'threshold', n: 1, keys: [PUB_B] }] },
+  ])('scriptOnly changes nothing for a lock already under NUMS', (lock) => {
+    expect(lockToNutrootOptions({ ...lock, scriptOnly: true })).toEqual(lockToNutrootOptions(lock));
+  });
+
+  test('a scriptOnly lock decodes as its leaf and encodes back the same', () => {
+    const encoded = lockToNutrootOptions({ mainKeys: [PUB_A], scriptOnly: true });
+    const decoded = nutrootToLockOptions(encoded);
+    expect(decoded).toEqual({ leaves: [{ type: 'threshold', n: 1, keys: [PUB_A] }] });
+    expect(lockToNutrootOptions(decoded)).toEqual(encoded);
+  });
+
   test('refuses a threshold above the key count', () => {
     expect(() =>
       lockToNutrootOptions({ mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 3 }),
@@ -214,6 +283,13 @@ describe('lockToNutrootOptions (v3 encoder)', () => {
 describe('lockToP2PKOptions (v2 encoder)', () => {
   test('single main key: data slot only', () => {
     expect(lockToP2PKOptions({ mainKeys: [PUB_A] })).toEqual({ kind: 'P2PK', data: PUB_A });
+  });
+
+  test('scriptOnly has no effect: NUT-11 has no key path', () => {
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], scriptOnly: true })).toEqual({
+      kind: 'P2PK',
+      data: PUB_A,
+    });
   });
 
   test('n-of-m: first key in data, rest in pubkeys, threshold kept', () => {
@@ -290,6 +366,17 @@ describe('lockToP2PKOptions (v2 encoder)', () => {
     ).toThrow(/v3|leaf|leaves/i);
   });
 
+  test('fields that do nothing do not stop a lock encoding', () => {
+    // An empty blind-me list blinds nothing, and refund settings are inert without a locktime.
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], blindKeys: [] })).toEqual({
+      kind: 'P2PK',
+      data: PUB_A,
+    });
+    expect(
+      lockToP2PKOptions({ mainKeys: [PUB_A], refundKeys: [PUB_R], requiredRefundSignatures: 2 }),
+    ).toEqual({ kind: 'P2PK', data: PUB_A });
+  });
+
   test('refuses a partial blind-me list: NUT-11 blinds all keys or none', () => {
     expect(() => lockToP2PKOptions({ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] })).toThrow(
       /blind/i,
@@ -330,7 +417,7 @@ describe('p2pkToLockOptions (wire decoder)', () => {
   });
 
   test('round-trips through the v2 encoder', () => {
-    const lock: LockOptions = {
+    const lock: CashuLockOptions = {
       mainKeys: [PUB_A, PUB_B],
       requiredMainSignatures: 2,
       locktime: TIME,
@@ -358,7 +445,7 @@ describe('nutrootToLockOptions (readable conditions)', () => {
     });
     expect(nutrootToLockOptions(encoded)).toEqual({
       mainKeys: [PUB_A],
-      leaves: [{ type: 'after', n: 1, time: TIME, keys: [PUB_R] }],
+      leaves: [{ type: 'after', n: 1, time: TIME + 1, keys: [PUB_R] }],
     });
   });
 
@@ -454,7 +541,7 @@ describe('Wallet.createOutputData lock chokepoint', () => {
     expect(parseNutrootLeaf(hexToBytes(tree![0]))).toEqual({
       type: 'after',
       n: 1,
-      time: TIME,
+      time: TIME + 1,
       keys: [PUB_R],
     });
   });
@@ -521,8 +608,195 @@ describe('Wallet.createOutputData lock chokepoint', () => {
   });
 });
 
+describe('wallet.validateLock', () => {
+  const mintUrl = 'http://localhost:3338';
+  const blsKeys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
+  const V3 = deriveKeysetId(blsKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
+  const legacyKeys = { '1': PUB_C };
+  const LEGACY = deriveKeysetId(legacyKeys, { versionByte: 0 });
+  const retiredKeys = { '1': bls12_381.G2.Point.BASE.multiply(7n).toHex(true) };
+  const RETIRED = deriveKeysetId(retiredKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
+  const walletFor = (nuts: Record<string, { supported: boolean; leaves?: string[] }>) => {
+    const w = new Wallet(mintUrl, { unit: 'sat', keysetId: V3 });
+    w.loadMintFromCache(
+      {
+        name: 'lock mint',
+        pubkey: PUB_B,
+        version: 'test/1',
+        contact: [],
+        nuts: {
+          '4': { methods: [], disabled: false },
+          '5': { methods: [], disabled: false },
+          ...nuts,
+        },
+      },
+      {
+        mintUrl,
+        savedAt: Date.now(),
+        keysets: [
+          { id: V3, unit: 'sat', active: true, input_fee_ppk: 0, keys: blsKeys },
+          { id: LEGACY, unit: 'sat', active: true, input_fee_ppk: 0, keys: legacyKeys },
+          { id: RETIRED, unit: 'sat', active: false, input_fee_ppk: 0, keys: retiredKeys },
+        ],
+      },
+    );
+    return w;
+  };
+  const ALL = {
+    '10': { supported: true, leaves: ['0001', '0002', '0003', '0004'] },
+    '11': { supported: true },
+    '14': { supported: true },
+  };
+  // What validateLock throws, as a list so a pass reads as empty.
+  const messages = (w: Wallet, lock: CashuLockOptions | LockBuilder, id?: string): string[] => {
+    try {
+      w.validateLock(lock, id);
+      return [];
+    } catch (e) {
+      expect(e).toBeInstanceOf(CTSError);
+      return [(e as Error).message];
+    }
+  };
+  /**
+   * The error a real build of the lock on that keyset throws, if any: the builder's `toOptions`,
+   * the output keyset policy, then the output build.
+   */
+  const buildError = (w: Wallet, lock: CashuLockOptions | LockBuilder, id: string) => {
+    const build = w as unknown as {
+      getOutputKeyset(id: string): unknown;
+      createOutputData(a: Amount, k: unknown, ot: OutputType): OutputData[];
+    };
+    try {
+      const options = lock instanceof LockBuilder ? lock.toOptions() : lock;
+      build.createOutputData(Amount.from(1), build.getOutputKeyset(id), { type: 'lock', options });
+      return undefined;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+
+  test('throws the first mint refusal, and nothing once the mint lists the lock', () => {
+    const htlc = new LockBuilder().addMainPubkey(PUB_A).addHashlock(HASH);
+    const refundable = { mainKeys: [PUB_A, PUB_B], locktime: TIME, refundKeys: [PUB_R] };
+    const bare = walletFor({});
+    expect(messages(bare, htlc)).toEqual([expect.stringMatching(/hashlock leaf type/)]);
+    expect(messages(bare, refundable, V3)).toEqual([expect.stringMatching(/threshold leaf type/)]);
+    expect(messages(bare, { mainKeys: [PUB_A] })).toEqual([]);
+    expect(messages(walletFor({ '10': { supported: true } }), htlc, LEGACY)).toEqual([
+      expect.stringMatching(/NUT-11/),
+    ]);
+    expect(messages(walletFor({ '11': { supported: true } }), htlc, LEGACY)).toEqual([
+      expect.stringMatching(/NUT-14/),
+    ]);
+    const full = walletFor(ALL);
+    expect(messages(full, htlc)).toEqual([]);
+    expect(messages(full, refundable)).toEqual([]);
+    expect(messages(full, htlc, LEGACY)).toEqual([]);
+  });
+
+  test('agrees with a real build: same first error, on every keyset and mint', () => {
+    const leaf = { type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] };
+    const uncompressed = bytesToHex(secp256k1.Point.fromHex(PUB_A).toBytes(false));
+    const flipped = (PUB_B.startsWith('02') ? '03' : '02') + PUB_B.slice(2);
+    const bareString = {
+      mainKeys: [PUB_A, PUB_B],
+      blindKeys: PUB_B,
+    } as unknown as CashuLockOptions;
+    // Each lock with the refusal expected on a v3 keyset whose mint lists every leaf type.
+    const cases: Array<[CashuLockOptions | LockBuilder, RegExp | undefined]> = [
+      [{ mainKeys: [PUB_A] }, undefined],
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_B] }, undefined],
+      [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_A, PUB_R] }, undefined],
+      [{ mainKeys: [PUB_A], blindKeys: [PUB_A] }, undefined],
+      [new LockBuilder().addMainPubkey([PUB_A, PUB_B]).blindKeys(PUB_B), undefined],
+      [{ mainKeys: [PUB_A], locktime: TIME }, /anyone-after/i],
+      // A blind-me key must be one a leaf holds, matched as written.
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A, PUB_B], blindKeys: [flipped] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A], leaves: [leaf], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      [{ mainKeys: [PUB_A], blindKeys: [PUB_C] }, /Blind-me key is not in/],
+      [new LockBuilder().addMainPubkey([PUB_A, PUB_B]).blindKeys(PUB_C), /Blind-me key is not in/],
+      [bareString, /blindKeys must be true or an array/],
+      // The key path key must be a compressed key, and somebody must be able to spend.
+      [{ mainKeys: ['not-a-public-key'] }, /Invalid pubkey/],
+      [{ mainKeys: [uncompressed] }, /Invalid pubkey/],
+      [{ mainKeys: [NUTROOT_NUMS_KEY] }, /needs a spendable leaf/],
+      [{ mainKeys: [NUTROOT_NUMS_KEY], leaves: [leaf] }, undefined],
+      [{ mainKeys: [NUTROOT_NUMS_KEY], scriptOnly: true }, undefined],
+      [{ mainKeys: ['not-a-public-key', PUB_B] }, /hex string/],
+      [new LockBuilder().addMainPubkey(PUB_A).addRefundPubkey(PUB_R), /refund keys require/],
+    ];
+    const full = walletFor(ALL);
+    for (const [lock, refusal] of cases) {
+      const [issue] = messages(full, lock, V3);
+      if (refusal) expect(issue).toMatch(refusal);
+      else expect(issue).toBeUndefined();
+    }
+    // The first issue is the build's own error, whatever the mint lists and whichever keyset.
+    const mints = [full, walletFor({}), walletFor({ '11': { supported: true } })];
+    let refused = 0;
+    for (const w of mints) {
+      for (const id of [V3, LEGACY, RETIRED]) {
+        for (const [lock] of cases) {
+          const [issue] = messages(w, lock, id);
+          expect(issue, `${JSON.stringify(lock)} on ${id}`).toBe(buildError(w, lock, id));
+          if (issue !== undefined) refused++;
+        }
+      }
+    }
+    expect(refused).toBeGreaterThan(cases.length * 5);
+  });
+
+  test('reports a keyset the wallet cannot make outputs on', () => {
+    const w = walletFor(ALL);
+    expect(messages(w, { mainKeys: [PUB_A] }, RETIRED)).toEqual([
+      expect.stringMatching(/Inactive keyset/),
+    ]);
+    expect(messages(w, { mainKeys: [PUB_A] }, `02${'ee'.repeat(32)}`)).toEqual([
+      expect.stringMatching(/not found/),
+    ]);
+    // Pre-v3: the mint's refusal comes before the encoder's, as in a build.
+    const leafLock = {
+      mainKeys: [PUB_A],
+      leaves: [{ type: 'after' as const, n: 1, time: TIME, keys: [PUB_R] }],
+    };
+    expect(messages(walletFor({}), leafLock, LEGACY)[0]).toMatch(/NUT-11/);
+    expect(messages(w, leafLock, LEGACY)).toEqual([expect.stringMatching(/need a v3 keyset/)]);
+  });
+
+  test('refuses an option key it does not know, on either family', () => {
+    const lock = { mainKeys: [PUB_A, PUB_B], requiredSignatures: 2 } as CashuLockOptions;
+    const w = walletFor(ALL);
+    expect(messages(w, lock)).toEqual(['Unknown lock option: requiredSignatures']);
+    expect(messages(w, lock, LEGACY)).toEqual(['Unknown lock option: requiredSignatures']);
+  });
+
+  test('takes a builder from another copy of the package by its toOptions', () => {
+    const builder = new LockBuilder().addMainPubkey([PUB_A, PUB_B]).requireMainSignatures(2);
+    // Same fields, another class: what a second installed copy hands over.
+    const foreign = Object.assign(Object.create({ toOptions: () => builder.toOptions() }), builder);
+    expect(foreign).not.toBeInstanceOf(LockBuilder);
+    const w = walletFor(ALL);
+    expect(() => w.validateLock(foreign as LockBuilder)).not.toThrow();
+    const sendOT = w.ops.send(1, []).asLocked(foreign as LockBuilder) as unknown as {
+      sendOT: OutputType;
+    };
+    expect(sendOT.sendOT).toMatchObject({
+      type: 'lock',
+      options: { mainKeys: [PUB_A, PUB_B], requiredMainSignatures: 2 },
+    });
+  });
+
+  test('ops builders refuse an unknown option key when the lock is set', () => {
+    const lock = { mainKeys: [PUB_A], sigFlag: 'SIG_ALL' } as CashuLockOptions;
+    const w = walletFor(ALL);
+    expect(() => w.ops.send(1, []).asLocked(lock)).toThrow('Unknown lock option: sigFlag');
+    expect(() => w.ops.send(1, []).keepAsLocked(lock)).toThrow('Unknown lock option: sigFlag');
+  });
+});
+
 describe('LockBuilder', () => {
-  test('emits semantic LockOptions', () => {
+  test('emits semantic CashuLockOptions', () => {
     const options = new LockBuilder()
       .addMainPubkey([PUB_A, PUB_B])
       .requireMainSignatures(2)
@@ -565,7 +839,7 @@ describe('LockBuilder', () => {
 
   test('fromOptions takes key lists as arrays only', () => {
     const scalar = (field: 'mainKeys' | 'refundKeys' | 'blindKeys') =>
-      ({ mainKeys: [PUB_A], [field]: PUB_A, locktime: 4102444800 }) as unknown as LockOptions;
+      ({ mainKeys: [PUB_A], [field]: PUB_A, locktime: 4102444800 }) as unknown as CashuLockOptions;
     for (const field of ['mainKeys', 'refundKeys', 'blindKeys'] as const) {
       expect(() => LockBuilder.fromOptions(scalar(field))).toThrow(
         new RegExp(`${field} must be an array`),
@@ -585,5 +859,57 @@ describe('LockBuilder', () => {
   test('P2PKBuilder is gone: the v5 break is clean', async () => {
     const api = (await import('../../src')) as Record<string, unknown>;
     expect(api.P2PKBuilder).toBeUndefined();
+  });
+});
+
+describe('lockToP2PKOptions thresholds', () => {
+  test('an explicit zero threshold is kept for validation, not dropped to the default', () => {
+    expect(lockToP2PKOptions({ mainKeys: [PUB_A], requiredMainSignatures: 0 })).toMatchObject({
+      requiredSignatures: 0,
+    });
+  });
+});
+
+describe('lock option keys', () => {
+  const misnamed = {
+    mainKeys: [PUB_A, PUB_B],
+    requiredSignatures: 2,
+  } as CashuLockOptions;
+
+  test('both encoders and fromOptions refuse a key CashuLockOptions does not define', () => {
+    for (const read of [lockToNutrootOptions, lockToP2PKOptions, LockBuilder.fromOptions]) {
+      expect(() => read(misnamed)).toThrow(new CTSError('Unknown lock option: requiredSignatures'));
+    }
+  });
+
+  test('an unknown key is refused even when undefined', () => {
+    const lock = { mainKeys: [PUB_A], sigFlag: undefined } as CashuLockOptions;
+    expect(() => lockToP2PKOptions(lock)).toThrow('Unknown lock option: sigFlag');
+  });
+
+  test('refuses lock options that are not an object', () => {
+    for (const bad of [null, undefined, 'lock', [PUB_A]]) {
+      expect(() => lockToNutrootOptions(bad as unknown as CashuLockOptions)).toThrow(
+        'Lock options must be an object',
+      );
+    }
+  });
+
+  test('every defined key passes', () => {
+    const full: CashuLockOptions = {
+      mainKeys: [PUB_A, PUB_B],
+      requiredMainSignatures: 2,
+      hashlock: HASH,
+      locktime: TIME,
+      refundKeys: [PUB_R],
+      requiredRefundSignatures: 1,
+      leaves: [],
+      blindKeys: false,
+      additionalTags: [],
+      sigAll: true,
+      scriptOnly: false,
+    };
+    expect(() => lockToNutrootOptions(full)).not.toThrow();
+    expect(() => lockToP2PKOptions(full)).not.toThrow();
   });
 });

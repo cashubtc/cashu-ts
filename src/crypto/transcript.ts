@@ -8,7 +8,7 @@ import { bytesToHex, hexToBytes, isValidHex, JSONInt } from '../utils';
 
 import { taggedHash } from './core';
 import { hashToCurveHex, isBlsKeyset } from './curves';
-import { minimalBE, tlvRecord } from './nutroot';
+import { minimalBE, readTlvRecords, tlvRecord } from './nutroot';
 
 /**
  * Transaction transcript (NUT-00): one shared digest, one derived message per input.
@@ -31,6 +31,9 @@ const CONTAINER_MINT_QUOTE_INPUT = 0x12;
 const CONTAINER_BLINDED_OUTPUT = 0x21;
 const CONTAINER_MELT_QUOTE_OUTPUT = 0x22;
 const CONTAINER_AUTHORIZED_REQUEST = 0xf1;
+
+// A container record opens with a type byte and a 2-byte big-endian length, then its fields (NUT-00).
+const CONTAINER_HEADER_LENGTH = 3;
 
 export type TranscriptProofInput = {
   amount: bigint;
@@ -245,7 +248,7 @@ export function buildTransactionTranscript(tx: TransactionShape): Uint8Array {
  *
  * @remarks
  * A signer handed this rather than the digest can hash it itself and check the container it is
- * asked to sign for is one of the transcript's records ({@link transcriptContainers}), so it can
+ * asked to sign for is one of the transcript's records ({@link readTranscriptContainers}), so it can
  * never be tricked into signing some other 32 bytes.
  */
 export function transactionMessage(tx: TransactionShape): Uint8Array {
@@ -259,12 +262,13 @@ export function transactionMessage(tx: TransactionShape): Uint8Array {
  * Throws unless the bytes are exactly a run of well-formed, non-empty NUT-00 containers (proof
  * input through authorized request); an event id or other opaque 32 bytes never passes.
  */
-export function transcriptContainers(transcript: Uint8Array): Uint8Array[] {
+export function readTranscriptContainers(transcript: Uint8Array): Uint8Array[] {
   const records: Uint8Array[] = [];
   for (let at = 0; at < transcript.length;) {
     const type = transcript[at];
     const length = (transcript[at + 1] << 8) | transcript[at + 2];
-    const end = at + 3 + length;
+    const end = at + CONTAINER_HEADER_LENGTH + length;
+    // The high nibble is the section: 0x1n inputs, 0x2n outputs.
     const section = type >> 4;
     if ((section !== 1 && section !== 2) || length === 0 || end > transcript.length) {
       throw new CTSError('Malformed transaction transcript');
@@ -274,6 +278,17 @@ export function transcriptContainers(transcript: Uint8Array): Uint8Array[] {
   }
   if (records.length === 0) throw new CTSError('Malformed transaction transcript');
   return records;
+}
+
+/**
+ * A container record's fields by type, after its header.
+ *
+ * @throws If the fields are not ascending and unique (NUT-00).
+ */
+export function readContainerFields(container: Uint8Array): Map<number, Uint8Array> {
+  return new Map(
+    readTlvRecords(container.subarray(CONTAINER_HEADER_LENGTH), true).map((r) => [r.type, r.value]),
+  );
 }
 
 /**

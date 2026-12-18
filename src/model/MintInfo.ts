@@ -1,3 +1,4 @@
+import { NUTROOT_LEAF_TYPE, nutrootLeafTypeHex } from '../crypto/nutroot';
 import { type Logger, NULL_LOGGER } from '../logger';
 import { isRecord, nullIfUndefined } from '../utils/core';
 import {
@@ -63,6 +64,7 @@ export class MintInfo {
     const log = logger ?? NULL_LOGGER;
     this._mintInfo = MintInfo.normalizeInfo(info, log);
     this._maxArrayLength = MintInfo.resolveMaxArrayLength(info.max_array_length, log);
+    if (this.demo) log.warn('MintInfo: demo mint, its ecash is not backed by real funds');
 
     const pe22 = this.toEndpoints(this._mintInfo?.nuts?.[22]?.protected_endpoints, log);
     this._protected22 = this.buildIndex(pe22);
@@ -591,6 +593,13 @@ export class MintInfo {
       .filter((type): type is string => typeof type === 'string' && /^[0-9a-f]{4}$/i.test(type))
       .map((type) => type.toLowerCase());
   }
+  /**
+   * Whether the mint lists a nutroot leaf type by name (NUT-10), eg `'hashlock'`.
+   */
+  supportsNutrootLeaf(type: keyof typeof NUTROOT_LEAF_TYPE): boolean {
+    const code: number | undefined = NUTROOT_LEAF_TYPE[type];
+    return code !== undefined && this.nutrootLeafTypes.includes(nutrootLeafTypeHex(code));
+  }
   get version() {
     return this._mintInfo.version;
   }
@@ -622,6 +631,13 @@ export class MintInfo {
    */
   get maxArrayLength(): number {
     return this._maxArrayLength;
+  }
+  /**
+   * NUT-06: `true` if the mint says its ecash is not backed by real funds (eg a fake or regtest
+   * backend). Warn the user before using such a mint.
+   */
+  get demo(): boolean {
+    return this._mintInfo.demo === true;
   }
 
   /**

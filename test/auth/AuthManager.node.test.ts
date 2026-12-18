@@ -1131,6 +1131,22 @@ test('exportPool clones spend_info so mutation does not reach the pool', () => {
   expect(am.exportPool()[0].spend_info!.k).toBe('11'.repeat(32));
 });
 
+test('exportPool copies a disclosed tree, not the pool array', () => {
+  const am = new AuthManager(mintUrl, { request: reqSpy as RequestFn });
+  am['pool'] = [
+    {
+      id: '02aabbccddeeff00',
+      C: 'C',
+      secret: 'S',
+      amount: 1,
+      spend_info: { K: '02'.repeat(33), tree: ['aa'] },
+    } as any,
+  ];
+
+  am.exportPool()[0].spend_info!.tree!.push('bb');
+  expect(am.exportPool()[0].spend_info!.tree).toEqual(['aa']);
+});
+
 /* ---------- topUp error branches ---------- */
 
 describe('topUp error branches', () => {

@@ -15,6 +15,7 @@ import type {
   MeltQuoteOnchainResponse,
 } from '../../src/model/types';
 import type {
+  CompleteMeltOptions,
   OutputType,
   OutputConfig,
   SendConfig,
@@ -74,8 +75,7 @@ type MintBolt11Fn = (
 type MintBolt12Fn = (
   amount: AmountLike,
   quote: MintQuoteBolt12Response,
-  privkey: string,
-  config?: MintProofsConfig,
+  config: MintProofsConfig,
   outputType?: OutputType,
 ) => Promise<{ proofs: Proof[] }>;
 
@@ -107,8 +107,7 @@ type PrepareMeltFn = (
 
 type CompleteMeltFn = (
   meltPreview: MeltPreview,
-  privkey?: string | string[],
-  preferAsync?: boolean,
+  options?: CompleteMeltOptions,
 ) => Promise<{ change: Proof[] }>;
 
 type MeltProofsOnchainFn = (
@@ -448,6 +447,27 @@ describe('WalletOps builders', () => {
       ).not.toThrow();
     });
 
+    it('follows the option for its keyset when the other is one it cannot read', async () => {
+      const mixed = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        nut10: { kind: 'FROST', data: 'xyz' },
+        nutroot: {
+          receiverKey: '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
+        },
+      });
+      // A pre-v3 keyset follows nut10, which it cannot build.
+      expect(() => ops.sendToRequest(mixed, proofs)).toThrow(/nut10 lock kind 'FROST'/);
+      // A v3 keyset follows nutroot and does not read nut10.
+      wallet.keysetId = `02${'ab'.repeat(32)}`;
+      await ops.sendToRequest(mixed, proofs).run();
+      expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
+      // An unlocked request sends unlocked from a v3 keyset too.
+      await ops.sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat' }), proofs).run();
+      expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
+      wallet.keysetId = '00ad268c4d1f5826';
+    });
+
     it('honours a nutroot option, and follows the wallet keyset when both are published', async () => {
       const carolPub = '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9';
       const leafAfter =
@@ -700,7 +720,7 @@ describe('WalletOps builders', () => {
     });
 
     it('offlineExactOnly respects requireDleq=true', async () => {
-      await ops.send(5, proofs).offlineExactOnly(true).run();
+      await ops.send(5, proofs).offlineExactOnly({ requireDleq: true }).run();
 
       const [, , cfg] = wallet.sendOffline.mock.calls[0];
       expect(cfg).toEqual({ includeFees: undefined, exactMatch: true, requireDleq: true });
@@ -919,6 +939,12 @@ describe('WalletOps builders', () => {
       expect(maybeOT).toBeUndefined();
     });
 
+    it('signal() reaches the quote lookup for a quote id', async () => {
+      const { signal } = new AbortController();
+      await ops.mintBolt11(10, quote).signal(signal).prepare();
+      expect(wallet.checkMintQuoteBolt11).toHaveBeenCalledWith(quote, { signal });
+    });
+
     it('accepts AmountLike for mint amount', async () => {
       await ops.mintBolt11('10', quote).prepare();
       expect(wallet.prepareMint).toHaveBeenCalledTimes(1);
@@ -1035,10 +1061,22 @@ describe('WalletOps builders', () => {
       void ops.mintBolt12(7, mint12).privkey('k').prepare();
     });
 
+    it('bolt12 prepares with a sign callback and no privkey', async () => {
+      const sign = async () => 'sig';
+      await ops.mintBolt12(7, mint12).sign(sign).prepare();
+      expect(wallet.prepareMint).toHaveBeenCalledWith(
+        'bolt12',
+        expect.anything(),
+        mint12,
+        expect.objectContaining({ sign }),
+        undefined,
+      );
+    });
+
     it('bolt12 throws at runtime without privkey for JS consumers', async () => {
       const builder: any = ops.mintBolt12(7, mint12);
-      await expect(builder.run()).rejects.toThrow(/privkey is required/i);
-      await expect(builder.prepare()).rejects.toThrow(/privkey is required/i);
+      await expect(builder.run()).rejects.toThrow(/privkey or sign is required/i);
+      await expect(builder.prepare()).rejects.toThrow(/privkey or sign is required/i);
       expect(wallet.prepareMint).not.toHaveBeenCalled();
     });
 
@@ -1144,8 +1182,8 @@ describe('WalletOps builders', () => {
         run(): Promise<unknown>;
       };
 
-      await expect(builder.run()).rejects.toThrow(/privkey is required/i);
-      await expect(builder.prepare()).rejects.toThrow(/privkey is required/i);
+      await expect(builder.run()).rejects.toThrow(/privkey or sign is required/i);
+      await expect(builder.prepare()).rejects.toThrow(/privkey or sign is required/i);
       expect(wallet.prepareMint).not.toHaveBeenCalled();
     });
 
@@ -1190,14 +1228,14 @@ describe('WalletOps builders', () => {
       // any mutant that routes a bolt12 quote through bolt11/onchain surfaces here.
       const builder = ops.mintBolt12(7, mint12) as unknown as { prepare(): Promise<unknown> };
       await expect(builder.prepare()).rejects.toThrow(
-        /privkey is required for BOLT12 mint quotes/i,
+        /privkey or sign is required for BOLT12 mint quotes/i,
       );
     });
 
     it('onchain without privkey throws the onchain-specific message (not another branch)', async () => {
       const builder = ops.mintOnchain(8, mintOnchain) as unknown as { prepare(): Promise<unknown> };
       await expect(builder.prepare()).rejects.toThrow(
-        /privkey is required for onchain mint quotes/i,
+        /privkey or sign is required for onchain mint quotes/i,
       );
     });
 
@@ -1273,7 +1311,7 @@ describe('WalletOps builders', () => {
       await ops.meltBolt11(melt11, proofs).scriptPath(plans).run();
       expect(wallet.prepareMelt.mock.calls[0][3]).toMatchObject({ scriptPath: plans });
       // completeMelt must see the plans too, or the witness step cannot use them.
-      expect(wallet.completeMelt.mock.calls[0][2]).toEqual({ scriptPath: plans });
+      expect(wallet.completeMelt.mock.calls[0][1]).toEqual({ scriptPath: plans });
     });
 
     it('bolt11: supports OutputType (random) and passes it to prepareMelt', async () => {

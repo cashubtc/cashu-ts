@@ -18,7 +18,14 @@ import {
   CTSError,
   JSONInt,
 } from '../../src';
-import type { AuthProvider, Logger, MintQuoteBaseResponse, Proof, RequestFn } from '../../src';
+import type {
+  AuthProvider,
+  Logger,
+  MintCallOptions,
+  MintQuoteBaseResponse,
+  Proof,
+  RequestFn,
+} from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { setRequestLogger } from '../../src/transport/request';
 import { MAX_KEYSET_LIST, MAX_MINT_INFO_LIST } from '../../src/utils/limits';
@@ -284,6 +291,36 @@ describe('Mint normalization', () => {
     });
 
     await expect(mint.getKeySets()).rejects.toThrow('keyset.input_fee_ppk');
+  });
+
+  it('getKeys() refuses the v4 mintUrl argument', async () => {
+    const mint = new Mint(mintUrl);
+    const v4 = mint.getKeys as unknown as (...args: unknown[]) => Promise<unknown>;
+    for (const args of [
+      ['00ad268c4d1f5826', 'https://alt.example'],
+      ['00ad268c4d1f5826', undefined, { signal: new AbortController().signal }],
+    ]) {
+      await expect(v4.apply(mint, args)).rejects.toThrow('getKeys no longer takes a mintUrl');
+    }
+  });
+
+  it('getKeys() takes options second', async () => {
+    const customRequest = vi.fn(async () => ({ keysets: [] })) as RequestFn;
+    const mint = new Mint(mintUrl);
+    await expect(mint.getKeys('00ad268c4d1f5826', { customRequest })).resolves.toEqual({
+      keysets: [],
+    });
+    await expect(mint.getKeys(undefined, { customRequest })).resolves.toEqual({ keysets: [] });
+    expect(customRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['', null, 7])('getKeys() refuses the keyset id %j', async (id) => {
+    const customRequest = vi.fn(async () => ({ keysets: [] })) as RequestFn;
+    const mint = new Mint(mintUrl, { customRequest });
+    await expect(mint.getKeys(id as string)).rejects.toThrow(
+      'getKeys: keysetId must be a non-empty string',
+    );
+    expect(customRequest).not.toHaveBeenCalled();
   });
 
   it('normalizes bigint fields in getKeys()', async () => {
@@ -641,6 +678,7 @@ describe('Mint normalization', () => {
           amount_issued: 0,
           state: 'PAID',
           expiry: 123,
+          pubkey: '02abcd',
         },
       ];
     }) as RequestFn;
@@ -1717,14 +1755,14 @@ describe('Mint normalization', () => {
     });
   });
 
-  it('sanitizes base64 keyset ids and honors an alternate mint URL in getKeys', async () => {
+  it('sanitizes base64 keyset ids in getKeys', async () => {
     const requestSpy = vi.fn(async (options: ReqArgs) => {
-      expect(options.endpoint).toBe('https://alt.example/v1/keys/ab_c-d');
+      expect(options.endpoint).toBe(`${mintUrl}/v1/keys/ab_c-d`);
       return { keysets: [] };
     }) as RequestFn;
     const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
-    const response = await mint.getKeys('ab/c+d', 'https://alt.example');
+    const response = await mint.getKeys('ab/c+d');
 
     expect(response).toEqual({ keysets: [] });
     expect(requestSpy).toHaveBeenCalledTimes(1);
@@ -2616,5 +2654,16 @@ describe('NUT-19 cached endpoint entries', () => {
 
     const response = await mint.swap({ inputs: [], outputs: [blankOutput()] });
     expect(response.signatures).toHaveLength(1);
+  });
+});
+
+describe('Mint call options', () => {
+  it('refuses a bare customRequest function, the v4 positional form', async () => {
+    const mint = new Mint(mintUrl);
+    const v4 = (async () => ({ signatures: [] })) as unknown as MintCallOptions;
+    await expect(mint.swap({ inputs: [], outputs: [] }, v4)).rejects.toThrow(
+      /options must be an object/,
+    );
+    await expect(mint.getInfo(v4)).rejects.toThrow(/options must be an object/);
   });
 });

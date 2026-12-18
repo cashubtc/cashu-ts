@@ -4,7 +4,7 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 
 import {
   asBlsG1Point,
-  assertV3PointSecret,
+  assertNutrootSecret,
   asSecpPoint,
   blindMessage,
   blindMessageBls,
@@ -34,7 +34,7 @@ import {
   type P2PKOptions,
   type DerivedSecretAndBlindingFactor,
 } from '../crypto';
-import { deriveReceiverKeyedSecret, type ParsedNutrootOption } from '../crypto/nutroot';
+import { deriveReceiverKeyedSecret, type NutrootOptions } from '../crypto/nutroot';
 import { numberToHexPadded64, splitAmount } from '../utils';
 import { decodeUtf8Field } from '../utils/bytes';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
@@ -42,6 +42,7 @@ import { MAX_SECRET_LENGTH } from '../utils/limits';
 import { Amount, type AmountLike } from './Amount';
 import { BlindedMessage } from './BlindedMessage';
 import { CTSError } from './Errors';
+import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import {
   type HasKeysetKeys,
   type Proof,
@@ -128,20 +129,12 @@ export class OutputData implements OutputDataLike {
   secret: Uint8Array;
   ephemeralE?: string;
   /**
-   * Key behind a v3 point secret.
-   *
-   * @remarks
-   * Set on v3 keysets by random and deterministic creation alike: the secret is a pubkey and its
-   * key signs the spend witness. The key travels to the proof as `spendInfo.k` (mirrored by the
-   * wallet when a custom factory sets only this field).
-   */
-  secretKey?: Uint8Array;
-  /**
    * Spend info to travel with the resulting proof (NUT-10).
    *
    * @remarks
-   * Set for receiver-keyed nutroot outputs, where the ephemeral `E` and the disclosed tree are the
-   * only way the receiver can derive its key. Lost spend info means a proof nobody can spend.
+   * Set by the built-in creators on every v3 output: the key `k` behind a bearer secret, or the
+   * ephemeral `E` and disclosed tree a receiver derives its key from. Lost spend info means a proof
+   * nobody can spend.
    */
   spendInfo?: SpendInfo;
 
@@ -150,7 +143,6 @@ export class OutputData implements OutputDataLike {
     blindingFactor: bigint,
     secret: Uint8Array,
     ephemeralE?: string,
-    secretKey?: Uint8Array,
     spendInfo?: SpendInfo,
   ) {
     // Cheap JS runtime guards, as this runs per output on the send and receive path
@@ -168,7 +160,6 @@ export class OutputData implements OutputDataLike {
     this.blindingFactor = blindingFactor;
     this.blindedMessage = blindedMessage;
     this.ephemeralE = ephemeralE;
-    this.secretKey = secretKey;
     this.spendInfo = spendInfo;
   }
 
@@ -294,6 +285,25 @@ export class OutputData implements OutputDataLike {
     return proof;
   }
 
+  /**
+   * Output data for a lock, encoded for the keyset: a nutroot secret on v3, NUT-11/14 tags before
+   * it.
+   *
+   * @remarks
+   * Throws when the keyset's encoding cannot express the lock. Mint-dependent checks (listed leaf
+   * types, NUT-11/14 support) are the wallet's: run `wallet.validateLock` first.
+   */
+  static createLockedData(
+    lock: CashuLockOptions,
+    amount: AmountLike,
+    keyset: HasKeysetKeys,
+    customSplit?: AmountLike[],
+  ): OutputData[] {
+    return isBlsKeyset(keyset.id)
+      ? OutputData.createNutrootData(lockToNutrootOptions(lock), amount, keyset, customSplit)
+      : OutputData.createP2PKData(lockToP2PKOptions(lock), amount, keyset, customSplit);
+  }
+
   static createP2PKData(
     p2pk: P2PKOptions,
     amount: AmountLike,
@@ -400,21 +410,19 @@ export class OutputData implements OutputDataLike {
 
   static createSingleRandomData(amount: AmountLike, keysetId: string): OutputData {
     if (isBlsKeyset(keysetId)) {
-      // v3 secrets are points, so a random secret is a random keypair: the key
-      // rides on the OutputData because it signs the spend witness later.
+      // nutroot secrets are points, so a random secret is a random keypair: the key
+      // rides as spend info because it signs the spend witness later.
       const amountValue = Amount.from(amount);
       const privKey = createRandomSecretKey();
       const secretBytes = new TextEncoder().encode(bytesToHex(getPubKeyFromPrivKey(privKey)));
       const { r, B_ } = blindMessageForKeyset(secretBytes, keysetId);
-      const data = new OutputData(
+      return new OutputData(
         new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),
         r,
         secretBytes,
         undefined,
-        privKey,
+        { k: bytesToHex(privKey) },
       );
-      data.spendInfo = { k: bytesToHex(privKey) };
-      return data;
     }
     const amountValue = Amount.from(amount);
     const randomHex = bytesToHex(randomBytes(32));
@@ -431,18 +439,20 @@ export class OutputData implements OutputDataLike {
    * Output data for a nutroot (v3) secret chosen by the caller: a bare `K` or a tweaked `P`.
    *
    * @remarks
-   * Pair with `buildNutrootSecret` for locked outputs; the caller keeps the tree (spend_info) and
-   * any keys. The secret travels as its 66-char hex; hashing uses the raw 33 bytes.
+   * Pair with `buildNutrootSecret` for locked outputs, passing its `spendInfo`: a proof sent
+   * without it cannot be spent by its leaves. The secret travels as its 66-char hex; hashing uses
+   * the raw 33 bytes.
    */
   static createSingleNutrootData(
     secretHex: string,
     amount: AmountLike,
     keysetId: string,
+    spendInfo?: SpendInfo,
   ): OutputData {
     if (!isBlsKeyset(keysetId)) {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
-    assertV3PointSecret(secretHex);
+    assertNutrootSecret(secretHex);
     const amountValue = Amount.from(amount);
     const secretBytes = new TextEncoder().encode(secretHex);
     const { r, B_ } = blindMessageForKeyset(secretBytes, keysetId);
@@ -450,6 +460,8 @@ export class OutputData implements OutputDataLike {
       new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),
       r,
       secretBytes,
+      undefined, // no p2pk_e on a v3 output: its ephemeral is spendInfo.E
+      spendInfo,
     );
   }
 
@@ -467,7 +479,7 @@ export class OutputData implements OutputDataLike {
    *   this as a plain text secret.
    */
   static createNutrootData(
-    options: ParsedNutrootOption,
+    options: NutrootOptions,
     amount: AmountLike,
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
@@ -476,13 +488,8 @@ export class OutputData implements OutputDataLike {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
     return splitAmount(amount, keyset.keys, customSplit).map((a) => {
-      const { secret, E, tree, K, u } = deriveReceiverKeyedSecret(options.receiverKey, {
-        leaves: options.leaves,
-        blindKeys: options.blindKeys,
-      });
-      const data = OutputData.createSingleNutrootData(secret, a, keyset.id);
-      data.spendInfo = { ...(E && { E }), ...(tree && { tree, K }), ...(u && { u }) };
-      return data;
+      const { secret, spendInfo } = deriveReceiverKeyedSecret(options);
+      return OutputData.createSingleNutrootData(secret, a, keyset.id, spendInfo);
     });
   }
 
@@ -542,15 +549,17 @@ export class OutputData implements OutputDataLike {
    * // Save while async melt is pending:
    * const preview = await wallet.prepareMelt('bolt11', meltQuote, proofs);
    * const stored = JSON.stringify(preview.outputData.map((o) => OutputData.serialize(o)));
-   * await wallet.completeMelt(preview, undefined, { preferAsync: true });
+   * await wallet.completeMelt(preview, { preferAsync: true });
    *
    * // ... time passes, quote pays ...
    * const restored = (JSON.parse(stored) as SerializedOutputData[]).map((s) =>
    *   OutputData.deserialize(s),
    * );
-   * // zero-value entries carry no ecash (NUT-08); Amount.from also covers a quote rehydrated from JSON
-   * const sigs = (paidQuote.change ?? []).filter((s) => !Amount.from(s.amount).isZero());
-   * await wallet.ensureOperableKeysets(sigs.map((s) => s.id)); // change may be on a rotated-in keyset
+   * // Pass the signatures as the mint returned them: they pair with the outputs by position.
+   * const sigs = paidQuote.change ?? [];
+   * // Only value-bearing signatures need keys; Amount.from also covers a quote rehydrated from JSON.
+   * const valued = sigs.filter((s) => !Amount.from(s.amount).isZero());
+   * await wallet.ensureOperableKeysets(valued.map((s) => s.id)); // may be a rotated-in keyset
    * const change = wallet.createMeltChangeProofs(restored, sigs);
    * ```
    */
@@ -602,7 +611,6 @@ export class OutputData implements OutputDataLike {
         blindingFactor,
         secret,
         serialized.ephemeralE ? normalizeSecpPubkey(serialized.ephemeralE) : undefined,
-        undefined,
         serialized.spendInfo,
       );
     } catch (e) {
@@ -627,14 +635,13 @@ function createSingleDeterministicDataFromBytes(
   // for BIP32-style retry logic (caller increments counter and retries).
   const deterministicR = bytesToNumberBE(derived.blindingFactor);
   const { r, B_ } = blindMessageForKeyset(utf8SecretBytes, keysetId, deterministicR);
-  // A v3 secret is a pubkey; its key travels with the proof so a spend can sign (NUT-10).
+  // A nutroot secret is a pubkey; its key travels with the proof so a spend can sign (NUT-10).
   const secretKey = derived.secretKey;
   return new OutputData(
     new BlindedMessage(amountValue, B_, keysetId).getSerializedBlindedMessage(),
     r,
     utf8SecretBytes,
     undefined,
-    secretKey,
     secretKey && { k: bytesToHex(secretKey) },
   );
 }
@@ -649,7 +656,7 @@ function blindMessageForKeyset(
   r?: bigint,
 ): { r: bigint; B_: CurvePoint } {
   if (isBlsKeyset(keysetId)) {
-    assertV3PointSecret(secret);
+    assertNutrootSecret(secret);
     const out = blindMessageBls(secret, r);
     return { r: out.r, B_: asBlsG1Point(out.B_) };
   }

@@ -10,6 +10,9 @@ import {
   type MeltQuoteOnchainResponse,
   type MintQuoteBolt11Response,
   type MintQuoteBolt12Response,
+  type CompleteMeltOptions,
+  type CompleteSwapOptions,
+  type MeltPreview,
   type SwapPreview,
 } from '../../src';
 
@@ -46,9 +49,18 @@ describe('AbortSignal on wallet operations', () => {
     const ac = new AbortController();
     const spy = vi.spyOn(wallet.mint, 'getInfo').mockResolvedValue(mintInfoResp);
 
-    await wallet.loadMint(true, { signal: ac.signal });
+    await wallet.loadMint({ forceRefresh: true, signal: ac.signal });
 
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ signal: ac.signal }));
+  });
+
+  test('loadMint refuses a second argument and a non-object', async () => {
+    const wallet = new Wallet(mint, { unit });
+    const loose = wallet.loadMint.bind(wallet) as unknown as (...args: unknown[]) => Promise<void>;
+    for (const args of [[true, {}], ['yes'], [1]]) {
+      await expect(loose(...args)).rejects.toThrow('loadMint takes true or one options object');
+    }
+    await expect(wallet.loadMint({ forceRefresh: false })).resolves.toBeUndefined();
   });
 
   test('a one-shot send honours the signal while preparing, not for the commit', async () => {
@@ -64,7 +76,7 @@ describe('AbortSignal on wallet operations', () => {
     await wallet.ops.send(5, []).signal(ac.signal).run();
 
     expect(prepare.mock.calls[0][2]).toMatchObject({ signal: ac.signal });
-    const completeOptions = complete.mock.calls[0][2];
+    const completeOptions = complete.mock.calls[0][1];
     expect(completeOptions?.signal).toBeUndefined();
   });
 
@@ -240,4 +252,41 @@ test('restore cancels before the next state check even when every scanned proof 
   ).rejects.toBeInstanceOf(CallerAbortError);
   // the second batch aborts while hashing its counters, before it reaches the mint
   expect(check).toHaveBeenCalledTimes(1);
+});
+
+test('the complete steps refuse a key in the options slot, the v4 positional form', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const key = '01'.repeat(32);
+  const swap = { inputs: [], keepOutputs: [], sendOutputs: [] } as unknown as SwapPreview;
+  await expect(wallet.signSwapPreview(swap, key as unknown as CompleteSwapOptions)).rejects.toThrow(
+    /passed in options/,
+  );
+  await expect(
+    wallet.completeMelt({} as MeltPreview, [key] as unknown as CompleteMeltOptions),
+  ).rejects.toThrow(/passed in options/);
+});
+
+test('the complete steps refuse an argument after the options, which v4 took there', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const swap = { inputs: [], keepOutputs: [], sendOutputs: [] } as unknown as SwapPreview;
+  type V4 = (...args: unknown[]) => Promise<unknown>;
+  // A v4 call with no key: the options sat third, where they would now be ignored.
+  for (const step of [wallet.completeSwap, wallet.signSwapPreview, wallet.completeMelt]) {
+    const v4 = step.bind(wallet) as unknown as V4;
+    await expect(v4(swap, undefined, { preferAsync: true })).rejects.toThrow(/passed in options/);
+  }
+});
+
+test('a one-shot melt hands its script path plans to the complete step', async () => {
+  const wallet = new Wallet(mint, { unit });
+  await wallet.loadMint();
+  const preview = {} as MeltPreview<MeltQuoteBolt11Response>;
+  vi.spyOn(wallet, 'prepareMelt').mockResolvedValue(preview);
+  const complete = vi.spyOn(wallet, 'completeMelt').mockResolvedValue({} as never);
+  const mq = { quote: 'mq', amount: 1, unit: 'sat' } as unknown as MeltQuoteBolt11Response;
+  const scriptPath = [{ secret: `02${'ab'.repeat(32)}`, leafIndex: 0 }];
+  await wallet.meltProofsBolt11(mq, [], { scriptPath });
+  expect(complete).toHaveBeenCalledWith(preview, { scriptPath });
 });

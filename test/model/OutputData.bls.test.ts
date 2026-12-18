@@ -13,6 +13,7 @@ import {
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
 import {
+  buildNutrootSecret,
   parseNutrootLeaf,
   recoverLeafKeySecretKeys,
   recoverReceiverKeyedSecretKey,
@@ -96,8 +97,17 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
       /v3 keyset/,
     );
     expect(() => OutputData.createSingleNutrootData(`02${'ff'.repeat(32)}`, 1, keyset.id)).toThrow(
-      /point secrets/,
+      /nutroot secrets/,
     );
+  });
+
+  test('createSingleNutrootData carries the spend info it is given', () => {
+    const key = bytesToHex(secp256k1.getPublicKey(randomBytes(32), true));
+    const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [key] }];
+    const { secret, spendInfo } = buildNutrootSecret(key, leaves);
+    const output = OutputData.createSingleNutrootData(secret, 1, keyset.id, spendInfo);
+    expect(output.spendInfo).toEqual(spendInfo);
+    expect(OutputData.createSingleNutrootData(secret, 1, keyset.id).spendInfo).toBeUndefined();
   });
 
   test('createSingleRandomData gives a v3 output a real keypair', () => {
@@ -106,9 +116,8 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
     const out = OutputData.createSingleRandomData(1, keyset.id);
     const secretHex = new TextDecoder().decode(out.secret);
     expect(secretHex).toMatch(/^0[23][0-9a-f]{64}$/);
-    expect(out.secretKey).toBeDefined();
-    expect(bytesToHex(secp256k1.getPublicKey(out.secretKey as Uint8Array, true))).toBe(secretHex);
-    expect(out.spendInfo?.k).toBe(bytesToHex(out.secretKey as Uint8Array));
+    expect(out.spendInfo?.k).toBeDefined();
+    expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(out.spendInfo!.k!), true))).toBe(secretHex);
     const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
     expect(proof.spend_info?.k).toBe(out.spendInfo?.k);
   });
@@ -127,7 +136,7 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
         ...serialized,
         secret: bytesToHex(new TextEncoder().encode('not-a-point')),
       }),
-    ).toThrow(/point secret/i);
+    ).toThrow(/nutroot secret/i);
   });
 
   // ~21 BLS pairings (7 amounts × 3 verifications each). Locally ~700ms, but under the
@@ -166,8 +175,10 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
     const sig = signWithMint(out, privKeys, keyset.id);
     const proof = out.toProof(sig, keyset);
     expect(proof.dleq).toBeUndefined();
-    expect(proof.spend_info?.k).toBe(bytesToHex(out.secretKey!));
-    expect(bytesToHex(secp256k1.getPublicKey(out.secretKey!, true))).toBe(proof.secret);
+    expect(proof.spend_info?.k).toBe(out.spendInfo?.k);
+    expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(proof.spend_info!.k!), true))).toBe(
+      proof.secret,
+    );
 
     const C = pointFromHexG1(proof.C);
     const secret = new TextEncoder().encode(proof.secret);
@@ -181,18 +192,18 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
     outputs.forEach((out, i) => {
       const derived = deriveSecretAndBlindingFactor(seed, keyset.id, 5 + i);
       const secretHex = new TextDecoder().decode(out.secret);
-      expect(out.secretKey).toEqual(derived.secretKey);
-      expect(bytesToHex(secp256k1.getPublicKey(out.secretKey as Uint8Array, true))).toBe(secretHex);
+      expect(bytesToHex(secp256k1.getPublicKey(derived.secretKey as Uint8Array, true))).toBe(
+        secretHex,
+      );
       expect(out.spendInfo).toEqual({ k: bytesToHex(derived.secretKey as Uint8Array) });
       const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
       expect(proof.spend_info).toEqual(out.spendInfo);
     });
   });
 
-  test('deterministic secp outputs carry no key or spend info', () => {
+  test('deterministic secp outputs carry no spend info', () => {
     const seed = hexToBytes('22'.repeat(64));
     const out = OutputData.createSingleDeterministicData(1, seed, 0, `01${'ab'.repeat(32)}`);
-    expect(out.secretKey).toBeUndefined();
     expect(out.spendInfo).toBeUndefined();
   });
 
@@ -432,6 +443,25 @@ describe('OutputData.createNutrootData (receiver-keyed, NUT-28)', () => {
     // And Bob's key path still reconstructs the tweaked secret over that tree.
     const hit = recoverReceiverKeyedSecretKey(proof.secret, proof.spend_info!.E!, bobPriv, tree);
     expect(hit).toBeDefined();
+  });
+
+  test('createLockedData encodes for the keyset and refuses what it cannot express', () => {
+    const secpKeyset = { id: '00ad268c4d1f5826', keys: { '1': '02'.padEnd(66, 'a') } };
+    const [v3] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, keyset);
+    expect(v3.spendInfo?.E).toBeDefined();
+    const [legacy] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, secpKeyset);
+    expect(new TextDecoder().decode(legacy.secret)).toMatch(/^\["P2PK"/);
+    expect(() =>
+      OutputData.createLockedData(
+        { mainKeys: [bobPub], additionalTags: [['memo', 'x']] },
+        1,
+        keyset,
+      ),
+    ).toThrow(/Extra tags do not fit a nutroot lock/);
+    const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
+    expect(() => OutputData.createLockedData({ leaves }, 1, secpKeyset)).toThrow(
+      /Leaf locks need a v3 keyset/,
+    );
   });
 
   test('nutroot outputs are refused on a pre-v3 keyset', () => {

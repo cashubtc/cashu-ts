@@ -41,8 +41,11 @@ import {
   nutrootLeafHash,
   nutrootMerklePath,
   nutrootMerkleRoot,
+  nutrootScriptDigest,
   parseNutrootLeafHex,
+  selectLeafSignatures,
   serializeNutrootLeaf,
+  type NutrootConditionLeaf,
   type NutrootLeaf,
   NUTROOT_NUMS_KEY,
   verifyNutrootRequestTree,
@@ -264,7 +267,7 @@ tv.shapes.bearer_k.spend_info.k = d.nut13_v3.outputs[0].secret_key;
     parseNutrootLeafHex(leaf),
   ) as NutrootLeaf[];
   const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, {
-    u: hexToBytes(d.nut13_v3.outputs[0].nums_offset),
+    numsOffset: hexToBytes(d.nut13_v3.outputs[0].nums_offset),
   });
   if (built.tree.join() !== base.spend_info.tree.join()) {
     throw new Error('script_only_u: tree did not round-trip through the leaf parser');
@@ -638,7 +641,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     parseNutrootLeafHex(d.leaf_forms.threshold_1of1),
     { type: 'commit', hash: commitHash },
   ];
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, { u: U7 });
+  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, { numsOffset: U7 });
   const [leafThreshold, leafCommit] = built.tree!;
   const hashes = [leafThreshold, leafCommit].map((l) =>
     taggedHash('Cashu_NutrootLeaf', hexToBytes(l)),
@@ -683,7 +686,9 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
 // offset u = 7 with threshold_1of1 (key 3), so the quote input spends through that leaf.
 {
   const leaf = d.leaf_forms.threshold_1of1;
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], { u: U7 });
+  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], {
+    numsOffset: U7,
+  });
   const tx = structuredClone(d.transcript.mint.tx);
   tx.mint_quote_inputs[0].lock_pubkey = built.secret;
   const shape = fromVectorTx(tx);
@@ -805,7 +810,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
   const built = buildNutrootSecret(
     NUTROOT_NUMS_KEY,
     [parseNutrootLeafHex(refund.leaf_after.replace(refund.alice_refund_pub, payerKey))],
-    { u: U7 },
+    { numsOffset: U7 },
   );
   const substituted = {
     E: refund.ephemeral_pub,
@@ -824,9 +829,59 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     verifyNutrootRequestTree(option, substituted, [refund.alice_refund_priv]),
   );
 
+  // NUT-10 signature order: a 2-of-2 and a 1-of-2 over keys 3 and 4, signed over the refund
+  // example's illustrative input digest.
+  const t2of2: string = d.leaf_forms.threshold_2of2;
+  const t1of2 = t2of2.slice(0, 10) + '01' + t2of2.slice(12);
+  const scriptSigs = (leafHex: string) => {
+    const leaf = parseNutrootLeafHex(leafHex) as NutrootConditionLeaf;
+    const scriptDigest = nutrootScriptDigest(
+      hexToBytes(refund.illustrative_input_digest),
+      hexToBytes(leafHex),
+    );
+    const sign = (key: bigint) => bytesToHex(schnorr.sign(scriptDigest, bigTo32(key), AUX0));
+    // Valid exactly when selection returns the list unchanged and it meets the threshold.
+    const accepts = (signatures: string[]) => {
+      const selected = selectLeafSignatures(leaf, scriptDigest, signatures);
+      return selected.length >= leaf.n && selected.join() === signatures.join();
+    };
+    return { scriptDigest: bytesToHex(scriptDigest), sign, accepts };
+  };
+  const two = scriptSigs(t2of2);
+  const one = scriptSigs(t1of2);
+  const scriptPathSignatures = {
+    input_digest: refund.illustrative_input_digest,
+    threshold_2of2: {
+      leaf: t2of2,
+      script_digest: two.scriptDigest,
+      valid_keys3_4: [two.sign(3n), two.sign(4n)],
+      invalid_out_of_order: [two.sign(4n), two.sign(3n)],
+      invalid_repeated_key: [two.sign(3n), two.sign(3n)],
+    },
+    threshold_1of2: {
+      leaf: t1of2,
+      script_digest: one.scriptDigest,
+      valid_key3: [one.sign(3n)],
+      valid_key4: [one.sign(4n)],
+      invalid_entry_does_not_verify: [one.sign(3n), two.sign(4n)],
+    },
+  };
+  if (!two.accepts(scriptPathSignatures.threshold_2of2.valid_keys3_4))
+    throw new Error('rejections: the valid 2-of-2 signatures are refused');
+  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid_key3))
+    throw new Error('rejections: the 1-of-2 signature by key 3 is refused');
+  if (!one.accepts(scriptPathSignatures.threshold_1of2.valid_key4))
+    throw new Error('rejections: the 1-of-2 signature by key 4 is refused');
+  if (two.accepts(scriptPathSignatures.threshold_2of2.invalid_out_of_order))
+    throw new Error('rejections: out-of-order signatures were accepted');
+  if (two.accepts(scriptPathSignatures.threshold_2of2.invalid_repeated_key))
+    throw new Error('rejections: a repeated key was accepted');
+  if (one.accepts(scriptPathSignatures.threshold_1of2.invalid_entry_does_not_verify))
+    throw new Error('rejections: a non-verifying entry was accepted');
+
   d.rejections = {
     comment:
-      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
+      'Rejection vectors. leaves (NUT-10), one defect each: threshold_1of1 without n, the same fields under after and hashlock without time or hash, n = 0, and a 2-of-2 over 02||x and 03||x of key 3. witnesses: the swap vector key-path witness with an unknown and with a null member (NUT-00), and the signing package script-path witness signed over the input digest instead of the script digest (NUT-10), and script_path_signatures, a 2-of-2 with its signatures out of key order and with key 3 signing twice, and a 1-of-2 signed by either key alone and with a second entry that does not verify (it is key 4 over the 2-of-2 script digest). spend_info (NUT-10): malformed shapes on the bearer proof of counter 0 and on the commit leaf proof. nut18_substituted_key: the NUMS request paid with test key 6 in the blind-me slot; the proof reconstructs and the tree matches, so only the owner of key 4 can refuse it.',
     leaves,
     witnesses: {
       key_path: keyPath,
@@ -836,6 +891,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
         script_digest: sp.script_digest,
         witness: { ...sp.witness, signatures: [bytesToHex(wrongSig)] },
       },
+      script_path_signatures: scriptPathSignatures,
     },
     spend_info: spendInfo,
     nut18_substituted_key: {

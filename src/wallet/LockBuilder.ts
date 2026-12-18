@@ -6,17 +6,21 @@ import {
   normalizeP2PKOptions,
   type P2PKTag,
 } from '../crypto';
-import { serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
+import { NUTROOT_MAX_TREE_LEAVES, serializeNutrootLeaf, type NutrootLeaf } from '../crypto/nutroot';
 import { CTSError } from '../model/Errors';
+import {
+  assertLockOptionKeys,
+  lockToNutrootOptions,
+  lockToP2PKOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { MAX_SECRET_LENGTH } from '../utils/limits';
-
-import { lockToNutrootOptions, lockToP2PKOptions, type LockOptions } from './lock';
 
 /**
  * Runs the real encoder's normalization, tag encoding, and secret-length checks, without its key
  * generation, blinding, or discarded allocations.
  */
-function assertP2PKLockEncodes(lock: LockOptions): void {
+function assertP2PKLockEncodes(lock: CashuLockOptions): void {
   const p2pk = normalizeP2PKOptions(lockToP2PKOptions(lock));
   const tags = buildP2PKTags({
     locktime: p2pk.locktime,
@@ -33,6 +37,32 @@ function assertP2PKLockEncodes(lock: LockOptions): void {
   const byteCount = new TextEncoder().encode(secret).length;
   if (byteCount > MAX_SECRET_LENGTH) {
     throw new CTSError(`Secret too long (${byteCount} bytes), maximum is ${MAX_SECRET_LENGTH}`);
+  }
+}
+
+/**
+ * Runs the v3 encoder and serializes its leaves, so the leaf size limit is checked too.
+ */
+function assertNutrootLockEncodes(lock: CashuLockOptions): void {
+  for (const leaf of lockToNutrootOptions(lock).leaves ?? []) serializeNutrootLeaf(leaf);
+}
+
+/**
+ * The refusal of `family`'s encoder for a lock, or undefined when it encodes.
+ */
+export function lockEncodeIssue(lock: CashuLockOptions, family: LockFamily): CTSError | undefined {
+  if (family !== 'nutroot' && family !== 'p2pk') {
+    throw new CTSError(`Unknown lock family: expected 'nutroot' or 'p2pk'`);
+  }
+  try {
+    if (family === 'nutroot') {
+      assertNutrootLockEncodes(lock);
+    } else {
+      assertP2PKLockEncodes(lock);
+    }
+    return undefined;
+  } catch (e) {
+    return e instanceof CTSError ? e : new CTSError(String(e), { cause: e });
   }
 }
 
@@ -53,8 +83,8 @@ export type LockFamily = 'nutroot' | 'p2pk';
  * Builder for lock spending conditions, independent of keyset version.
  *
  * @remarks
- * Emits {@link LockOptions}; the wallet encodes them for whichever keyset is active, so consumers
- * state the conditions and never the keyset version. `addLeaf` shapes are nutroot-only.
+ * Emits {@link CashuLockOptions}; the wallet encodes them for whichever keyset is active, so
+ * consumers state the conditions and never the keyset version. `addLeaf` shapes are nutroot-only.
  */
 export class LockBuilder {
   // Keys are deduplicated by x-only identity and first-seen order preserved.
@@ -66,6 +96,7 @@ export class LockBuilder {
   private extraTags: P2PKTag[] = [];
   private _blindKeys?: boolean | string[];
   private _sigAll?: boolean;
+  private _scriptOnly?: boolean;
   private hashlock?: string;
   private leaves: NutrootLeaf[] = [];
 
@@ -89,7 +120,8 @@ export class LockBuilder {
   }
 
   /**
-   * Sets the locktime: Unix seconds, epoch milliseconds, or a Date.
+   * Sets the locktime: Unix seconds, epoch milliseconds, or a Date. A second call replaces the
+   * first.
    */
   lockUntil(when: Date | number) {
     let seconds: number;
@@ -125,7 +157,7 @@ export class LockBuilder {
   }
 
   /**
-   * Adds an extra NUT-11 secret tag. Pre-v3 keysets only: v3 secrets carry no tags.
+   * Adds an extra NUT-11 secret tag. Pre-v3 keysets only: nutroot secrets carry no tags.
    */
   addTag(key: string, values?: string[] | string) {
     assertValidTagKey(key); //  Validate key
@@ -165,7 +197,17 @@ export class LockBuilder {
   }
 
   /**
-   * Adds a SHA-256 hashlock (NUT-14 HTLC semantics): a preimage is required alongside signatures.
+   * Forces the main key into a leaf on a v3 keyset, instead of using the key path, eg for an
+   * external signer or a key third parties must read. No effect on pre-v3.
+   */
+  scriptOnly() {
+    this._scriptOnly = true;
+    return this;
+  }
+
+  /**
+   * Adds a SHA-256 hashlock (NUT-14 HTLC semantics): a preimage is required alongside signatures. A
+   * lock holds one hashlock, so a second call replaces the first.
    *
    * @throws If the hashlock is not a 64-character hex string (SHA-256).
    */
@@ -181,9 +223,13 @@ export class LockBuilder {
    * Adds an explicit tree leaf beyond what the other methods express (eg staged reclaim windows).
    * v3 keysets only.
    *
-   * @throws If the leaf does not serialize (unknown type, unattainable threshold, no keys).
+   * @throws If the leaf does not serialize (unknown type, unattainable threshold, no keys), or the
+   *   tree is full.
    */
   addLeaf(leaf: NutrootLeaf) {
+    if (this.leaves.length >= NUTROOT_MAX_TREE_LEAVES) {
+      throw new CTSError(`nutroot tree exceeds ${NUTROOT_MAX_TREE_LEAVES} leaves`);
+    }
     serializeNutrootLeaf(leaf); // validate at the setter, like the other inputs
     this.leaves.push(leaf.type === 'commit' ? { ...leaf } : { ...leaf, keys: [...leaf.keys] });
     return this;
@@ -200,9 +246,35 @@ export class LockBuilder {
   }
 
   /**
-   * Builds the {@link LockOptions}, validating through a real encoder so a bad lock fails here.
+   * Builds the {@link CashuLockOptions}, failing here when neither lock family can encode them.
+   *
+   * @remarks
+   * A lock only one family encodes passes: {@link LockBuilder.validate | validate} checks a specific
+   * family.
    */
-  toOptions(): LockOptions {
+  toOptions(): CashuLockOptions {
+    const lock = this.build();
+    // An empty list blinds nothing, so it does not force the nutroot family.
+    if (lock.leaves || (Array.isArray(lock.blindKeys) && lock.blindKeys.length > 0)) {
+      assertNutrootLockEncodes(lock);
+      return lock;
+    }
+    try {
+      assertP2PKLockEncodes(lock);
+    } catch (e) {
+      try {
+        assertNutrootLockEncodes(lock);
+      } catch {
+        throw e;
+      }
+    }
+    return lock;
+  }
+
+  /**
+   * The options as set, with the checks that hold for every lock family.
+   */
+  private build(): CashuLockOptions {
     if (this.mainKeys.length === 0 && this.hashlock === undefined && this.leaves.length === 0) {
       throw new CTSError('At least one main pubkey, hashlock, or leaf is required');
     }
@@ -211,7 +283,10 @@ export class LockBuilder {
     if (this.refundKeys.length > 0 && this.locktime === undefined) {
       throw new CTSError('refund keys require a locktime');
     }
-    const lock: LockOptions = {
+    if (this.nSigsRefund !== undefined && this.refundKeys.length === 0) {
+      throw new CTSError('requiredRefundSignatures requires refund keys');
+    }
+    const lock: CashuLockOptions = {
       ...(this.mainKeys.length > 0 && { mainKeys: this.mainKeys.slice() }),
       // Drop a redundant threshold of 1, but keep an explicit one when its key set is empty so
       // encoding rejects the impossible lock rather than silently relaxing it.
@@ -234,41 +309,30 @@ export class LockBuilder {
       }),
       ...(this.extraTags.length > 0 && { additionalTags: this.extraTags.map((t) => [...t]) }),
       ...(this._sigAll && { sigAll: true }),
+      ...(this._scriptOnly && { scriptOnly: true }),
     };
-    // Smoke-test through the encoder checks so a bad lock fails here, not at send time.
-    if (lock.leaves || Array.isArray(lock.blindKeys)) {
-      lockToNutrootOptions(lock);
-    } else {
-      assertP2PKLockEncodes(lock);
-    }
     return lock;
   }
 
   /**
-   * Lists why this lock will not encode for the target lock family; empty means it encodes.
+   * Throws if this lock will not encode for the target lock family.
    *
    * @remarks
-   * Runs the same checks and encoder as a real build, so it cannot drift from what
-   * {@link LockBuilder.toOptions | toOptions} and the wallet refuse. Reports the first refusal.
+   * Runs the target family's own encoder checks, so a limit of the other family does not count. It
+   * knows no mint: {@link Wallet.validateLock} picks the family from the keyset and adds what the
+   * mint rules out.
+   * @throws {@link CTSError} The first refusal.
    */
-  validate(target: LockFamily): CTSError[] {
-    try {
-      const lock = this.toOptions();
-      if (target === 'nutroot') {
-        lockToNutrootOptions(lock);
-      } else {
-        assertP2PKLockEncodes(lock);
-      }
-      return [];
-    } catch (e) {
-      return [e instanceof CTSError ? e : new CTSError(String(e), { cause: e })];
-    }
+  validate(target: LockFamily): void {
+    const issue = lockEncodeIssue(this.build(), target);
+    if (issue) throw issue;
   }
 
   /**
-   * Seeds a builder from existing {@link LockOptions}, eg to amend a stored lock.
+   * Seeds a builder from existing {@link CashuLockOptions}, eg to amend a stored lock.
    */
-  static fromOptions(lock: LockOptions): LockBuilder {
+  static fromOptions(lock: CashuLockOptions): LockBuilder {
+    assertLockOptionKeys(lock);
     const b = new LockBuilder();
     // The setters take a key or a list; stored options are lists, so a bare string here is
     // malformed input rather than a shorthand. `blindKeys` doubles as a flag, so it also takes a
@@ -295,6 +359,7 @@ export class LockBuilder {
     }
     if (lock.additionalTags?.length) b.addTags(lock.additionalTags);
     if (lock.sigAll) b.sigAll();
+    if (lock.scriptOnly) b.scriptOnly();
     return b;
   }
 }

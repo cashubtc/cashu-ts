@@ -2,12 +2,15 @@ import { equalBytes } from '@noble/curves/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 import { computeMessageDigest, schnorrSignDigest, schnorrVerifyDigest } from '../crypto/core';
-import { isV3PointSecret } from '../crypto/curve_bls';
+import { isNutrootSecret } from '../crypto/curve_bls';
 import { getPubKeyFromPrivKey, normalizeSecpPubkey } from '../crypto/curve_secp';
 import {
   getP2PKExpectedWitnessPubkeys,
   getP2PKSigFlag,
+  cleanP2PKWitness,
   hasP2PKSignedProof,
+  keepValidKeySignatures,
+  parseP2PKSecret,
   parseWitnessData,
 } from '../crypto/NUT11';
 import {
@@ -17,10 +20,10 @@ import {
   serializeNutrootLeafHex,
   type NutrootLeaf,
 } from '../crypto/nutroot';
-import { inputDigest, transcriptContainers } from '../crypto/transcript';
+import { inputDigest, readTranscriptContainers } from '../crypto/transcript';
 import { bytesToHex, hexToBytes } from '../utils';
 import { MAX_P2PK_SIGNATURES } from '../utils/limits';
-import type { MintProofsConfig, ScriptPathPlan, SpendOption } from '../wallet/types';
+import type { MintProofsConfig, ScriptPathPlan, LeafSpendOption } from '../wallet/types';
 
 import { CTSError } from './Errors';
 import type { Proof } from './types';
@@ -57,7 +60,7 @@ export type Nip07Like = {
      * Sign one input of a nutroot transaction (NUT-10): the signer derives the input digest from
      * the TLV transcript and the input's own container record, so it can refuse anything that is
      * not a transcript carrying that container. With `leafHex` it signs that leaf's script digest.
-     * See {@link CashuNip07Api.signTransaction}.
+     * See {@link CashuNip07Api.transactionSigner}.
      */
     signTransaction?: (
       messageHex: string,
@@ -75,7 +78,7 @@ export type CashuNip07Api = {
   /**
    * Whether the extension can sign a nutroot transaction at all.
    */
-  canSign(nostr: Nip07Like): boolean;
+  canSignTransaction(nostr: Nip07Like): boolean;
   /**
    * Whether the extension can sign a NUT-11 secret at all.
    */
@@ -87,8 +90,7 @@ export type CashuNip07Api = {
    * Prefers `nip60.signSecret` (or its older name `signString`), whose reply is checked against the
    * secret's hash and the extension's key, then `signSchnorr` over the hash. Skips proofs that do
    * not list the key, already carry its signature, or are `SIG_ALL` (that message covers the
-   * transaction: use the SigAll package). Blinded (P2BK) keys never match. v3 proofs pass through
-   * untouched.
+   * transaction). Blinded (P2BK) keys never match. v3 proofs pass through untouched.
    */
   signP2PK(nostr: Nip07Like, proofs: Proof[]): Promise<Proof[]>;
   /**
@@ -98,22 +100,22 @@ export type CashuNip07Api = {
    * Prefers `nip60.signTransaction` (the signer sees the tagged message and checks it), falling
    * back to `signSchnorr` over the digest. Throws if the extension offers neither.
    */
-  cosign(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
+  cosigner(nostr: Nip07Like): NonNullable<ScriptPathPlan['cosign']>;
   /**
    * A {@link MintProofsConfig.sign} callback that signs a locked mint quote through the extension.
    *
    * @remarks
-   * Same preference as `cosign`: `nip60.signTransaction` when the quote is a v3 transaction input
+   * Same preference as `cosigner`: `nip60.signTransaction` when the quote is a v3 transaction input
    * (the request carries the transaction message and input container), else `signSchnorr` over the
    * digest. The extension can only sign for a quote locked to its own key.
    */
-  signQuote(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
+  quoteSigner(nostr: Nip07Like): NonNullable<MintProofsConfig['sign']>;
   /**
    * Whether one signature from `pubkey` turns this leaf satisfiable: the leaf lists the key
    * verbatim (matched by x-coordinate; a blinded slot never matches), it is not already held, and
    * one more signature meets `n`.
    */
-  completes(option: SpendOption, pubkey: string): boolean;
+  completesLeaf(option: LeafSpendOption, pubkey: string): boolean;
   /**
    * The private keys and mints of a NIP-60 wallet event, decrypted by the extension.
    *
@@ -126,21 +128,19 @@ export type CashuNip07Api = {
     content: string,
   ): Promise<{ privkeys: string[]; mints: string[] }>;
   /**
-   * Reference implementation of `nip60.signTransaction`, for extension authors and tests.
+   * Reference implementation of `nip60.signTransaction` for one key, for extension authors and
+   * tests: the returned function has the extension method's signature.
    *
    * @remarks
    * Takes the private key, which a page never has: this is the extension's side of the contract,
-   * not a substitute for calling the extension. Refuses any message that is not a well-formed
-   * transcript carrying the container, so an event id (or anything else) can never pass through it.
-   * With `leafHex` (a script-path spend) it signs that leaf's script digest, and refuses a leaf
-   * that does not list its key.
+   * not a substitute for calling the extension. The signer refuses any message that is not a
+   * well-formed transcript carrying the container, so an event id (or anything else) can never pass
+   * through it. With `leafHex` (a script-path spend) it signs that leaf's script digest, and
+   * refuses a leaf that does not list its key.
    */
-  signTransaction(
-    messageHex: string,
-    inputContainerHex: string,
+  transactionSigner(
     secretKey: string | Uint8Array,
-    leafHex?: string,
-  ): Nip07SignedHash;
+  ): (messageHex: string, inputContainerHex: string, leafHex?: string) => Promise<Nip07SignedHash>;
 };
 
 // BIP-340 verifies on x alone, and a leaf may list the key with either parity, so matching is
@@ -189,7 +189,7 @@ export const CashuNip07: CashuNip07Api = {
     return normalizeSecpPubkey(`02${pubkey}`);
   },
 
-  canSign(nostr) {
+  canSignTransaction(nostr) {
     return Boolean(nostr.nip60?.signTransaction ?? nostr.signSchnorr);
   },
 
@@ -198,12 +198,12 @@ export const CashuNip07: CashuNip07Api = {
   },
 
   async signP2PK(nostr, proofs) {
-    const pubkey = await this.pubkey(nostr);
+    const pubkey = await CashuNip07.pubkey(nostr);
     const x = xOnly(pubkey);
     const signSecret = nostr.nip60?.signSecret ?? nostr.signString;
     const out: Proof[] = [];
     for (const proof of proofs) {
-      if (isV3PointSecret(proof.secret)) {
+      if (isNutrootSecret(proof.secret)) {
         out.push(proof);
         continue;
       }
@@ -214,27 +214,29 @@ export const CashuNip07: CashuNip07Api = {
         out.push(proof); // not a P2PK secret
         continue;
       }
-      if (
-        getP2PKSigFlag(proof.secret) === 'SIG_ALL' ||
-        !expected.some((k) => xOnly(k) === x) ||
-        hasP2PKSignedProof(pubkey, proof)
-      ) {
+      if (getP2PKSigFlag(proof.secret) === 'SIG_ALL' || !expected.some((k) => xOnly(k) === x)) {
         out.push(proof);
+        continue;
+      }
+      const secret = parseP2PKSecret(proof.secret);
+      if (hasP2PKSignedProof(pubkey, proof)) {
+        out.push(cleanP2PKWitness(proof, secret));
         continue;
       }
       // Read once before the extension prompts, so the user is never asked for a signature that
       // would make the witness unspendable, and again after, as a co-signer may have added to the
       // shared proof while the prompt was open.
+      const digestHex = computeMessageDigest(proof.secret, true);
       const currentWitness = () => {
         const witness = parseWitnessData(proof.witness);
-        const signatures: string[] = witness?.signatures ?? [];
-        if (signatures.length >= MAX_P2PK_SIGNATURES) {
+        const held: string[] = witness?.signatures ?? [];
+        if (held.length >= MAX_P2PK_SIGNATURES) {
           throw new CTSError(`Witness already at the ${MAX_P2PK_SIGNATURES}-signature limit`);
         }
-        return { witness, signatures };
+        // Only SIG_INPUTS proofs are signed here: keep what the lock's listed keys signed.
+        return { witness, signatures: keepValidKeySignatures(secret, digestHex, held) };
       };
       currentWitness();
-      const digestHex = computeMessageDigest(proof.secret, true);
       let sig: string;
       if (signSecret) {
         const signed = await signSecret(proof.secret);
@@ -253,13 +255,16 @@ export const CashuNip07: CashuNip07Api = {
       const { witness, signatures } = currentWitness();
       out.push({
         ...proof,
-        witness: { ...witness, signatures: [...signatures, sig] },
+        witness: {
+          ...witness,
+          signatures: keepValidKeySignatures(secret, digestHex, [...signatures, sig]),
+        },
       });
     }
     return out;
   },
 
-  cosign(nostr) {
+  cosigner(nostr) {
     return async ({ digest, transactionMessage, inputContainer, leaf }) => [
       await signDigest(
         nostr,
@@ -272,19 +277,21 @@ export const CashuNip07: CashuNip07Api = {
     ];
   },
 
-  signQuote(nostr) {
+  quoteSigner(nostr) {
     return ({ digest, transactionMessage, inputContainer }) =>
       signDigest(nostr, digest, transactionMessage, inputContainer, 'a mint quote');
   },
 
-  completes(option, pubkey) {
+  completesLeaf(option, pubkey) {
     const x = xOnly(pubkey);
     const leaf = option.leaf;
-    if (leaf.type === 'commit') return false;
+    if (leaf.type === 'commit' || leaf.type === 'unknown') return false;
     const keyIndex = leaf.keys.findIndex((k) => xOnly(k) === x);
-    if (keyIndex < 0 || option.keys.some((k) => k.keyIndex === keyIndex)) return false;
+    if (keyIndex < 0 || option.heldKeys.some((k) => k.keyIndex === keyIndex)) return false;
     return (
-      !option.satisfiable && option.blockedBy === 'threshold' && option.keys.length + 1 >= leaf.n
+      !option.satisfiable &&
+      option.blockedBy === 'threshold' &&
+      option.heldKeys.length + 1 >= leaf.n
     );
   },
 
@@ -307,36 +314,45 @@ export const CashuNip07: CashuNip07Api = {
     return { privkeys: values('privkey'), mints: values('mint') };
   },
 
-  signTransaction(messageHex, inputContainerHex, secretKey, leafHex) {
-    const message = hexToBytes(messageHex);
-    let records: Uint8Array[];
-    try {
-      records = transcriptContainers(message);
-    } catch {
-      throw new CTSError('Refusing to sign: not a Cashu transaction message');
-    }
-    // The signed value is derived here rather than trusted: the container must be a record of the
-    // transcript this message carries, or the signature covers nothing real.
-    const container = hexToBytes(inputContainerHex);
-    if (!records.some((record) => equalBytes(record, container))) {
-      throw new CTSError('Refusing to sign: input container is not part of this transaction');
-    }
-    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : secretKey;
+  transactionSigner(secretKey) {
+    const key = typeof secretKey === 'string' ? hexToBytes(secretKey) : Uint8Array.from(secretKey);
     const pubkey = bytesToHex(getPubKeyFromPrivKey(key).subarray(1));
-    let hash = inputDigest(sha256(message), container);
-    if (leafHex !== undefined) {
-      let leaf: NutrootLeaf;
+    const sign = (messageHex: string, inputContainerHex: string, leafHex?: string) => {
+      const message = hexToBytes(messageHex);
+      let records: Uint8Array[];
       try {
-        leaf = parseNutrootLeafHex(leafHex);
+        records = readTranscriptContainers(message);
       } catch {
-        throw new CTSError('Refusing to sign: not a nutroot leaf');
+        throw new CTSError('Refusing to sign: not a Cashu transaction message');
       }
-      if (!isConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
-        throw new CTSError('Refusing to sign: the leaf does not list this key');
+      // The signed value is derived here rather than trusted: the container must be a record of the
+      // transcript this message carries, or the signature covers nothing real.
+      const container = hexToBytes(inputContainerHex);
+      if (!records.some((record) => equalBytes(record, container))) {
+        throw new CTSError('Refusing to sign: input container is not part of this transaction');
       }
-      // NUT-10: script-path signatures sign the script digest, which binds the revealed leaf.
-      hash = nutrootScriptDigest(hash, hexToBytes(leafHex));
-    }
-    return { hash: bytesToHex(hash), sig: schnorrSignDigest(hash, key), pubkey };
+      // NUT-00: the high nibble of a container type is its section, and 0x1n is an input.
+      if (container[0] >> 4 !== 1) {
+        throw new CTSError('Refusing to sign: container is not a transaction input');
+      }
+      let hash = inputDigest(sha256(message), container);
+      if (leafHex !== undefined) {
+        let leaf: NutrootLeaf;
+        try {
+          leaf = parseNutrootLeafHex(leafHex);
+        } catch {
+          throw new CTSError('Refusing to sign: not a nutroot leaf');
+        }
+        if (!isConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
+          throw new CTSError('Refusing to sign: the leaf does not list this key');
+        }
+        // NUT-10: script-path signatures sign the script digest, which binds the revealed leaf.
+        hash = nutrootScriptDigest(hash, hexToBytes(leafHex));
+      }
+      return { hash: bytesToHex(hash), sig: schnorrSignDigest(hash, key), pubkey };
+    };
+    // A refusal reaches the caller as a rejection, as it does from an extension.
+    return (messageHex, inputContainerHex, leafHex) =>
+      new Promise((resolve) => resolve(sign(messageHex, inputContainerHex, leafHex)));
   },
 };

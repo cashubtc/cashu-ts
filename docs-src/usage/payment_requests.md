@@ -9,7 +9,7 @@ Two encodings are supported and both decode through the same API:
 - `creqA…`: CBOR + base64url ([NUT-18][nut18])
 - `CREQB1…`: TLV + Bech32m, QR-friendly (uppercase alphanumeric, so QR encoders use the dense alphanumeric mode) ([NUT-26][nut26])
 
-The shortest path is three calls: `decodePaymentRequest` → `wallet.ops.sendToRequest` on the payer side, and `wallet.isPaymentRequestSatisfied` on the payee side. Everything else on this page is either request authoring or [manual control](#manual-control) for when you need to unpack the rules yourself.
+The shortest path is three calls: `decodePaymentRequest` → `wallet.ops.sendToRequest` on the payer side, and `wallet.assertPaymentRequestSatisfied` on the payee side. Everything else on this page is either request authoring or [manual control](#manual-control) for when you need to unpack the rules yourself.
 
 ## Paying a request (payer side)
 
@@ -80,14 +80,29 @@ const request = PaymentRequest.builder()
   .addHttpPostTransport('https://pay.example.com')
   .addSupportedMethod('bolt11')
   .addSupportedMethod('bolt12', 5) // with a per-method fee
-  .lock(new LockBuilder().addMainPubkey(payeePk)) // nut10 from semantic lock conditions
+  .lock(new LockBuilder().addMainPubkey(payeePk)) // both lock options, from semantic lock conditions
   .build();
 
 request.toEncodedCreqA(); // 'creqA…'  (CBOR)
 request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 ```
 
-`lock()` takes semantic `LockOptions`, a `LockBuilder`, or wire `P2PKOptions`. Semantic input is encoded as `nutroot` (the current spec) and, by default, also as the legacy `nut10` option so payers that predate v3 can pay: a transition measure, disabled with `lock(x, { legacy: false })`. Each payer follows the encoding its keyset takes. Shapes only one encoding fits (extra tags, or leaves/blind lists) emit that one alone. Use `requestNutroot()` for a deliberately v3-only request, and `nut10()` with a raw option for NUT-10 kinds beyond P2PK/HTLC.
+`lock()` takes semantic `CashuLockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
+
+| Call                           | Writes         | Paid from           |
+| ------------------------------ | -------------- | ------------------- |
+| `lock(x)`                      | both options   | any keyset          |
+| `lock(x, { only: 'nutroot' })` | `nutroot` only | v3 keysets only     |
+| `lock(x, { only: 'p2pk' })`    | `nut10` only   | pre-v3 keysets only |
+
+A request with one option is shorter, which matters for a QR code. A wallet released before v3 does not know the `nutroot` option: it treats a `nutroot` only request as unlocked and pays with proofs you will reject.
+
+`lock()` throws when an option it writes cannot express the lock, so these locks need `only`:
+
+- `nutroot` only (`only: 'nutroot'`): leaves, or any `blindKeys`.
+- `nut10` only (`only: 'p2pk'`): extra tags, a locktime with no refund keys, or a hashlock with no keys.
+
+`nut10()` and `nutroot()` set one option each by hand, for kinds or shapes `lock()` does not cover.
 
 Alternatively, the `PaymentRequest` constructor takes an options object whose keys mirror the class properties; set only what you need. `amount` and each method `fee` accept any `AmountLike` (number, bigint, string, or `Amount`).
 
@@ -133,22 +148,21 @@ The requested amount is what the payee must **net**, so check incoming proofs ag
 
 ```typescript
 try {
-  if (!wallet.isPaymentRequestSatisfied(pr, payload.proofs)) {
-    // Underpaid: sum(proofs) - inputFees < amount + mf. Ignore or refund.
-  }
-} catch {
-  // This mint cannot settle the request (wrong unit, outside a strict mint
-  // list, or no melt method the request accepts), or a proof does not carry
+  wallet.assertPaymentRequestSatisfied(pr, payload.proofs);
+} catch (e) {
+  // The error says why: underpaid (sum(proofs) - inputFees < amount + mf),
+  // this mint cannot settle the request (wrong unit, outside a strict mint
+  // list, or no melt method the request accepts), a proof does not carry
   // the requested lock, or you cannot spend it. Ignore or refund.
 }
 ```
 
-For an amountless request, pass the amount you expected as the third argument.
+For an amountless request, pass the amount you expected as `{ expectedAmount }`.
 
-A **locked** request needs a fourth: the private key it locks to. The check then also confirms each proof carries the lock you asked for. For a nutroot request that means an ECDH trial-match against your static key, `K = P_receiver + r0*G` (NUT-28), which is why the key is needed and why no observer can stand in for it. A nutroot request that keys anything to you, the receiver key or a blind-me leaf key, throws without it:
+A **locked** request needs `{ privkey }`: the private key it locks to. The check then also confirms each proof carries the lock you asked for. For a nutroot request that means an ECDH trial-match against your static key, `K = P_receiver + r0*G` (NUT-28), which is why the key is needed and why no observer can stand in for it. A nutroot request that keys anything to you, the receiver key or a blind-me leaf key, throws without it:
 
 ```typescript
-wallet.isPaymentRequestSatisfied(pr, payload.proofs, undefined, { privkeys: myPrivkey });
+wallet.assertPaymentRequestSatisfied(pr, payload.proofs, { privkey: myPrivkey });
 ```
 
 What the check covers:
@@ -156,14 +170,14 @@ What the check covers:
 - **Amount**: `sum(proofs) - inputFees >= amount + mf`, with input fees from this wallet's keysets and `mf` priced from this mint's NUT-05 melt methods for the wallet unit. Underpaid returns `false`; everything below throws, as does an amountless request checked without an expected amount, or a proof on a keyset this wallet does not know.
 - **Mint**: it must be inside a strict mint list, and able to melt the request unit via a method the request accepts.
 - **Requested lock**: each proof carries exactly the requested tree for a nutroot request, and exactly the requested condition for a `nut10` one.
-- **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkeys`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.
-- **Unlocked requests**: only proofs you can spend count, bearer or locked to a key you pass as `privkeys`, so a payer cannot settle with proofs locked to themselves.
+- **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkey`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.
+- **Unlocked requests**: only proofs you can spend count, bearer or locked to a key you pass as `privkey`, so a payer cannot settle with proofs locked to themselves.
 
 What it leaves to you:
 
 - Proof integrity (pairing or DLEQ) is a separate check.
-- For a locked request, whether a script-path leaf is satisfiable today: ask `wallet.spendOptions(proofs, { privkeys })`.
-- Finality. Until you receive (swap) the proofs, the payer may still hold a spend path: a bearer key, or a leaf of their own. `wallet.spendOptions()` reports them, as `keyPathHeldBy` and `othersCanSpendAt` ([Spending locked proofs](../wallet_ops/spend_locked.md#inspecting-walletspendoptions)).
+- For a locked request, whether a script-path leaf is satisfiable today: ask `wallet.spendOptions(proofs, { privkey })`.
+- Finality. Until you receive (swap) the proofs, the payer may still hold a spend path: a bearer key, or a leaf of their own. `wallet.spendOptions()` reports them, as `keyPathHeldBy` and `noOtherSpenderUntil` ([Spending locked proofs](../wallet_ops/spend_locked.md#inspecting-walletspendoptions)).
 
 ## Manual control
 
@@ -215,7 +229,8 @@ await wallet.ops.send(total, proofs).includeFees(true).run(); // payer covers th
 A request may require the token be locked to a spending condition (P2PK / HTLC). `toP2PKOptions()` reads that condition as wire `P2PKOptions`; convert with `p2pkToLockOptions()` and the wallet produces proofs locked exactly as the payee asked:
 
 ```typescript
-const opts = pr.toP2PKOptions(); // undefined = no lockable nut10 condition
+const opts = pr.toP2PKOptions(); // undefined = no nut10 option, or a kind this cannot build
+if (pr.nut10 && !opts) throw new Error(`unsupported lock kind: ${pr.nut10.kind}`);
 const builder = wallet.ops.send(pr.amountToSend(myMint), proofs);
 // Lock only when the request asks for it; otherwise send unlocked.
 if (opts) builder.asLocked(p2pkToLockOptions(opts));

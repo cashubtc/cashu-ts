@@ -2,7 +2,10 @@ import { bech32 } from '@scure/base';
 
 import { CTSError } from '../model/Errors';
 import { PaymentRequestTransportType } from '../wallet/types/payment-requests';
-import type { PaymentRequestTransport, NutrootOption } from '../wallet/types/payment-requests';
+import type {
+  PaymentRequestTransport,
+  NutrootRequestOption,
+} from '../wallet/types/payment-requests';
 
 import { decodeUtf8Field, hasLoneSurrogate } from './bytes';
 import { bytesToHex, hexToBytes } from './hex';
@@ -30,7 +33,7 @@ export type DecodedTLVPaymentRequest = {
   description?: string;
   transports?: PaymentRequestTransport[];
   nut10?: Nut10SpendingCondition;
-  nutroot?: NutrootOption;
+  nutroot?: NutrootRequestOption;
 };
 
 /**
@@ -465,7 +468,7 @@ function parseSupportedMethod(value: Uint8Array): { method: string; fee?: bigint
  * @param value - The nutroot sub-TLV value bytes.
  * @returns Parsed option with hex-encoded keys and leaves, request order preserved.
  */
-function parseNutrootOption(value: Uint8Array): NutrootOption {
+function parseNutrootOption(value: Uint8Array): NutrootRequestOption {
   const parts = decodeAllParts(value);
 
   let receiverKey: string | undefined;
@@ -812,7 +815,7 @@ function encodeSupportedMethod(method: { method: string; fee?: bigint }): Uint8A
  * @param nutroot - The option with hex-encoded keys and leaves.
  * @returns Encoded nutroot sub-TLV; leaves keep request order.
  */
-function encodeNutrootOption(nutroot: NutrootOption): Uint8Array {
+function encodeNutrootOption(nutroot: NutrootRequestOption): Uint8Array {
   const receiverKey = hexToBytes(nutroot.receiverKey);
   if (receiverKey.length !== 33) {
     throw new CTSError('nutroot receiver_key must be 33 bytes');

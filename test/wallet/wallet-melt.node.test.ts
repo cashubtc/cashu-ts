@@ -147,7 +147,7 @@ describe('melt proofs', () => {
     );
     // The same plan handed straight to completeMelt.
     const preview = await wallet.prepareMelt('bolt11', meltQuote, locked);
-    await expect(wallet.completeMelt(preview, undefined, { scriptPath: [plan] })).rejects.toThrow(
+    await expect(wallet.completeMelt(preview, { scriptPath: [plan] })).rejects.toThrow(
       /swap the proof first/,
     );
     expect(posted).toBe(false);
@@ -708,43 +708,6 @@ describe('melt proofs', () => {
       await expect(
         badPinLoad.prepareMelt('bolt11', meltQuote, overpaidProofs, { nut08Change: false }),
       ).rejects.toThrow('Mint info not initialized');
-    });
-
-    test('failed pinned load restores the previous keychain on cache and network reloads', async () => {
-      setupWindingDownMint(3);
-      const otherKeyset = { ...inactiveKeyset, id: '00aaaaaaaaaaaaaa' };
-
-      // A rejected first cache load leaves the keychain empty so a normal loadMint() can recover.
-      const freshPinned = new Wallet(mintUrl, { unit, keysetId: inactiveKeyset.id });
-      expect(() =>
-        freshPinned.loadMintFromCache(mintInfoResp, {
-          mintUrl,
-          savedAt: Date.now(),
-          keysets: [otherKeyset],
-        }),
-      ).toThrow();
-      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
-      await freshPinned.loadMint();
-      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
-
-      // Reloading a loaded pinned wallet with a cache missing its pin restores the previous chain.
-      expect(() =>
-        freshPinned.loadMintFromCache(mintInfoResp, {
-          mintUrl,
-          savedAt: Date.now(),
-          keysets: [otherKeyset],
-        }),
-      ).toThrow();
-      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
-      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
-
-      // A failed network reload (loadMint(true)) missing the pin also restores the previous chain.
-      server.use(
-        http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [otherKeyset] })),
-      );
-      await expect(freshPinned.loadMint(true)).rejects.toThrow();
-      expect(freshPinned.keyChain.hasKeyset(inactiveKeyset.id)).toBe(true);
-      expect(freshPinned.keyChain.hasKeyset(otherKeyset.id)).toBe(false);
     });
   });
 
@@ -1574,7 +1537,7 @@ describe('async melt preference body', () => {
     });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    const res = await wallet.completeMelt(meltTxn, undefined, { preferAsync: true });
+    const res = await wallet.completeMelt(meltTxn, { preferAsync: true });
 
     expect(res.quote.quote).toBe(meltQuote.quote);
     expect(res.change).toHaveLength(0);
@@ -1640,7 +1603,7 @@ describe('async melt preference body', () => {
       const { wallet, preview } = await preparedMelt();
       setGlobalRequestOptions({ requestTimeout: 20 });
       try {
-        const res = await wallet.completeMelt(preview, undefined, { requestTimeout: 5_000 });
+        const res = await wallet.completeMelt(preview, { requestTimeout: 5_000 });
         expect(res.quote.state).toBe(MeltQuoteState.PAID);
       } finally {
         setGlobalRequestOptions({});
@@ -1692,12 +1655,7 @@ describe('async melt preference body', () => {
     // These four build their own request rather than going through requestWithAuth.
     test.each([
       ['getInfo', 'get', '/v1/info', () => mint.getInfo({ requestTimeout: 20 })],
-      [
-        'getKeys',
-        'get',
-        '/v1/keys',
-        () => mint.getKeys(undefined, undefined, { requestTimeout: 20 }),
-      ],
+      ['getKeys', 'get', '/v1/keys', () => mint.getKeys(undefined, { requestTimeout: 20 })],
       ['getKeySets', 'get', '/v1/keysets', () => mint.getKeySets({ requestTimeout: 20 })],
       [
         'restore',
@@ -1724,9 +1682,9 @@ describe('async melt preference body', () => {
       const { wallet, preview } = await preparedMelt();
       setGlobalRequestOptions({ requestTimeout: 5_000 });
       try {
-        await expect(
-          wallet.completeMelt(preview, undefined, { requestTimeout: 20 }),
-        ).rejects.toThrow(NetworkError);
+        await expect(wallet.completeMelt(preview, { requestTimeout: 20 })).rejects.toThrow(
+          NetworkError,
+        );
       } finally {
         setGlobalRequestOptions({});
       }
@@ -1816,7 +1774,7 @@ describe('async melt preference body', () => {
 
     for (const key of ['quote', 'inputs', 'outputs', 'prefer_async']) {
       await expect(
-        wallet.completeMelt(meltTxn, undefined, { extraPayload: { [key]: 'clobber' } }),
+        wallet.completeMelt(meltTxn, { extraPayload: { [key]: 'clobber' } }),
       ).rejects.toThrow(/reserved melt fields/);
     }
   });
@@ -1841,9 +1799,9 @@ describe('async melt preference body', () => {
 
     server.use(
       http.post(mintUrl + '/v1/melt/bolt11', async ({ request }) => {
-        const body = (await request.json()) as { quote: string; fee_index?: number };
+        const body = (await request.json()) as { quote: string; method_hint?: number };
         expect(body.quote).toBe(meltQuote.quote);
-        expect(body.fee_index).toBe(2);
+        expect(body.method_hint).toBe(2);
         return HttpResponse.json({
           quote: meltQuote.quote,
           amount: meltQuote.amount,
@@ -1861,9 +1819,34 @@ describe('async melt preference body', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
     const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
-    const res = await wallet.completeMelt(meltTxn, undefined, { extraPayload: { fee_index: 2 } });
+    const res = await wallet.completeMelt(meltTxn, { extraPayload: { method_hint: 2 } });
 
     expect(res.quote.quote).toBe(meltQuote.quote);
+  });
+
+  test('completeMelt refuses fee_index in extraPayload: it comes from the preview', async () => {
+    const meltQuote = {
+      quote: 'q-extra-fee',
+      amount: Amount.from(1),
+      unit: 'sat',
+      request: invoice,
+      state: 'UNPAID',
+      fee_reserve: Amount.from(0),
+    } as unknown as MeltQuoteBolt11Response;
+    const proofs: Proof[] = [
+      {
+        id: '00bd033559de27d0',
+        amount: Amount.from(1),
+        secret: '1f98e6837a434644c9411825d7c6d6e13974b931f8f0652217cea29010674a13',
+        C: '034268c0bd30b945adf578aca2dc0d1e26ef089869aaf9a08ba3a6da40fda1d8be',
+      },
+    ];
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofs);
+    await expect(wallet.completeMelt(meltTxn, { extraPayload: { fee_index: 2 } })).rejects.toThrow(
+      /reserved melt fields/,
+    );
   });
 
   test('bolt11: does not send prefer_async when preferAsync is not set', async () => {
@@ -2192,7 +2175,7 @@ describe('bolt11 melt quote amount validation', () => {
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    await expect(wallet.createMeltQuoteBolt11(amountless, 5000)).rejects.toThrow(
+    await expect(wallet.createMeltQuoteBolt11(amountless, { amountMsat: 5000 })).rejects.toThrow(
       /exceeds the requested amount/i,
     );
   });

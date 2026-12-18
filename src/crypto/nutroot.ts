@@ -4,6 +4,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes } from '@noble/hashes/utils.js';
 
 import { CTSError } from '../model/Errors';
+import type { SpendInfo } from '../model/types/proof';
 import { bytesToHex, compareBytes, hexToBytes, minimalBytesBE } from '../utils';
 import { NUTROOT_MAX_SLOTS } from '../utils/limits';
 
@@ -77,18 +78,20 @@ export const NUTROOT_MAX_TREE_LEAVES = 2 ** NUTROOT_MAX_TREE_DEPTH;
 export const NUTROOT_MAX_LEAF_TIME = Number.MAX_SAFE_INTEGER;
 
 /**
+ * Most signatures {@link selectLeafSignatures} takes per listed key.
+ */
+const MAX_SIGNATURES_PER_LEAF_KEY = 4;
+
+/**
  * A parsed condition leaf (version 0x00): a spend path.
  *
  * @remarks
  * `keys` are 33-byte compressed SEC1 hex. `time` is unix seconds. `hash` is 32 bytes hex.
  */
-export type NutrootConditionLeaf = {
-  type: Exclude<keyof typeof NUTROOT_LEAF_TYPE, 'commit'>;
-  n: number;
-  keys: string[];
-  time?: number;
-  hash?: string;
-};
+export type NutrootConditionLeaf =
+  | { type: 'threshold'; n: number; keys: string[] }
+  | { type: 'after'; n: number; keys: string[]; time: number }
+  | { type: 'hashlock'; n: number; keys: string[]; hash: string };
 
 /**
  * A commit leaf (NUT-10 `commit`): 32 bytes the application defines, bound into the tree.
@@ -107,17 +110,31 @@ export type NutrootCommitLeaf = {
 export type NutrootLeaf = NutrootConditionLeaf | NutrootCommitLeaf;
 
 /**
- * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
- * keyless leaf is inert by definition.
+ * A disclosed leaf of a version or type this library does not know, eg one a later NUT defines.
+ *
+ * @remarks
+ * Read off a proof only: it cannot be built, requested or spent through.
  */
-export function isConditionLeaf(leaf: NutrootLeaf): leaf is NutrootConditionLeaf {
-  return leaf.type !== 'commit';
+export type NutrootUnknownLeaf = { type: 'unknown'; version: number; leafType: number };
+
+/**
+ * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
+ * keyless leaf is inert by definition. False for a leaf this library does not know.
+ */
+export function isConditionLeaf(
+  leaf: NutrootLeaf | NutrootUnknownLeaf,
+): leaf is NutrootConditionLeaf {
+  return leaf.type !== 'commit' && leaf.type !== 'unknown';
 }
 
 /**
- * The parsed working form of a wire `NutrootOption`: same option, leaves parsed.
+ * A nutroot lock as encoded: internal key, parsed leaves and blind-me keys.
+ *
+ * @remarks
+ * `receiverKey` is the NUMS key for a lock with no key path. A request carries the same option with
+ * hex leaves, as `NutrootRequestOption`.
  */
-export type ParsedNutrootOption = {
+export type NutrootOptions = {
   receiverKey: string;
   leaves?: NutrootLeaf[];
   blindKeys?: string[];
@@ -236,15 +253,17 @@ export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array {
     tlvRecord(FIELD_N, new Uint8Array([leaf.n])),
     tlvRecord(FIELD_KEYS, concatBytes(...keyBytes)),
   ];
+  // The types rule out a stray field; these checks hold for untyped callers.
+  const stray = leaf as { time?: unknown; hash?: unknown };
   if (leaf.type === 'after') {
-    if (!Number.isInteger(leaf.time) || (leaf.time as number) < 0) {
+    if (!Number.isInteger(leaf.time) || leaf.time < 0) {
       throw new CTSError('after leaf requires a unix time');
     }
-    if ((leaf.time as number) > NUTROOT_MAX_LEAF_TIME) {
+    if (leaf.time > NUTROOT_MAX_LEAF_TIME) {
       throw new CTSError('time out of range');
     }
-    fields.push(tlvRecord(FIELD_TIME, minimalBE(BigInt(leaf.time as number))));
-  } else if (leaf.time !== undefined) {
+    fields.push(tlvRecord(FIELD_TIME, minimalBE(BigInt(leaf.time))));
+  } else if (stray.time !== undefined) {
     throw new CTSError(`${leaf.type} leaf must not carry a time field`);
   }
   if (leaf.type === 'hashlock') {
@@ -253,7 +272,7 @@ export function serializeNutrootLeaf(leaf: NutrootLeaf): Uint8Array {
       throw new CTSError('hashlock leaf requires a 32-byte hash');
     }
     fields.push(tlvRecord(FIELD_HASH, h));
-  } else if (leaf.hash !== undefined) {
+  } else if (stray.hash !== undefined) {
     throw new CTSError(`${leaf.type} leaf must not carry a hash field`);
   }
   const out = concatBytes(new Uint8Array([NUTROOT_LEAF_VERSION, typeByte]), ...fields);
@@ -355,22 +374,21 @@ export function parseNutrootLeaf(bytes: Uint8Array): NutrootLeaf {
   if (n > keys.length) {
     throw new CTSError('Threshold exceeds leaf key count');
   }
-  if (typeName === 'after' && time === undefined) {
-    throw new CTSError('after leaf missing time field');
-  }
-  if (typeName === 'hashlock' && hash === undefined) {
-    throw new CTSError('hashlock leaf missing hash field');
-  }
   if (typeName !== 'after' && time !== undefined) {
     throw new CTSError(`${typeName} leaf must not carry a time field`);
   }
   if (typeName !== 'hashlock' && hash !== undefined) {
     throw new CTSError(`${typeName} leaf must not carry a hash field`);
   }
-  const leaf: NutrootConditionLeaf = { type: typeName, n, keys };
-  if (time !== undefined) leaf.time = time;
-  if (hash !== undefined) leaf.hash = hash;
-  return leaf;
+  if (typeName === 'after') {
+    if (time === undefined) throw new CTSError('after leaf missing time field');
+    return { type: typeName, n, keys, time };
+  }
+  if (typeName === 'hashlock') {
+    if (hash === undefined) throw new CTSError('hashlock leaf missing hash field');
+    return { type: typeName, n, keys, hash };
+  }
+  return { type: typeName, n, keys };
 }
 
 /**
@@ -378,6 +396,45 @@ export function parseNutrootLeaf(bytes: Uint8Array): NutrootLeaf {
  */
 export function parseNutrootLeafHex(leafHex: string): NutrootLeaf {
   return parseNutrootLeaf(hexToBytes(leafHex));
+}
+
+/**
+ * An unknown leaf as read from a tree, with its NUT-28 slot keys: the `keys` field of a version
+ * 0x00 leaf, none for another version.
+ */
+export type UnknownNutrootLeaf = NutrootUnknownLeaf & { keys: string[] };
+
+/**
+ * Reads a disclosed tree, keeping a leaf of an unknown version or type as a value.
+ *
+ * @remarks
+ * For reading a proof only: an unknown leaf is never built, requested or spent through.
+ * @throws On a known leaf that is malformed, or an unknown version 0x00 leaf that is not a field
+ *   stream.
+ */
+export function readDisclosedTree(tree: string[]): Array<NutrootLeaf | UnknownNutrootLeaf> {
+  return tree.map((hex) => {
+    const bytes = hexToBytes(hex);
+    const [version, leafType] = bytes;
+    const known =
+      version === NUTROOT_LEAF_VERSION &&
+      (Object.values(NUTROOT_LEAF_TYPE) as number[]).includes(leafType);
+    if (bytes.length < 2 || known) return parseNutrootLeaf(bytes);
+    if (bytes.length - 1 > NUTROOT_MAX_LEAF_BYTES) {
+      throw new CTSError(`Leaf body exceeds ${NUTROOT_MAX_LEAF_BYTES} bytes`);
+    }
+    const keys: string[] = [];
+    if (version === NUTROOT_LEAF_VERSION) {
+      const field = readTlvRecords(bytes.subarray(2), true).find((r) => r.type === FIELD_KEYS);
+      if (field && field.value.length % 33 !== 0) {
+        throw new CTSError('Invalid keys field length');
+      }
+      for (let i = 0; i < (field?.value.length ?? 0); i += 33) {
+        keys.push(bytesToHex(field!.value.subarray(i, i + 33)));
+      }
+    }
+    return { type: 'unknown', version, leafType, keys };
+  });
 }
 
 /**
@@ -516,7 +573,7 @@ export function nutrootTweak(internalKey: Uint8Array, merkleRoot?: Uint8Array): 
 }
 
 /**
- * The v3 secret `P = K + t*G` as compressed SEC1 bytes.
+ * The nutroot secret `P = K + t*G` as compressed SEC1 bytes.
  */
 export function nutrootTweakPubkey(internalKey: Uint8Array, merkleRoot?: Uint8Array): Uint8Array {
   const t = nutrootTweak(internalKey, merkleRoot);
@@ -599,31 +656,37 @@ export function numsOffsetKey(u: Uint8Array): Uint8Array {
 }
 
 /**
- * Build a locked v3 secret: `P = K + tagged_hash(K || root)*G` over the leaves' tree.
+ * Build a locked nutroot secret: `P = K + tagged_hash(K || root)*G` over the leaves' tree.
  *
  * @remarks
  * Passing {@link NUTROOT_NUMS_KEY} builds a script-only secret, offsetting it by a fresh `u`
  * (NUT-10) so the internal key is unique per proof while nobody holds its scalar. `u` is returned
  * for disclosure in spend info; there is no way to ask for the base verbatim, because a repeated
  * NUMS key repeats the secret whenever the tree does.
- * @param opts.r - The NUMS offset to use rather than a random one, for a seed-derived proof (NUT-13
- *   type `0x02`). Only meaningful for a NUMS internal key.
- * @returns The 33-byte secret hex, the serialized tree (spend_info order), the internal key `K`,
+ * @param opts.numsOffset - The NUMS offset `u` (32-byte hex) to use rather than a random one, for a
+ *   seed-derived proof (NUT-13 type `0x02`). Only meaningful for a NUMS internal key.
+ * @returns The 33-byte secret hex and its spend info: the serialized tree, the internal key `K`,
  *   and `u` when `K` is a NUMS offset.
  */
 export function buildNutrootSecret(
   internalKeyHex: string,
   leaves: NutrootLeaf[],
-  opts?: { u?: Uint8Array },
-): { secret: string; tree: string[]; K: string; u?: string } {
+  opts?: { numsOffset?: string },
+): { secret: string; spendInfo: { K: string; tree: string[]; u?: string } } {
   if (leaves.length === 0) {
     throw new CTSError('A locked secret requires at least one leaf');
   }
   const isNums = internalKeyHex.toLowerCase() === NUTROOT_NUMS_KEY;
-  if (opts?.u !== undefined && !isNums) {
+  if (opts?.numsOffset !== undefined && !isNums) {
     throw new CTSError('A NUMS offset applies only to the NUMS base key');
   }
-  const u = isNums ? (opts?.u ?? secp256k1.utils.randomSecretKey()) : undefined;
+  let u: Uint8Array | undefined;
+  if (isNums) {
+    u =
+      opts?.numsOffset !== undefined
+        ? hexToBytes(opts.numsOffset)
+        : secp256k1.utils.randomSecretKey();
+  }
   const internalKey = u ? numsOffsetKey(u) : hexToBytes(internalKeyHex);
   enumerateLeafKeySlots(leaves);
   const tree = leaves.map((leaf) => serializeNutrootLeaf(leaf));
@@ -631,9 +694,11 @@ export function buildNutrootSecret(
   const secret = nutrootTweakPubkey(internalKey, root);
   return {
     secret: bytesToHex(secret),
-    tree: tree.map((leaf) => bytesToHex(leaf)),
-    K: bytesToHex(internalKey),
-    ...(u && { u: bytesToHex(u) }),
+    spendInfo: {
+      tree: tree.map((leaf) => bytesToHex(leaf)),
+      K: bytesToHex(internalKey),
+      ...(u && { u: bytesToHex(u) }),
+    },
   };
 }
 
@@ -653,7 +718,7 @@ export function assertPreimageOpensLeaf(leaf: NutrootLeaf, preimage: string | un
   if (!/^[0-9a-f]{64}$/i.test(preimage)) {
     throw new CTSError('Witness preimage is not 32 bytes');
   }
-  if (!equalBytes(sha256(hexToBytes(preimage)), hexToBytes(leaf.hash as string))) {
+  if (!equalBytes(sha256(hexToBytes(preimage)), hexToBytes(leaf.hash))) {
     throw new CTSError('Preimage does not open the hashlock leaf');
   }
 }
@@ -672,8 +737,7 @@ export function buildScriptPathWitness(
   signatures: string[],
   preimage?: string,
 ): string {
-  // NUT-10 witness bounds: no more signature entries than the leaf lists keys, and a preimage only
-  // where it opens the leaf. A mint rejects either, so never emit them.
+  // NUT-10: at most one signature per listed key, and a preimage only where it opens the leaf.
   const leaf = parseNutrootLeaf(hexToBytes(tree[leafIndex] ?? ''));
   if (leaf.type === 'commit') {
     throw new CTSError('A commit leaf is not a spend path');
@@ -707,10 +771,12 @@ export function countLeafSigners(
 }
 
 /**
- * Pick one valid signature per leaf key, dropping duplicates and non-verifying extras.
+ * Pick one valid signature per leaf key, in leaf key order.
  *
  * @remarks
- * The result never exceeds the leaf's key count, the bound NUT-10 puts on script-path witnesses.
+ * Duplicates and non-verifying entries are dropped, which gives the `signatures` array NUT-10
+ * requires of a script-path witness.
+ * @throws If `signatures` holds more than four distinct entries per listed key.
  */
 export function selectLeafSignatures(
   leaf: NutrootLeaf,
@@ -718,9 +784,14 @@ export function selectLeafSignatures(
   signatures: string[],
 ): string[] {
   if (!isConditionLeaf(leaf)) return []; // inert: nobody signs for it
+  const pool = [...new Set(signatures)];
+  if (pool.length > MAX_SIGNATURES_PER_LEAF_KEY * leaf.keys.length) {
+    throw new CTSError('Too many signatures for the keys the leaf lists');
+  }
+  // NUT-10: one signature per listed key, in the order the keys appear in the leaf.
   const selected: string[] = [];
   for (const key of leaf.keys) {
-    const match = signatures.find((signature) => {
+    const match = pool.find((signature) => {
       try {
         return schnorr.verify(hexToBytes(signature), digest, hexToBytes(key).subarray(1));
       } catch {
@@ -736,8 +807,8 @@ export function selectLeafSignatures(
  * {@link selectLeafSignatures}, requiring the leaf's threshold.
  *
  * @remarks
- * The mint bounds `signatures` at the leaf's key count, so duplicates and non-verifying cosigner
- * extras are trimmed rather than forwarded.
+ * The mint rejects a witness with a duplicate, non-verifying or out-of-order entry, so cosigner
+ * signatures are arranged here rather than forwarded as received.
  * @throws If fewer than `leaf.n` distinct keys have a valid signature over `digest`.
  */
 export function selectRequiredLeafSignatures(
@@ -758,20 +829,14 @@ export function selectRequiredLeafSignatures(
 }
 
 /**
- * Receive-time reconstruction check (NUT-10) for one proof's spend info. Spendability (check 2) is
- * the caller's: trial-match, seed recovery, or cosigning.
+ * Receive-time reconstruction check (NUT-10): throws unless the spend info commits to the secret.
  *
  * @remarks
- * Returns 'bare' (`k` spends the secret directly), 'empty-tweaked' (the aggregated form, no tree),
- * 'tweaked' (the disclosed tree plus internal key reconstructs the secret, so the disclosure is
- * provably complete) or 'receiver-keyed' (reconstruction deferred to trial-match with the static
- * key). Throws on any mismatch, on tree-only spend info without a key source, and on leaves the
- * wallet cannot parse (unknown version/type or unknown constraint fields fail closed).
+ * Throws on any mismatch, on a tree with no key source, and on a malformed leaf of a known type.
+ * Receiver-keyed spend info (`E` without `k`) and no `K` is checked in full only at trial-match.
+ * Spendability (check 2) is the caller's; `classifyNutrootSpendInfo` says which kind it is.
  */
-export function verifyNutrootSpendInfo(
-  secretHex: string,
-  spendInfo: { k?: string; E?: string; K?: string; tree?: string[]; u?: string },
-): 'bare' | 'empty-tweaked' | 'tweaked' | 'receiver-keyed' {
+export function verifyNutrootSpendInfo(secretHex: string, spendInfo: SpendInfo): void {
   const secret = hexToBytes(secretHex);
   try {
     pointFromBytes(secret);
@@ -820,24 +885,28 @@ export function verifyNutrootSpendInfo(
       throw new CTSError('Spend info ephemeral must be a 33-byte point');
     }
     const leaves =
-      spendInfo.tree && spendInfo.tree.length > 0
-        ? spendInfo.tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf)))
-        : undefined;
+      spendInfo.tree && spendInfo.tree.length > 0 ? readDisclosedTree(spendInfo.tree) : undefined;
     if (leaves) enumerateLeafKeySlots(leaves);
-    // With K disclosed beside the tree (NUT-10), completeness is checkable here rather than only at
-    // trial-match, and by any holder rather than only the receiver.
-    if (spendInfo.K !== undefined && leaves) {
-      const internalKey = hexToBytes(spendInfo.K);
-      if (internalKey.length !== 33) {
-        throw new CTSError('Spend info internal key must be 33 bytes');
-      }
-      const treeBytes = spendInfo.tree!.map((leaf) => hexToBytes(leaf));
-      const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
-      if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
-        throw new CTSError('Disclosed tree does not reconstruct the proof secret');
-      }
+    // With K disclosed (NUT-10), completeness is checkable here rather than only at trial-match,
+    // and by any holder rather than only the receiver.
+    if (spendInfo.K === undefined) return;
+    const internalKey = hexToBytes(spendInfo.K);
+    if (internalKey.length !== 33) {
+      throw new CTSError('Spend info internal key must be 33 bytes');
     }
-    return 'receiver-keyed';
+    if (!leaves) {
+      // NUT-10: with no tree, the internal key or its empty tweak is the secret.
+      const commits =
+        equalBytes(internalKey, secret) || equalBytes(nutrootTweakPubkey(internalKey), secret);
+      if (commits) return;
+      throw new CTSError('Spend info discloses a key that does not commit to the proof secret');
+    }
+    const treeBytes = spendInfo.tree!.map((leaf) => hexToBytes(leaf));
+    const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
+    if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
+      throw new CTSError('Disclosed tree does not reconstruct the proof secret');
+    }
+    return;
   }
   let internalKey: Uint8Array | undefined;
   if (spendInfo.k !== undefined) {
@@ -859,11 +928,11 @@ export function verifyNutrootSpendInfo(
       }
     }
     if (!spendInfo.tree || spendInfo.tree.length === 0) {
-      if (equalBytes(derived, secret)) return 'bare';
+      if (equalBytes(derived, secret)) return;
       // The empty-tweak step (NUT-10): an aggregated key commits to having no script path by
       // tweaking with nothing but itself. Checked here rather than only for a disclosed `K`,
       // because a single-party key may use the same form.
-      if (equalBytes(nutrootTweakPubkey(derived), secret)) return 'empty-tweaked';
+      if (equalBytes(nutrootTweakPubkey(derived), secret)) return;
       throw new CTSError('Spend info key does not match the proof secret');
     }
     internalKey = derived;
@@ -876,21 +945,19 @@ export function verifyNutrootSpendInfo(
   if (internalKey !== undefined && (!spendInfo.tree || spendInfo.tree.length === 0)) {
     // `K` alone is complete when the secret is its empty tweak: nothing else can be committed.
     // This is how an aggregated key arrives, since no single party holds its scalar to send.
-    if (equalBytes(nutrootTweakPubkey(internalKey), secret)) return 'empty-tweaked';
+    if (equalBytes(nutrootTweakPubkey(internalKey), secret)) return;
     throw new CTSError('Spend info discloses a key that does not commit to the proof secret');
   }
   if (!spendInfo.tree || spendInfo.tree.length === 0 || internalKey === undefined) {
     throw new CTSError('Spend info is incomplete: tree and a key source are required');
   }
   const treeBytes = spendInfo.tree.map((leaf) => hexToBytes(leaf));
-  // Acceptance policy: every disclosed leaf must be one the wallet can reason about.
-  const leaves = treeBytes.map(parseNutrootLeaf);
-  enumerateLeafKeySlots(leaves);
+  // Every known leaf must be well formed. A leaf of an unknown version or type is kept as a value.
+  enumerateLeafKeySlots(readDisclosedTree(spendInfo.tree));
   const root = nutrootMerkleRoot(treeBytes.map(nutrootLeafHash));
   if (!equalBytes(nutrootTweakPubkey(internalKey, root), secret)) {
     throw new CTSError('Disclosed tree does not reconstruct the proof secret');
   }
-  return 'tweaked';
 }
 
 /**
@@ -903,11 +970,11 @@ export function verifyNutrootSpendInfo(
  * @throws If the tree needs more than {@link NUTROOT_MAX_SLOTS} slots.
  */
 export function enumerateLeafKeySlots(
-  leaves: NutrootLeaf[],
+  leaves: Array<NutrootLeaf | UnknownNutrootLeaf>,
 ): Array<{ leafIndex: number; keyIndex: number; slot: number; key: string }> {
   const slots: Array<{ leafIndex: number; keyIndex: number; slot: number; key: string }> = [];
   leaves.forEach((leaf, leafIndex) => {
-    if (!isConditionLeaf(leaf)) return; // inert: occupies no slots
+    if (leaf.type === 'commit') return; // inert: occupies no slots
     leaf.keys.forEach((key, keyIndex) => {
       slots.push({ leafIndex, keyIndex, slot: slots.length + 1, key: key.toLowerCase() });
     });
@@ -919,7 +986,8 @@ export function enumerateLeafKeySlots(
 }
 
 /**
- * Build a receiver-keyed v3 secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked.
+ * Build a receiver-keyed nutroot secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked. A
+ * NUMS `receiverKey` builds a script-only secret.
  *
  * @remarks
  * NUT-28 one layer down: fresh ephemeral per output, slot 0 is the internal key `K` and always
@@ -932,38 +1000,38 @@ export function enumerateLeafKeySlots(
  * `E` travels iff it blinded something (NUT-18): a NUMS proof with no blind-me keys takes its
  * uniqueness from the offset and carries no ephemeral, since an `E` would tell the payee "derive
  * your key" when nobody can.
+ * @param eBytes - The ephemeral scalar to use rather than a random one, eg for test vectors. Use a
+ *   fresh one per output: a repeated scalar repeats the secret.
+ * @returns The 33-byte secret hex and the spend info that travels with the proof.
  */
 export function deriveReceiverKeyedSecret(
-  receiverPubHex: string,
-  opts?: { leaves?: NutrootLeaf[]; eBytes?: Uint8Array; blindKeys?: string[] },
-): { secret: string; E?: string; tree?: string[]; K?: string; u?: string } {
-  if (receiverPubHex.toLowerCase() === NUTROOT_NUMS_KEY) {
+  options: NutrootOptions,
+  eBytes: Uint8Array = secp256k1.utils.randomSecretKey(),
+): { secret: string; spendInfo: SpendInfo } {
+  const { receiverKey, blindKeys } = options;
+  if (receiverKey.toLowerCase() === NUTROOT_NUMS_KEY) {
     // NUT-18: a NUMS request MUST hold at least one spendable leaf, which a commit leaf is not.
-    if (!opts?.leaves?.some(isConditionLeaf)) {
+    if (!options.leaves?.some(isConditionLeaf)) {
       throw new CTSError(
         'A NUMS receiver key requires a spendable leaf: nothing else could spend the proof',
       );
     }
-    if (!opts.blindKeys?.length) {
-      return buildNutrootSecret(NUTROOT_NUMS_KEY, opts.leaves);
-    }
-    const eBytes = opts.eBytes ?? secp256k1.utils.randomSecretKey();
-    const leaves = blindTaggedLeafKeys(opts.leaves, eBytes, opts.blindKeys);
-    const { secret, tree, K, u } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
-    return { secret, E: bytesToHex(getPubKeyFromPrivKey(eBytes)), tree, K, u };
+    const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
+    const { secret, spendInfo } = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves);
+    const E = blindKeys?.length ? bytesToHex(getPubKeyFromPrivKey(eBytes)) : undefined;
+    return { secret, spendInfo: { ...(E && { E }), ...spendInfo } };
   }
-  const eBytes = opts?.eBytes ?? secp256k1.utils.randomSecretKey();
-  const { blinded, Ehex } = deriveP2BKBlindedPubkeys([receiverPubHex], eBytes, true);
+  const { blinded, Ehex } = deriveP2BKBlindedPubkeys([receiverKey], eBytes, true);
   const internalKey = blinded[0];
-  if (!opts?.leaves || opts.leaves.length === 0) {
-    return { secret: internalKey, E: Ehex };
+  if (!options.leaves?.length) {
+    return { secret: internalKey, spendInfo: { E: Ehex } };
   }
-  const leaves = blindTaggedLeafKeys(opts.leaves, eBytes, opts.blindKeys);
-  const { secret, tree } = buildNutrootSecret(internalKey, leaves);
+  const leaves = blindTaggedLeafKeys(options.leaves, eBytes, blindKeys);
+  const { secret, spendInfo } = buildNutrootSecret(internalKey, leaves);
   // K travels with a disclosed tree (NUT-10): a script-path control block needs it, and it is
   // not recoverable from the secret and the tree, so without it every leaf key that is not the
   // receiver's own is a key its owner cannot spend with.
-  return { secret, E: Ehex, tree, K: internalKey };
+  return { secret, spendInfo: { E: Ehex, ...spendInfo } };
 }
 
 /**
@@ -1008,7 +1076,7 @@ function blindTaggedLeafKeys(
  * @throws If the spend info does not satisfy the request.
  */
 export function verifyNutrootRequestTree(
-  option: ParsedNutrootOption,
+  option: NutrootOptions,
   spendInfo: { k?: string; E?: string; K?: string; tree?: string[]; u?: string } | undefined,
   privkeys: string[] = [],
   cache: KeyTrialCache = keyTrialCache(),
@@ -1120,10 +1188,20 @@ function leafMatchesRequested(
 ): boolean {
   if (leaf.type !== req.type) return false;
   if (leaf.type === 'commit' || req.type === 'commit') {
-    return leaf.hash?.toLowerCase() === req.hash?.toLowerCase();
+    return (
+      leaf.type === 'commit' &&
+      req.type === 'commit' &&
+      leaf.hash.toLowerCase() === req.hash.toLowerCase()
+    );
   }
   if (leaf.n !== req.n) return false;
-  if (leaf.time !== req.time || leaf.hash?.toLowerCase() !== req.hash?.toLowerCase()) return false;
+  if (leaf.type === 'after' && (req.type !== 'after' || leaf.time !== req.time)) return false;
+  if (
+    leaf.type === 'hashlock' &&
+    (req.type !== 'hashlock' || leaf.hash.toLowerCase() !== req.hash.toLowerCase())
+  ) {
+    return false;
+  }
   if (leaf.keys.length !== req.keys.length) return false;
   return req.keys.every((reqKey, i) => {
     const rk = reqKey.toLowerCase();
@@ -1284,7 +1362,7 @@ export function recoverLeafKeySecretKeys(
   secretKey: string;
   blinded: boolean;
 }> {
-  const slots = enumerateLeafKeySlots(tree.map((leaf) => parseNutrootLeaf(hexToBytes(leaf))));
+  const slots = enumerateLeafKeySlots(readDisclosedTree(tree));
   const hits = [];
   for (const privHex of privkeysHex) {
     const pub = cache.pubkey(privHex);
@@ -1347,9 +1425,9 @@ export function recoverReceiverKeyedSecretKey(
   return cache.receiverTrial(trial, () => {
     for (const internalSeckey of candidates) {
       const internalKey = bytesToHex(getPubKeyFromPrivKey(hexToBytes(internalSeckey)));
-      if (root === undefined) {
-        if (internalKey === secretHex) return { secretKey: internalSeckey, internalKey };
-        continue;
+      // NUT-10: with no tree, the secret is the internal key or its empty tweak.
+      if (root === undefined && internalKey === secretHex) {
+        return { secretKey: internalSeckey, internalKey };
       }
       const tweaked = nutrootTweakSeckey(hexToBytes(internalSeckey), root);
       if (bytesToHex(getPubKeyFromPrivKey(tweaked)) === secretHex) {

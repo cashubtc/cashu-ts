@@ -9,6 +9,7 @@ import { type DigestInput } from './core';
 import { assertSecretKind, createSecret, type Secret, getDataField, getSecretKind } from './NUT10';
 import {
   normalizeHashlock,
+  normalizeKeyTags,
   type P2PKVerificationResult,
   parseP2PKSecret,
   parseWitnessData,
@@ -26,10 +27,11 @@ import {
  * Use `createHTLCHash()` for hash creation.
  * @param hash - The HTLC hash to add to Secret.data (64 hex characters, stored lowercase).
  * @param tags - Optional. Additional P2PK tags.
- * @throws If the hash is not a 64-character hex string.
+ * @throws If the hash is not a 64-character hex string, or a key in a `pubkeys` or `refund` tag is
+ *   not a compressed secp256k1 point.
  */
 export function createHTLCsecret(hash: string, tags?: string[][]): string {
-  return createSecret('HTLC', normalizeHashlock(hash), tags);
+  return createSecret('HTLC', normalizeHashlock(hash), normalizeKeyTags(tags));
 }
 
 /**
@@ -95,7 +97,7 @@ export function verifyHTLCHash(preimage: string, hash: string): boolean {
  *
  * @remarks
  * Returns a detailed P2PKVerificationResult showing the conditions. If you just want a boolean
- * result, use isP2PKSpendAuthorised().
+ * result, use isHTLCSpendAuthorised().
  * @param proof - The Proof to check.
  * @param logger - Optional logger (default: NULL_LOGGER)
  * @param digest - Optional. The 32-byte digest to verify (SIG_ALL only; ignored otherwise)

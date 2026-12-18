@@ -7,19 +7,24 @@
 ```ts
 const newProofs = await wallet.ops
   .mintBolt11(100, quote) // quote: string | MintQuoteBolt11Response
+  .privkey(privkey) // the key the quote is locked to, see 4)
   .run();
 ```
 
 ## 2) Two-step BOLT11 mint with `prepare()`
 
 ```ts
-const preview = await wallet.ops.mintBolt11(100, quote).asDeterministic(0).prepare();
+const preview = await wallet.ops
+  .mintBolt11(100, quote)
+  .privkey(privkey)
+  .asDeterministic(0)
+  .prepare();
 
 // Persist serializeMintPreview(preview) if you want to retry safely later.
 const newProofs = await wallet.completeMint(preview);
 ```
 
-- `prepare()` builds the outputs and signs the quote without calling the mint yet.
+- `prepare()` builds the outputs and signs the quote without issuing proofs yet. Given a quote id, it fetches the quote first.
 - `run()` is equivalent to `const preview = await prepare(); await wallet.completeMint(preview)`.
 
 ## 3) Deterministic mint with keyset + callback
@@ -27,6 +32,7 @@ const newProofs = await wallet.completeMint(preview);
 ```ts
 const newProofs = await wallet.ops
   .mintBolt11(250, quote)
+  .privkey(privkey)
   .asDeterministic(0, [128, 64]) // counter=0 => auto-reserve; denoms is a partial split, filled to 250
   .keyset('0123456')
   .onCountersReserved((info) => console.log(info))
@@ -53,8 +59,18 @@ const newProofs = await wallet.ops
 When the key lives elsewhere (a NIP-07 extension, a hardware signer), pass `.sign(fn)` instead:
 `fn` receives `{ digest, quoteId, outputs }` (plus `transactionMessage` and `inputContainer` for a
 v3 quote) and returns BIP-340 signature hex over `digest`. The wallet checks it against the quote's
-pubkey before sending. No legacy NUT-20 fallback signature is produced this way. See
-[Browser Signers](../usage/nip07_signers.md#locked-mint-quotes-signquote) for the extension case.
+pubkey before sending. See
+[Browser Signers](../usage/nip07_signers.md#locked-mint-quotes-quotesigner) for the extension case.
+
+There are three ways to sign for a locked quote, all set in the mint config:
+
+| Route                                 | Use it when                                          | Who signs                                                       |
+| ------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| `privkey`                             | the wallet holds the lock key                        | the wallet                                                      |
+| `sign`                                | one outside signer holds it (extension, hardware)    | the callback, once the digest exists                            |
+| `deferQuoteSignatures: true` (config) | a v3 quote is locked to a script path (experimental) | cosigners, through `ScriptPath.createMintPackage` and its merge |
+
+If both `privkey` and `sign` are given, `privkey` signs each quote it holds the lock key for and `sign` is called for the rest. `deferQuoteSignatures` applies only to quotes neither of them signs.
 
 A seeded wallet that lost the key can re-derive it with
 `wallet.recoverQuoteLockKey(quote.pubkey)`. For a quote that will never be paid (eg a fee
@@ -79,7 +95,7 @@ const preview = await wallet.ops
 const newProofs = await wallet.completeMint(preview);
 ```
 
-- BOLT12 always requires the full quote object and `.privkey(...)`.
+- BOLT12 always requires the full quote object and `.privkey(...)` or `.sign(...)`.
 - For custom payment methods (e.g., BACS, SWIFT), use the generic wallet methods directly:
   `wallet.createMintQuote(method, ...)`, `wallet.checkMintQuote(method, ...)`,
   `wallet.mintProofs(method, ...)`, or the two-step `wallet.prepareMint(method, ...)` /

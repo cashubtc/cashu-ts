@@ -166,6 +166,23 @@ describe('OIDCAuth: PKCE + auth code', () => {
     expect(sp.get('state')).toBe('abc123');
   });
 
+  test('buildAuthCodeUrl keeps a query the authorization_endpoint already carries', async () => {
+    server.use(
+      http.get(DISCOVERY, () =>
+        HttpResponse.json({ ...goodDiscovery, authorization_endpoint: `${AUTH_EP}?tenant=acme` }),
+      ),
+    );
+    const oidc = new OIDCAuth(DISCOVERY, { clientId: 'cashu-client' });
+    const { challenge } = oidc.generatePKCE();
+    const url = new URL(
+      await oidc.buildAuthCodeUrl({ redirectUri: 'http://localhost/cb', codeChallenge: challenge }),
+    );
+    expect(url.origin + url.pathname).toBe(AUTH_EP);
+    expect(url.searchParams.get('tenant')).toBe('acme');
+    expect(url.searchParams.get('client_id')).toBe('cashu-client');
+    expect(url.searchParams.get('code_challenge')).toBe(challenge);
+  });
+
   test('buildAuthCodeUrl rejects a non-http(s) authorization_endpoint', async () => {
     server.use(
       http.get(DISCOVERY, () =>
@@ -1307,6 +1324,12 @@ describe('OIDCAuth: endpoint schemes', () => {
     );
   });
 
+  test('only a plain http discovery URL lifts the https rule', () => {
+    expect(new OIDCAuth(DISCOVERY)['secureDiscovery']).toBe(false);
+    expect(new OIDCAuth(SECURE_DISCOVERY)['secureDiscovery']).toBe(true);
+    expect(new OIDCAuth('not a url')['secureDiscovery']).toBe(true);
+  });
+
   test('an https discovery document must not name an http token_endpoint', async () => {
     server.use(
       http.get(SECURE_DISCOVERY, () =>
@@ -1316,6 +1339,13 @@ describe('OIDCAuth: endpoint schemes', () => {
     await expect(new OIDCAuth(SECURE_DISCOVERY).loadConfig()).rejects.toThrow(
       'OIDCAuth: token_endpoint must be https when discovery is https',
     );
+    // The scheme is read as fetch reads it: any case, and without the whitespace a URL drops.
+    for (const spelling of ['HTTPS:', ' https:', 'ht\ttps:']) {
+      const url = SECURE_DISCOVERY.replace('https:', spelling);
+      await expect(new OIDCAuth(url).loadConfig()).rejects.toThrow(
+        'OIDCAuth: token_endpoint must be https when discovery is https',
+      );
+    }
   });
 
   test('an https discovery document with https endpoints loads', async () => {
