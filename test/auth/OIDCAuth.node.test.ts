@@ -38,26 +38,16 @@ function useSleepFakeTimers(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
-type SleepSpy = { mock: { calls: unknown[][] } };
-
 /**
- * Spies on the poll's sleep, so a test can wait for each one before advancing the clock.
- */
-function spyOnSleep(oidc: OIDCAuth): SleepSpy {
-  return vi.spyOn(oidc as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep');
-}
-
-/**
- * Lets the mocked request finish until the poll has started its `n`th sleep.
+ * Stubs the device poll's sleep to resolve at once, recording each delay in ms.
  *
  * @remarks
- * The mock answers on real ticks, so advancing the fake clock alone can outrun it.
+ * Real clock: a faked one also stalls fetch internals on some Node builds.
  */
-async function untilSleep(spy: SleepSpy, n: number): Promise<void> {
-  for (let i = 0; i < 1000 && spy.mock.calls.length < n; i++) {
-    await new Promise((r) => setImmediate(r));
-  }
-  expect(spy.mock.calls.length).toBe(n);
+function stubSleep(oidc: OIDCAuth) {
+  return vi
+    .spyOn(oidc as unknown as { sleep: (ms: number) => Promise<void> }, 'sleep')
+    .mockResolvedValue();
 }
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -858,14 +848,56 @@ test('postFormLoose logs warn on bad JSON and returns {}', async () => {
 });
 
 test('startDeviceAuth.poll handles slow_down by increasing delay', async () => {
-  useSleepFakeTimers();
-  try {
-    const DISCOVERY = 'http://oidc/.well-known/openid-configuration';
+  const DISCOVERY = 'http://oidc/.well-known/openid-configuration';
+  const TOKEN = 'http://oidc/token';
+  const DEVICE = 'http://oidc/device';
+  let polls = 0;
+  server.use(
+    http.get(DISCOVERY, () =>
+      HttpResponse.json({
+        token_endpoint: TOKEN,
+        device_authorization_endpoint: DEVICE,
+        authorization_endpoint: 'http://oidc/auth',
+      }),
+    ),
+    http.post(DEVICE, () =>
+      HttpResponse.json({
+        device_code: 'dev-xyz',
+        user_code: 'UCODE-1',
+        verification_uri: 'http://oidc/device',
+        interval: 2, // start interval
+        expires_in: 600,
+      }),
+    ),
+    http.post(TOKEN, () => {
+      polls++;
+      if (polls === 1) {
+        // first POST -> slow_down
+        return HttpResponse.json({ error: 'slow_down', error_description: 'too fast' });
+      }
+      // second POST -> success
+      return HttpResponse.json({ access_token: 'ok', token_type: 'Bearer', expires_in: 300 });
+    }),
+  );
+  const o = new OIDCAuth(DISCOVERY);
+  const sleep = stubSleep(o);
+  const start = await o.startDeviceAuth(1); // max(2,1)=2 initial delay
+  const tok = await start.poll();
+  expect(tok.access_token).toBe('ok');
+  expect(polls).toBe(2);
+  // 2s, then slow_down bumps the delay to max(2+5, 2*2) = 7s
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([2000, 7000]);
+});
+
+describe('OIDCAuth: startDeviceAuth.poll compact mix', () => {
+  test('slow_down then pending then success with correct delay bump', async () => {
+    const DISC = 'http://oidc/.well-known/openid-configuration';
     const TOKEN = 'http://oidc/token';
     const DEVICE = 'http://oidc/device';
     let polls = 0;
+
     server.use(
-      http.get(DISCOVERY, () =>
+      http.get(DISC, () =>
         HttpResponse.json({
           token_endpoint: TOKEN,
           device_authorization_endpoint: DEVICE,
@@ -874,139 +906,67 @@ test('startDeviceAuth.poll handles slow_down by increasing delay', async () => {
       ),
       http.post(DEVICE, () =>
         HttpResponse.json({
-          device_code: 'dev-xyz',
-          user_code: 'UCODE-1',
+          device_code: 'dev',
+          user_code: 'UCODE',
           verification_uri: 'http://oidc/device',
-          interval: 2, // start interval
+          interval: 1, // initial delay
           expires_in: 600,
         }),
       ),
       http.post(TOKEN, () => {
         polls++;
-        if (polls === 1) {
-          // first POST -> slow_down
+        if (polls === 1)
           return HttpResponse.json({ error: 'slow_down', error_description: 'too fast' });
-        }
-        // second POST -> success
-        return HttpResponse.json({ access_token: 'ok', token_type: 'Bearer', expires_in: 300 });
+        if (polls === 2)
+          return HttpResponse.json({ error: 'authorization_pending', error_description: 'wait' });
+        return HttpResponse.json({ access_token: 'ok' });
       }),
     );
-    const o = new OIDCAuth(DISCOVERY);
-    const sleep = spyOnSleep(o);
-    const start = await o.startDeviceAuth(1); // max(2,1)=2 initial delay
-    const p = start.poll();
-    // 1st sleep: 2s → POST → slow_down
-    await untilSleep(sleep, 1);
-    await vi.advanceTimersByTimeAsync(2000);
-    // slow_down bumps delay to max(2+5, 2*2) = 7s
-    // 2nd sleep: 7s → POST → success
-    await untilSleep(sleep, 2);
-    await vi.advanceTimersByTimeAsync(7000);
-    const tok = await p;
+
+    const o = new OIDCAuth(DISC);
+    const sleep = stubSleep(o);
+    const start = await o.startDeviceAuth(1);
+    const tok = await start.poll();
+
     expect(tok.access_token).toBe('ok');
-    expect(polls).toBe(2);
-    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([2000, 7000]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-describe('OIDCAuth: startDeviceAuth.poll compact mix', () => {
-  test('slow_down then pending then success with correct delay bump', async () => {
-    useSleepFakeTimers();
-    try {
-      const DISC = 'http://oidc/.well-known/openid-configuration';
-      const TOKEN = 'http://oidc/token';
-      const DEVICE = 'http://oidc/device';
-      let polls = 0;
-
-      server.use(
-        http.get(DISC, () =>
-          HttpResponse.json({
-            token_endpoint: TOKEN,
-            device_authorization_endpoint: DEVICE,
-            authorization_endpoint: 'http://oidc/auth',
-          }),
-        ),
-        http.post(DEVICE, () =>
-          HttpResponse.json({
-            device_code: 'dev',
-            user_code: 'UCODE',
-            verification_uri: 'http://oidc/device',
-            interval: 1, // initial delay
-            expires_in: 600,
-          }),
-        ),
-        http.post(TOKEN, () => {
-          polls++;
-          if (polls === 1)
-            return HttpResponse.json({ error: 'slow_down', error_description: 'too fast' });
-          if (polls === 2)
-            return HttpResponse.json({ error: 'authorization_pending', error_description: 'wait' });
-          return HttpResponse.json({ access_token: 'ok' });
-        }),
-      );
-
-      const o = new OIDCAuth(DISC);
-      const sleep = spyOnSleep(o);
-      const start = await o.startDeviceAuth(1);
-      const p = start.poll();
-
-      await untilSleep(sleep, 1);
-      await vi.advanceTimersByTimeAsync(1000); // slow_down → delay becomes max(1+5, 2)=6
-      await untilSleep(sleep, 2);
-      await vi.advanceTimersByTimeAsync(6000); // authorization_pending, keep 6
-      await untilSleep(sleep, 3);
-      await vi.advanceTimersByTimeAsync(6000); // success
-
-      const tok = await p;
-      expect(tok.access_token).toBe('ok');
-      expect(polls).toBe(3);
-      expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 6000, 6000]);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(polls).toBe(3);
+    // 1s; slow_down makes it max(1+5, 2) = 6s; authorization_pending keeps 6s
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 6000, 6000]);
   });
 });
 
 describe('OIDCAuth: startDeviceAuth uses caller interval when provider omits it', () => {
   test('initial delay = caller interval if start.interval is undefined', async () => {
-    useSleepFakeTimers();
-    try {
-      const DISC = 'http://oidc/.well-known/openid-configuration';
-      const TOKEN = 'http://oidc/token';
-      const DEVICE = 'http://oidc/device';
+    const DISC = 'http://oidc/.well-known/openid-configuration';
+    const TOKEN = 'http://oidc/token';
+    const DEVICE = 'http://oidc/device';
 
-      server.use(
-        http.get(DISC, () =>
-          HttpResponse.json({
-            token_endpoint: TOKEN,
-            device_authorization_endpoint: DEVICE,
-            authorization_endpoint: 'http://oidc/auth',
-          }),
-        ),
-        http.post(DEVICE, () =>
-          HttpResponse.json({
-            device_code: 'dev-x',
-            user_code: 'UCODE-X',
-            verification_uri: 'http://oidc/device',
-            // no interval here
-            expires_in: 600,
-          }),
-        ),
-        http.post(TOKEN, () => HttpResponse.json({ access_token: 'ok' })),
-      );
+    server.use(
+      http.get(DISC, () =>
+        HttpResponse.json({
+          token_endpoint: TOKEN,
+          device_authorization_endpoint: DEVICE,
+          authorization_endpoint: 'http://oidc/auth',
+        }),
+      ),
+      http.post(DEVICE, () =>
+        HttpResponse.json({
+          device_code: 'dev-x',
+          user_code: 'UCODE-X',
+          verification_uri: 'http://oidc/device',
+          // no interval here
+          expires_in: 600,
+        }),
+      ),
+      http.post(TOKEN, () => HttpResponse.json({ access_token: 'ok' })),
+    );
 
-      const o = new OIDCAuth(DISC);
-      const start = await o.startDeviceAuth(2); // expect initial wait to be 2s
-      const p = start.poll();
-
-      await vi.advanceTimersByTimeAsync(2000);
-      const tok = await p;
-      expect(tok.access_token).toBe('ok');
-    } finally {
-      vi.useRealTimers();
-    }
+    const o = new OIDCAuth(DISC);
+    const sleep = stubSleep(o);
+    const start = await o.startDeviceAuth(2);
+    const tok = await start.poll();
+    expect(tok.access_token).toBe('ok');
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([2000]);
   });
 });
 
