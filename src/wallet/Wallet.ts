@@ -290,7 +290,7 @@ class Wallet {
   private _keyChain: KeyChain;
   private _seed: Uint8Array | undefined = undefined;
   private _unit = 'sat';
-  private _mintInfo: MintInfo | undefined = undefined;
+  private _mintInfoState: { info?: MintInfo; ready: boolean } = { ready: false };
   private _denominationTarget = 3;
   private _secretsPolicy: SecretsPolicy = 'auto';
   private _counterSource: CounterSource;
@@ -549,11 +549,19 @@ class Wallet {
     const opts = typeof options === 'object' && options !== null ? options : {};
     const forceRefresh = typeof options === 'boolean' ? options : opts.forceRefresh;
     this.throwIfAborted(opts.signal);
-    const [info] = await Promise.all([
-      this.mint.fetchMintInfo({ ...opts, forceRefresh }),
+    // Each wallet keeps the latest info it received, independent of slower or failed key
+    // requests. The first load must pass pin validation before that info is usable.
+    const state = this._mintInfoState;
+    await Promise.all([
+      this.mint.fetchMintInfo({ ...opts, forceRefresh }).then((info) => {
+        state.info = info;
+        return null;
+      }),
       this._keyChain.init(forceRefresh),
     ]);
-    this.finishInit(info);
+    if (state !== this._mintInfoState) return; // a cache import replaced both info and keys
+    this.finishInit();
+    state.ready = true;
   }
 
   /**
@@ -567,14 +575,15 @@ class Wallet {
    */
   loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void {
     const info = new MintInfo(mintInfo, this._logger);
-    this._keyChain._loadWalletCache(cache, (candidate) => this.finishInit(info, candidate));
+    this._keyChain._loadWalletCache(cache, (candidate) => this.finishInit(candidate));
+    this._mintInfoState = { info, ready: true };
     this.mint.setMintInfo(info);
   }
 
   /**
    * Finishes wiring up the wallet instance and checks we are "Go for launch".
    */
-  private finishInit(mintInfo: MintInfo, keyChain = this._keyChain): void {
+  private finishInit(keyChain = this._keyChain): void {
     // A per-keyset summary; the full cache with every key is `wallet.keyChain.cache`.
     const { keysets, mintUrl, savedAt } = keyChain.cache;
     this._logger.debug('KeyChain loaded', {
@@ -639,9 +648,6 @@ class Wallet {
         });
       }
     }
-
-    // Commit mint info only after keyset validation succeeds so a failed load leaves it untouched.
-    this._mintInfo = mintInfo;
   }
 
   // -----------------------------------------------------------------
@@ -664,6 +670,10 @@ class Wallet {
    */
   get unit(): string {
     return this._unit;
+  }
+
+  private get _mintInfo(): MintInfo | undefined {
+    return this._mintInfoState.ready ? this._mintInfoState.info : undefined;
   }
 
   /**
@@ -1160,7 +1170,8 @@ class Wallet {
     // Share our MintInfo rather than rebuild it from `cache`, which would also replace the shared
     // Mint's copy.
     newWallet._keyChain.loadFromCache(this._keyChain.cache);
-    newWallet.finishInit(this.getMintInfo());
+    newWallet._mintInfoState = { info: this.getMintInfo(), ready: true };
+    newWallet.finishInit();
     return newWallet;
   }
 

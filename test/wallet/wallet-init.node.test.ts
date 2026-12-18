@@ -2,6 +2,7 @@ import { HttpResponse, http } from 'msw';
 import { test, describe, expect, vi } from 'vitest';
 
 import {
+  CallerAbortError,
   Mint,
   Wallet,
   KeyChain,
@@ -164,6 +165,207 @@ describe('test wallet init', () => {
       expect(wallet.getMintInfo()).not.toBe(held);
       expect(await mint.fetchMintInfo()).toBe(wallet.getMintInfo());
     });
+
+    test.each(['network', 'cache'])(
+      'a slow refresh cannot replace newer %s data',
+      async (source) => {
+        const { mint } = countingMint();
+        const wallet = new Wallet(mint, { unit });
+        await wallet.loadMint();
+        const newer = { ...mintInfoResp, pubkey: PUBKEYS[1] };
+        let release!: (response: typeof dummyKeysetResp) => void;
+        const pending = new Promise<typeof dummyKeysetResp>((resolve) => {
+          release = resolve;
+        });
+        vi.spyOn(mint, 'getKeySets').mockReturnValueOnce(pending);
+        vi.spyOn(mint, 'getInfo').mockResolvedValueOnce(mintInfoResp).mockResolvedValueOnce(newer);
+
+        const older = wallet.loadMint(true);
+        await Promise.resolve(); // /info arrives while the first /keysets is still pending
+        if (source === 'cache') wallet.loadMintFromCache(newer, wallet.keyChain.cache);
+        else await wallet.loadMint(true);
+        const latest = wallet.getMintInfo();
+        expect(latest.pubkey).toBe(PUBKEYS[1]);
+        release({ keysets: [] });
+        await older;
+        expect(wallet.getMintInfo()).toBe(latest);
+        expect(await mint.fetchMintInfo()).toBe(latest);
+        expect(wallet.getKeyset().id).toBe(dummyKeysetResp.keysets[0].id);
+      },
+    );
+
+    test('overlapping first loads keep the latest limits but wait for successful startup', async () => {
+      const { mint } = countingMint();
+      const wallet = new Wallet(mint, { unit });
+      let release!: (response: typeof dummyKeysetResp) => void;
+      vi.spyOn(mint, 'getKeySets')
+        .mockImplementationOnce(async () => {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          throw new Error('keysets unavailable');
+        })
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        );
+      vi.spyOn(mint, 'getInfo')
+        .mockImplementationOnce(async () => {
+          await Promise.resolve(); // this response arrives after the second call's info
+          return { ...mintInfoResp, max_array_length: 50 };
+        })
+        .mockResolvedValueOnce({ ...mintInfoResp, max_array_length: 100 });
+
+      const failed = wallet.loadMint(true);
+      const pending = wallet.loadMint(true);
+      await expect(failed).rejects.toThrow('keysets unavailable');
+      expect(() => wallet.getMintInfo()).toThrow('Mint info not initialized');
+      release(dummyKeysetResp);
+      await pending;
+      expect(wallet.getMintInfo().maxArrayLength).toBe(50);
+    });
+
+    test('a cached read cannot undo a later cache import', async () => {
+      const { mint } = countingMint();
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      const read = wallet.loadMint();
+      await Promise.resolve();
+      wallet.loadMintFromCache({ ...mintInfoResp, pubkey: PUBKEYS[1] }, wallet.keyChain.cache);
+      await read;
+      expect(wallet.getMintInfo().pubkey).toBe(PUBKEYS[1]);
+    });
+
+    test('a slow key request cannot undo newer info from a shared Mint', async () => {
+      const { mint } = countingMint();
+      await mint.fetchMintInfo();
+      const wallet = new Wallet(mint, { unit });
+      let release!: (response: typeof dummyKeysetResp) => void;
+      vi.spyOn(mint, 'getKeySets').mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      const older = wallet.loadMint();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      vi.spyOn(mint, 'getInfo').mockResolvedValueOnce({ ...mintInfoResp, pubkey: PUBKEYS[1] });
+      await new Wallet(mint, { unit }).loadMint(true);
+      await wallet.loadMint();
+      const latest = wallet.getMintInfo();
+      expect(latest.pubkey).toBe(PUBKEYS[1]);
+      release(dummyKeysetResp);
+      await older;
+      expect(wallet.getMintInfo()).toBe(latest);
+    });
+
+    test('a cached read cannot hide a forced refresh on a fresh wallet', async () => {
+      const { mint } = countingMint();
+      const cached = await mint.fetchMintInfo();
+      const wallet = new Wallet(mint, { unit });
+      let release!: (info: typeof mintInfoResp) => void;
+      vi.spyOn(mint, 'getInfo').mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      const init = vi.spyOn(wallet.keyChain, 'init');
+      const refresh = wallet.loadMint(true);
+      await init.mock.results[0].value;
+      await wallet.loadMint();
+      expect(wallet.getMintInfo()).toBe(cached);
+      release({ ...mintInfoResp, pubkey: PUBKEYS[1] });
+      await refresh;
+      expect(wallet.getMintInfo().pubkey).toBe(PUBKEYS[1]);
+      expect(wallet.getMintInfo()).toBe(await mint.fetchMintInfo());
+    });
+
+    test('a separate Mint refresh cannot hide a wallet response still waiting for keys', async () => {
+      const { mint } = countingMint();
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+      mint.setMintInfo({ ...mintInfoResp, max_array_length: 100 });
+
+      let release!: (response: typeof dummyKeysetResp) => void;
+      vi.spyOn(mint, 'getKeySets').mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      vi.spyOn(mint, 'getInfo').mockImplementation(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return { ...mintInfoResp, max_array_length: 50 };
+      });
+
+      const refresh = wallet.loadMint(true);
+      await wallet.loadMint(); // The shared Mint still holds the old limit.
+      expect(wallet.getMintInfo().maxArrayLength).toBe(100);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const response = await mint.fetchMintInfo();
+      expect(response.maxArrayLength).toBe(50);
+      // Another consumer fetches the same data while this wallet is still waiting for keys.
+      expect(await mint.fetchMintInfo({ forceRefresh: true })).not.toBe(response);
+      release(dummyKeysetResp);
+      await refresh;
+      expect(wallet.getMintInfo()).toBe(response);
+    });
+
+    test('a discarded key request cannot fail an earlier load after cache recovery', async () => {
+      const { mint } = countingMint();
+      const wallet = new Wallet(mint, { unit });
+      let fail!: (e: Error) => void;
+      vi.spyOn(mint, 'getKeySets')
+        .mockResolvedValueOnce(dummyKeysetResp)
+        .mockReturnValueOnce(
+          new Promise((_, reject) => {
+            fail = reject;
+          }),
+        );
+      const first = wallet.loadMint();
+      const second = wallet.loadMint(true);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const cache = KeyChain.mintToCacheDTO(
+        mintUrl,
+        dummyKeysetResp.keysets,
+        dummyKeysResp.keysets,
+      );
+      wallet.loadMintFromCache({ ...mintInfoResp, pubkey: PUBKEYS[1] }, cache);
+      const check = expect(first).resolves.toBeUndefined();
+      fail(new Error('failed late'));
+      await expect(second).rejects.toThrow('failed late');
+      await check;
+      expect(wallet.getMintInfo().pubkey).toBe(PUBKEYS[1]);
+    });
+
+    test.each([false, true])(
+      'aborting a second load does not cancel the first (forceRefresh: %s)',
+      async (forceRefresh) => {
+        const { mint } = countingMint();
+        const wallet = new Wallet(mint, { unit });
+        if (forceRefresh) await wallet.loadMint();
+        const ac = new AbortController();
+        vi.spyOn(mint, 'getInfo')
+          .mockImplementationOnce(async () => {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            return { ...mintInfoResp, pubkey: PUBKEYS[1] };
+          })
+          .mockImplementationOnce(
+            (opts) =>
+              new Promise((_, reject) => {
+                opts?.signal?.addEventListener('abort', () =>
+                  reject(new CallerAbortError('aborted')),
+                );
+              }),
+          );
+        const init = vi.spyOn(wallet.keyChain, 'init');
+        const first = wallet.loadMint(forceRefresh);
+        await init.mock.results[0].value; // the first call has keys but is still waiting for info
+        const second = wallet.loadMint({ forceRefresh, signal: ac.signal });
+        ac.abort();
+        await expect(second).rejects.toBeInstanceOf(CallerAbortError);
+        await expect(first).resolves.toBeUndefined();
+        expect(wallet.getKeyset().id).toBe(dummyKeysetResp.keysets[0].id);
+        expect(wallet.getMintInfo().pubkey).toBe(PUBKEYS[1]);
+      },
+    );
 
     test('withKeyset shares the MintInfo and leaves the shared Mint copy alone', async () => {
       const { mint } = countingMint();

@@ -217,6 +217,7 @@ export class KeyChain {
     this.keysets = candidate.keysets;
     this.savedAt = candidate.savedAt;
     this.generation++;
+    this.refreshSeq++; // an earlier network refresh must not overwrite this cache
   }
 
   /**
