@@ -742,8 +742,8 @@ export class ReceiveBuilder {
  * Builder for minting proofs from a quote.
  *
  * @remarks
- * Bolt12 requires privkey by default. The compiler will throw an error if bolt12 and privkey() is
- * omitted: MintBuilder<"bolt12", false>' is not assignable...
+ * Bolt12 and onchain quotes need a signer: without `privkey()` or `sign()`, `run()` and `prepare()`
+ * do not compile. A locked bolt11 quote needs one too, checked at runtime.
  *
  * Use this builder for the typed, first-class mint methods. For arbitrary or future mint methods,
  * use the generic `wallet.prepareMint(method, …)` / `wallet.completeMint()` flow.
@@ -758,7 +758,7 @@ export class ReceiveBuilder {
  */
 export class MintBuilder<
   M extends MintMethod,
-  HasPrivKey extends boolean = M extends 'bolt12' | 'onchain' ? false : true,
+  HasSigner extends boolean = M extends 'bolt12' | 'onchain' ? false : true,
 > {
   private outputType?: OutputType;
   private config: MintProofsConfig = {};
@@ -774,7 +774,7 @@ export class MintBuilder<
   private amount: Amount;
 
   // phantom field to satisfy linter (erased at emit)
-  private readonly _hasPrivkey!: HasPrivKey;
+  private readonly _hasSigner!: HasSigner;
 
   constructor(
     private wallet: Wallet,
@@ -783,7 +783,7 @@ export class MintBuilder<
     private quote: MintQuoteFor<M>,
   ) {
     this.amount = Amount.from(amount);
-    void this._hasPrivkey; // intentionally unused (phantom field)
+    void this._hasSigner; // intentionally unused (phantom field)
   }
 
   /**

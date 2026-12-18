@@ -523,15 +523,6 @@ export type CurvePoint = {
 export function decodePaymentRequest(paymentRequest: string): PaymentRequest_2;
 
 // @public
-export const DERIVATION_TYPE: {
-    readonly secretKey: 0;
-    readonly blindingFactor: 1;
-    readonly numsOffset: 2;
-    readonly leafKey: 3;
-    readonly quoteLock: 4;
-};
-
-// @public
 export function deriveBip32KeyPair(seed: Uint8Array, purpose: Bip32KeyPurpose, counter: number): {
     pubkey: string;
     privkey: string;
@@ -1082,18 +1073,6 @@ export class LockBuilder {
 }
 
 // @public
-export type LockConditions = {
-    pubkeys?: string[];
-    locktime?: number;
-    refundKeys?: string[];
-    requiredSignatures?: number;
-    requiredRefundSignatures?: number;
-    additionalTags?: P2PKTag[];
-    blindKeys?: boolean;
-    sigFlag?: SigFlag;
-};
-
-// @public
 export type LockFamily = 'nutroot' | 'p2pk';
 
 // @public (undocumented)
@@ -1375,7 +1354,7 @@ export interface MintBackupPayload {
 }
 
 // @public
-export class MintBuilder<M extends MintMethod, HasPrivKey extends boolean = M extends 'bolt12' | 'onchain' ? false : true> {
+export class MintBuilder<M extends MintMethod, HasSigner extends boolean = M extends 'bolt12' | 'onchain' ? false : true> {
     constructor(wallet: Wallet, method: M, amount: AmountLike, quote: MintQuoteFor<M>);
     asCustom(data: OutputDataLike[]): this;
     asDeterministic(counter?: number, denoms?: AmountLike[]): this;
@@ -2040,7 +2019,19 @@ export type OutputType = ({
 };
 
 // @public
-export type P2PKOptions = SpendingConditionsBase & LockConditions & {
+export type P2PKConditions = {
+    pubkeys?: string[];
+    locktime?: number;
+    refundKeys?: string[];
+    requiredSignatures?: number;
+    requiredRefundSignatures?: number;
+    additionalTags?: P2PKTag[];
+    blindKeys?: boolean;
+    sigFlag?: SigFlag;
+};
+
+// @public
+export type P2PKOptions = SpendingConditionsBase & P2PKConditions & {
     kind: 'P2PK' | 'HTLC';
 };
 
