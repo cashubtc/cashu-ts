@@ -698,7 +698,8 @@ class Wallet {
    * info is loaded.
    */
   private get maxArrayLength(): number {
-    return this._mintInfo?.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
+    // State checks need no bound keys, so honor the limit even if pin validation failed.
+    return this._mintInfoState.info?.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH;
   }
 
   /**

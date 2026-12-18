@@ -194,6 +194,23 @@ describe('test wallet init', () => {
       },
     );
 
+    test('state checks respect the mint limit even when the initial pin is missing', async () => {
+      const { mint } = countingMint();
+      const wallet = new Wallet(mint, { unit, keysetId: '00ffffffffffffff' });
+      vi.spyOn(mint, 'getInfo').mockResolvedValueOnce({ ...mintInfoResp, max_array_length: 1 });
+      await expect(wallet.loadMint()).rejects.toThrow(/not found/);
+
+      const check = vi.spyOn(mint, 'check').mockImplementation(async ({ Ys }) => ({
+        states: Ys.map((Y) => ({ Y, state: CheckStateEnum.UNSPENT, witness: null })),
+      }));
+      const id = dummyKeysetResp.keysets[0].id;
+      await wallet.checkProofsStates([
+        { id, secret: 'a' },
+        { id, secret: 'b' },
+      ]);
+      expect(check).toHaveBeenCalledTimes(2);
+    });
+
     test('overlapping first loads keep the latest limits but wait for successful startup', async () => {
       const { mint } = countingMint();
       const wallet = new Wallet(mint, { unit });
