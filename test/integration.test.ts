@@ -51,7 +51,10 @@ import {
   CTSError,
 } from '../src';
 
-const mintUrl = 'http://127.0.0.1:3338';
+import { fakeInvoice } from './fake-invoice';
+
+// Point at another mint with MINT_URL, eg https://bls.cashu.dev.
+const mintUrl = globalThis.process?.env.MINT_URL ?? 'http://127.0.0.1:3338';
 const unit = 'sat';
 
 // Set timeouts for this test suite file
@@ -243,8 +246,7 @@ describe('mint api', () => {
     // console.log(`invoice with description: ${quote.request}`);
   });
   test('get fee for external invoice', async () => {
-    const invoice =
-      'lnbc20u1p4wkxnrpp5h6fuc24vpdh2enw3p77n5ls03esgm23nc5wapa4vhzptkessnw6ssp5f036c4mq5cq0uunreqgmj05g57pksvpza6480959vjjwdq5kdzjqdqqxq8zals8sq9qypqqqnlpkh94fesk7zaqlcwungmsf2f7mqq9clwrmw6ryawlzyptzrc2zn36zwwm97cklvrgd3aesynaggg46sn9fmqwhdxuj9cst7fkg7fspsafkne';
+    const invoice = fakeInvoice('20u');
     const wallet = newWallet({ unit });
     await wallet.loadMint();
     const fee = (await wallet.createMeltQuoteBolt11(invoice)).fee_reserve;
@@ -253,8 +255,7 @@ describe('mint api', () => {
     expect(fee.greaterThan(0)).toBeTruthy();
   });
   test('pay external invoice', async () => {
-    const invoice =
-      'lnbc20u1p4wkxnrpp52ly5eh5nu2qdsajl9sc9p77mlj97ntswversc63ynw5xr5z74rwssp5q8x585fr53smyd6gvn58tsre6vxkl7kxlvj62qv7dur4fz74vgksdqqxq8zals8sq9qypqqqrc36v9yype55wma4dghckd8t2gklqgcyrpdrcyw59ncrstt5g6hrs8vv0p20nqhd7va2x9f05e2zn9qrd5ny8fggjexfs85ahhlwaqsqkxclxp';
+    const invoice = fakeInvoice('20u');
     const wallet = newWallet({ unit });
     await wallet.loadMint();
     const request = await lockedMintQuote(wallet, 3000);
@@ -287,8 +288,7 @@ describe('mint api', () => {
     });
   });
   test('pay external invoice with requireSigDleq', async () => {
-    const invoice =
-      'lnbc15u1p4wkxnrpp5sy6rs3wwt7d2fxey7jkp0qs3vpvu202sxk5y6wp4pmkw6su4ew5qsp506tyvtg8ess0zktsdmv4l73633y5009jezrp8h5flfrtt28fyejqdqqxq8zals8sq9qypqqq3jzz9kadlcg9st7e7f90gcd8k8xvfr2yg9pjdlwscc3jh3vaye5shhlq04u3gdfyt6t7a6fps6qu8v3wxlm4kemev0cw5957x98gvfsqmglh0m';
+    const invoice = fakeInvoice('15u');
     const wallet = newWallet({ unit, requireSigDleq: true });
     await wallet.loadMint();
     const request = await lockedMintQuote(wallet, 3000);
@@ -605,8 +605,7 @@ describe('mint api', () => {
     expect(sumProofs(proofs).equals(63)).toBeTruthy();
   });
   testPreV3('mint and melt p2pk', async () => {
-    const invoice =
-      'lnbc20u1p4wkxnrpp5zfg02gwmretlzqd8p9l7pq899n3zkfynrawzd3nnps9vzxlnhr7ssp535qq8pzltplt8vh34kqz5633gmucgjrym52g4kqzkt70l8zexnrsdqqxq8zals8sq9qypqqq0rhqk8j8c50yjqfq6ppsk5z8aqme0c9y4f027k32gda8884veethpux4f2jmge3q9dmq86rqme4ls3jamnacrru2wwhw5wcsplwevxgqqtp98u';
+    const invoice = fakeInvoice('20u');
     const wallet = newWallet();
     await wallet.loadMint();
     const privKeyBob = secp256k1.utils.randomSecretKey();
@@ -627,8 +626,7 @@ describe('mint api', () => {
     expect(response.quote.state == MeltQuoteState.PAID).toBe(true);
   });
   test('mint and melt p2pk SIG_ALL', async () => {
-    const invoice =
-      'lnbc200n1p4wkxnrpp585ahq9jse9x4363xarzhmpn9n0fgc4cqjsk5jc9efczgkfma9atssp5rxf3qhtaeea4c5xdk9dy5msdqlv9rw3cz4pqq57hnske28mx6edqdqqxq8zals8sq9qypqqqlahmgz80kx2xngh05gxk609rfxkxvc7kp96nlpxfw3ywex098vyqnmaf2lq9wkfek06aylwuam5yhanlpfgcmkyn99u4mcd3nphuafgqyu86gy';
+    const invoice = fakeInvoice('200n');
     const wallet = newWallet();
     await wallet.loadMint();
     const privKeyBob = secp256k1.utils.randomSecretKey();
@@ -652,8 +650,7 @@ describe('mint api', () => {
     expect(response.quote.state == MeltQuoteState.PAID).toBe(true);
   });
   test('mint then melt async', async () => {
-    const invoice =
-      'lnbc210n1p4wkxnrpp53a0zm4jfyht57wwx3gdq32jms5yv6pdqjjc8fpv7ghv2fv8v57mssp5je09k7t7t7qcgg8pqqmh9qv69wtgnjcpp3vh2xfx906qqzfnecesdqqxq8zals8sq9qypqqq5p3x0t5lr4ltufnan6tha7p0kvww8y3s0pdu9qldzgnf6lxlt2v45jn0c8465xmknzrtx5jatpxlstzrc08d60wlp66t2nsxlz627ygppalhnr';
+    const invoice = fakeInvoice('210n');
     const wallet = newWallet();
     await wallet.loadMint();
     // Mint some proofs
@@ -945,8 +942,7 @@ describe('Custom Outputs', () => {
   const pk = secp256k1.getPublicKey(sk);
   const hexSk = bytesToHex(sk);
   const hexPk = bytesToHex(pk);
-  const invoice =
-    'lnbc10n1p4wkxnrpp5zlnam6avckwnxh87c7ar3d7hytzdrqqt4wjqllalx6lgtdlnd9gqsp5ln0lesqd9rjkg2hefemtmdsxjhjyuvdfyuv6k5yy7k8rxymyn5hsdqqxq8zals8sq9qypqqq755rv27g95dmw9ea0lvguevz5wevaqp5apwpwfl9zapgwuag37ljja2ufyxkzll035dlfylqxzkurcfs75qlk3lljc2fnqf3g099x4sqqs523a';
+  const invoice = fakeInvoice('10n');
   testPreV3('Default keepFactory', async () => {
     // First we create a keep factory, this is a function that will be used to construct all outputs that we "keep"
     function p2pkFactory(a: AmountLike, k: HasKeysetKeys) {
