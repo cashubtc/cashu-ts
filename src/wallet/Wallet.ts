@@ -4901,23 +4901,16 @@ class Wallet {
     // Create NUT-08 blanks for return of melt change (if supported)
     // Note: zero amount + zero denomination passes splitAmount validation
     else if (nut08Change && feeReserve.greaterThan(0)) {
-      // Resolve the keyset only here: a melt that creates no outputs needs none, so a mint
-      // unwinding liabilities (no active keyset, wallet unbound) must not block withdrawal.
-      this.failIf(
-        keysetId === undefined &&
-          this._boundKeysetId === PENDING_KEYSET_ID &&
-          !this._keyChain.cache.keysets.some((k) => k.unit === this._unit && k.active),
-        'No active keyset available for melt change. Set nut08Change: false to forfeit it',
-        { unit: this._unit },
-      );
-      let keyset = this.getKeyset(keysetId); // specified or wallet keyset
-      // Now we actually create outputs the mint must sign: enforce the output policy.
-      this.failIf(
-        !keyset.isActive,
-        'Melt change keyset is inactive. Use an active keyset or set nut08Change: false to forfeit it',
-        { keyset: keyset.id },
-      );
-      keyset = this.getOutputKeyset(keysetId);
+      // A mint can retire a unit while still accepting its proofs for withdrawal.
+      let keyset: Keyset;
+      try {
+        keyset = this.getOutputKeyset(keysetId);
+      } catch (cause) {
+        if (!(cause instanceof CTSError)) throw cause;
+        throw new CTSError(`${cause.message} (set nut08Change: false to forfeit melt change)`, {
+          cause,
+        });
+      }
       // NUT-08 blank outputs: ceil(log2(feeReserve)) blinded messages, at least one.
       // Computed on bigint so a u64-scale reserve cannot lose precision to a float.
       const count = Math.max(ceilLog2(feeReserve.toBigInt()), 1);
