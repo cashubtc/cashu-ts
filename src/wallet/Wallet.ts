@@ -566,25 +566,17 @@ class Wallet {
    * The `cache` argument should usually come from `wallet.keyChain.cache`.
    */
   loadMintFromCache(mintInfo: GetInfoResponse, cache: KeyChainCache): void {
-    // A rejected cache must not make a subsequent loadMint() skip fetching the keysets.
-    const prevCache = this._keyChain.cache;
-    this._keyChain.loadFromCache(cache);
-    try {
-      const info = new MintInfo(mintInfo, this._logger);
-      this.finishInit(info);
-      this.mint.setMintInfo(info);
-    } catch (e) {
-      this._keyChain.loadFromCache(prevCache);
-      throw e;
-    }
+    const info = new MintInfo(mintInfo, this._logger);
+    this._keyChain._loadWalletCache(cache, (candidate) => this.finishInit(info, candidate));
+    this.mint.setMintInfo(info);
   }
 
   /**
    * Finishes wiring up the wallet instance and checks we are "Go for launch".
    */
-  private finishInit(mintInfo: MintInfo): void {
+  private finishInit(mintInfo: MintInfo, keyChain = this._keyChain): void {
     // A per-keyset summary; the full cache with every key is `wallet.keyChain.cache`.
-    const { keysets, mintUrl, savedAt } = this._keyChain.cache;
+    const { keysets, mintUrl, savedAt } = keyChain.cache;
     this._logger.debug('KeyChain loaded', {
       mintUrl,
       savedAt,
@@ -601,7 +593,7 @@ class Wallet {
     if (this._boundKeysetId === PENDING_KEYSET_ID) {
       try {
         // Bind the cheapest active keyset
-        this._boundKeysetId = this._keyChain.getCheapestKeyset().id;
+        this._boundKeysetId = keyChain.getCheapestKeyset().id;
       } catch (e) {
         // Edge case: mint has no active keysets, so leave wallet unbound
         // May happen if a mint is closing down and unwinding liabilities
@@ -614,7 +606,7 @@ class Wallet {
       // Keyset ID was pinned by the caller, so ensure it exists and unit
       // matches, but do NOT require keys yet. It may be an inactive keyset for
       // restore, and if so, keys will be fetched async later.
-      const k = this._keyChain.getKeyset(this._boundKeysetId);
+      const k = keyChain.getKeyset(this._boundKeysetId);
       this.failIf(k.unit !== this._unit, 'Keyset unit does not match wallet unit', {
         keyset: k.id,
         unit: k.unit,
@@ -624,11 +616,11 @@ class Wallet {
     } else {
       // Auto-bound: re-apply keyset selection so the binding tracks mint truth.
       // getCheapestKeyset prefers the newest version, then lowest fee, then latest expiry.
-      const current = this._keyChain.hasKeyset(this._boundKeysetId)
-        ? this._keyChain.getKeyset(this._boundKeysetId)
+      const current = keyChain.hasKeyset(this._boundKeysetId)
+        ? keyChain.getKeyset(this._boundKeysetId)
         : undefined;
       try {
-        const next = this._keyChain.getCheapestKeyset().id;
+        const next = keyChain.getCheapestKeyset().id;
         if (next !== this._boundKeysetId) {
           this._boundKeysetId = next;
           this._logger.info('Wallet rebound to cheapest active keyset after refresh', {

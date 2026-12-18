@@ -302,6 +302,32 @@ describe('test wallet init', () => {
     expect(() => wallet.getMintInfo()).toThrow();
   });
 
+  test('a cache missing the wallet pin does not block a subsequent loadMint', async () => {
+    const pin = dummyKeysetResp.keysets[0].id;
+    const wallet = new Wallet(mintUrl, { unit, keysetId: pin });
+    const usdOnly = { ...MINTCACHE.keychainCache, keysets: [MINTCACHE.keychainCache.keysets[1]] };
+
+    expect(() => wallet.loadMintFromCache(mintInfoResp, usdOnly)).toThrow(/not found/);
+    expect(() => wallet.getMintInfo()).toThrow('Mint info not initialized');
+    await wallet.loadMint();
+    expect(wallet.getKeyset().id).toBe(pin);
+  });
+
+  test('a rejected cache cannot supply keys to an initialized wallet', () => {
+    const active = dummyKeysetResp.keysets[0];
+    const pin = { ...active, id: '00aaaaaaaaaaaaaa', active: false };
+    const wallet = new Wallet(mintUrl, { keysetId: pin.id, strictCachedKeysets: true });
+    wallet.loadMintFromCache(mintInfoResp, { mintUrl, savedAt: 1, keysets: [pin, active] });
+    const prior = wallet.keyChain.cache;
+    const info = wallet.getMintInfo();
+    expect(wallet.keyChain.getKeyset(active.id).hasKeys).toBe(false);
+
+    const missingPin = KeyChain.mintToCacheDTO(mintUrl, [active], dummyKeysResp.keysets);
+    expect(() => wallet.loadMintFromCache(mintInfoResp, missingPin)).toThrow(/not found/);
+    expect(wallet.keyChain.cache).toEqual(prior);
+    expect(wallet.getMintInfo()).toBe(info);
+  });
+
   test('should initialize with preloaded mint info, keys, and keysets without fetching', async () => {
     const wallet = new Wallet(mintUrl, { unit });
     const cache = KeyChain.mintToCacheDTO(mintUrl, dummyKeysetResp.keysets, dummyKeysResp.keysets);

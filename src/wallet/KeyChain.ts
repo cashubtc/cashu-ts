@@ -204,6 +204,22 @@ export class KeyChain {
   }
 
   /**
+   * Let the wallet validate its pin before replacing the live keysets. Re-importing a previous
+   * cache on failure would carry keys forward from the rejected cache.
+   *
+   * @internal
+   */
+  _loadWalletCache(cache: KeyChainCache, validate: (candidate: KeyChain) => void): void {
+    const candidate = new KeyChain(this.mint, this.unit, this._logger);
+    candidate.keysets = this.keysets; // keep previously verified keys on a successful load
+    candidate.loadFromCache(cache);
+    validate(candidate);
+    this.keysets = candidate.keysets;
+    this.savedAt = candidate.savedAt;
+    this.generation++;
+  }
+
+  /**
    * Builds keychain from Mint Keyset and Keys data. Stores all units.
    *
    * @param allKeysets Keyset data from mint.getKeySets() API.
