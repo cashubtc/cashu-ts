@@ -66,7 +66,7 @@ describe('proof identity', () => {
     const w = wallet();
     const payload = PaymentRequest.decodePayload(request.encodePayload(mintUrl, proofs));
     for (const received of [proofs, payload.proofs]) {
-      expect(() => w.isPaymentRequestSatisfied(request, received)).toThrow(error);
+      expect(() => w.assertPaymentRequestSatisfied(request, received)).toThrow(error);
       await expect(w.prepareSwapToReceive(received, { requireDleq: true })).rejects.toThrow(error);
     }
     await expect(
@@ -78,7 +78,7 @@ describe('proof identity', () => {
     const proofs = [signedProof('\uD800')];
     const w = wallet();
     const error = /proof secret at index 0 must be well-formed UTF-16/i;
-    expect(() => w.isPaymentRequestSatisfied(request, proofs)).toThrow(error);
+    expect(() => w.assertPaymentRequestSatisfied(request, proofs)).toThrow(error);
     await expect(w.prepareSwapToReceive(proofs, { requireDleq: true })).rejects.toThrow(error);
   });
 
@@ -106,7 +106,7 @@ describe('proof identity', () => {
     });
     const proof = signedProof('same-secret');
     const proofs = [proof, { ...proof, id: otherId }];
-    expect(() => w.isPaymentRequestSatisfied(request, proofs)).toThrow(/duplicate proof/i);
+    expect(() => w.assertPaymentRequestSatisfied(request, proofs)).toThrow(/duplicate proof/i);
     await expect(w.prepareSwapToReceive(proofs, { requireDleq: true })).rejects.toThrow(
       /duplicate proof/i,
     );
@@ -115,7 +115,7 @@ describe('proof identity', () => {
   test('accepts distinct signed proofs with Unicode secrets', async () => {
     const proofs = [signedProof('\uFFFD'), signedProof('\uD83D\uDE00')];
     const w = wallet();
-    expect(w.isPaymentRequestSatisfied(request, proofs)).toBe(true);
+    expect(() => w.assertPaymentRequestSatisfied(request, proofs)).not.toThrow();
     const preview = await w.prepareSwapToReceive(proofs, { requireDleq: true });
     expect(preview.inputs).toEqual(proofs);
     expect(preview.amount.equals(2)).toBe(true);

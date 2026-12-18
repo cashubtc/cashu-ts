@@ -547,9 +547,11 @@ If you were already passing full `Proof` objects (the normal case — `wallet.ch
 
 ---
 
-## `isPaymentRequestSatisfied` now requires `secret` on every proof
+## `isPaymentRequestSatisfied` is now `assertPaymentRequestSatisfied`, and requires `secret` on every proof
 
-`Wallet.isPaymentRequestSatisfied` previously accepted `Array<Pick<Proof, 'id' | 'amount'>>`. v5 also requires `secret`: `Array<Pick<Proof, 'id' | 'amount' | 'secret'>>`.
+The check returned `false` only for an amount shortfall and threw for every other mismatch (wrong lock, a proof the payee cannot spend, a mint outside a strict list). It now throws for a shortfall too and returns nothing, under a name that says so. Replace `if (!wallet.isPaymentRequestSatisfied(...))` with a `try`/`catch` around `wallet.assertPaymentRequestSatisfied(...)`; the error says why.
+
+It previously accepted `Array<Pick<Proof, 'id' | 'amount'>>`. v5 also requires `secret`: `Array<Pick<Proof, 'id' | 'amount' | 'secret'>>`.
 
 A proof is bearer value redeemable once, and the mint keys spent state on `Y = hash_to_curve(secret)` (NUT-07), so two copies sharing a secret are one proof rather than two. The check now rejects duplicates before totalling, which it cannot do without the secret. Otherwise the same proof passed twice would count twice and a request could look settled on half the value.
 
@@ -560,7 +562,7 @@ A proof is bearer value redeemable once, and the mint keys spent state on `Y = h
 wallet.isPaymentRequestSatisfied(pr, [{ id: '00bd033559de27d0', amount: Amount.from(4) }]);
 
 // After
-wallet.isPaymentRequestSatisfied(pr, [
+wallet.assertPaymentRequestSatisfied(pr, [
   { id: '00bd033559de27d0', amount: Amount.from(4), secret: '…' },
 ]);
 ```
@@ -574,7 +576,7 @@ The expected amount and the payee key now share one trailing options object, and
 wallet.isPaymentRequestSatisfied(pr, proofs, 100, { privkeys: myPrivkey });
 
 // After
-wallet.isPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey: myPrivkey });
+wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey: myPrivkey });
 ```
 
 ---
@@ -913,7 +915,7 @@ Pre-v3 keysets refuse `leaves` and a `blindKeys` list (NUT-11 blinds all keys or
 
 ### Payment requests carry both encodings
 
-`PaymentRequestBuilder.lock()` accepts the same semantic forms (`CashuLockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { only: 'nutroot' })` writes `nutroot` alone and `lock(x, { only: 'p2pk' })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs `only`. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `isPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
+`PaymentRequestBuilder.lock()` accepts the same semantic forms (`CashuLockOptions` or a `LockBuilder`; wire `P2PKOptions` still target `nut10` alone) and writes both locking options, `nutroot` and the legacy `nut10`, so payers on either keyset family can pay; `lock(x, { only: 'nutroot' })` writes `nutroot` alone and `lock(x, { only: 'p2pk' })` writes `nut10` alone. A lock that an option cannot express throws, so a lock only one family takes (eg leaves, or extra tags) needs `only`. `sendToRequest` follows the option the wallet's keyset takes instead of refusing a request that carries both, and `assertPaymentRequestSatisfied` settles legacy proofs under `nut10` when both were published. `nutroot()` (which also accepts the semantic forms) remains the way to make a deliberately v3-only request.
 
 ### New in the semantic surface
 

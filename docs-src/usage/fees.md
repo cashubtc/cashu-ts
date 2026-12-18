@@ -11,15 +11,15 @@ Most flows need no fee arithmetic at all: pass `includeFees: true` to `send` (or
 
 ## Which helper, when
 
-| Question                                                       | Helper                                                   |
-| :------------------------------------------------------------- | :------------------------------------------------------- |
-| What will this send cost me, before I commit?                  | `wallet.ops.send(amount, proofs).prepare()` (see below)  |
-| What does it cost to spend these exact proofs?                 | `Wallet.getFeesForProofs(proofs)`                        |
-| What would N inputs of a keyset cost?                          | `Wallet.getFeesForKeyset(nInputs, keysetId)`             |
-| Receiver must net `amount`: what does the sender add on top?   | `Wallet.getFeesToInclude(amount, opts?)`                 |
-| What is the most this proof set can send or melt, after fees?  | `Wallet.maxSpendableAfterFees(proofs, feeReserve?)`      |
-| Payee: do these received proofs net a NUT-18 request?          | `Wallet.isPaymentRequestSatisfied(pr, proofs, options?)` |
-| Payer: what do I owe on a NUT-18 request, method fee included? | `PaymentRequest.amountToSend(mintUrl, methods)`          |
+| Question                                                       | Helper                                                       |
+| :------------------------------------------------------------- | :----------------------------------------------------------- |
+| What will this send cost me, before I commit?                  | `wallet.ops.send(amount, proofs).prepare()` (see below)      |
+| What does it cost to spend these exact proofs?                 | `Wallet.getFeesForProofs(proofs)`                            |
+| What would N inputs of a keyset cost?                          | `Wallet.getFeesForKeyset(nInputs, keysetId)`                 |
+| Receiver must net `amount`: what does the sender add on top?   | `Wallet.getFeesToInclude(amount, opts?)`                     |
+| What is the most this proof set can send or melt, after fees?  | `Wallet.maxSpendableAfterFees(proofs, feeReserve?)`          |
+| Payee: do these received proofs net a NUT-18 request?          | `Wallet.assertPaymentRequestSatisfied(pr, proofs, options?)` |
+| Payer: what do I owe on a NUT-18 request, method fee included? | `PaymentRequest.amountToSend(mintUrl, methods)`              |
 
 ## Previewing a send
 
@@ -89,7 +89,7 @@ const wallet = new Wallet(mintUrl, { unit: 'sat', denominationTarget: 1 });
 
 ## NUT-18 payment requests
 
-The payee checks that incoming proofs net the requested amount after the input fees they will cost to swap (`Wallet.isPaymentRequestSatisfied`); the payer totals the request amount plus the applicable method fee (`PaymentRequest.amountToSend`). Both are covered in [Payment Requests](./payment_requests.md).
+The payee checks that incoming proofs net the requested amount after the input fees they will cost to swap (`Wallet.assertPaymentRequestSatisfied`); the payer totals the request amount plus the applicable method fee (`PaymentRequest.amountToSend`). Both are covered in [Payment Requests](./payment_requests.md).
 
 ## Related docs
 

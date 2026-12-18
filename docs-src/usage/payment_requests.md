@@ -9,7 +9,7 @@ Two encodings are supported and both decode through the same API:
 - `creqA…`: CBOR + base64url ([NUT-18][nut18])
 - `CREQB1…`: TLV + Bech32m, QR-friendly (uppercase alphanumeric, so QR encoders use the dense alphanumeric mode) ([NUT-26][nut26])
 
-The shortest path is three calls: `decodePaymentRequest` → `wallet.ops.sendToRequest` on the payer side, and `wallet.isPaymentRequestSatisfied` on the payee side. Everything else on this page is either request authoring or [manual control](#manual-control) for when you need to unpack the rules yourself.
+The shortest path is three calls: `decodePaymentRequest` → `wallet.ops.sendToRequest` on the payer side, and `wallet.assertPaymentRequestSatisfied` on the payee side. Everything else on this page is either request authoring or [manual control](#manual-control) for when you need to unpack the rules yourself.
 
 ## Paying a request (payer side)
 
@@ -148,12 +148,11 @@ The requested amount is what the payee must **net**, so check incoming proofs ag
 
 ```typescript
 try {
-  if (!wallet.isPaymentRequestSatisfied(pr, payload.proofs)) {
-    // Underpaid: sum(proofs) - inputFees < amount + mf. Ignore or refund.
-  }
-} catch {
-  // This mint cannot settle the request (wrong unit, outside a strict mint
-  // list, or no melt method the request accepts), or a proof does not carry
+  wallet.assertPaymentRequestSatisfied(pr, payload.proofs);
+} catch (e) {
+  // The error says why: underpaid (sum(proofs) - inputFees < amount + mf),
+  // this mint cannot settle the request (wrong unit, outside a strict mint
+  // list, or no melt method the request accepts), a proof does not carry
   // the requested lock, or you cannot spend it. Ignore or refund.
 }
 ```
@@ -163,7 +162,7 @@ For an amountless request, pass the amount you expected as `{ expectedAmount }`.
 A **locked** request needs `{ privkey }`: the private key it locks to. The check then also confirms each proof carries the lock you asked for. For a nutroot request that means an ECDH trial-match against your static key, `K = P_receiver + r0*G` (NUT-28), which is why the key is needed and why no observer can stand in for it. A nutroot request that keys anything to you, the receiver key or a blind-me leaf key, throws without it:
 
 ```typescript
-wallet.isPaymentRequestSatisfied(pr, payload.proofs, { privkey: myPrivkey });
+wallet.assertPaymentRequestSatisfied(pr, payload.proofs, { privkey: myPrivkey });
 ```
 
 What the check covers:

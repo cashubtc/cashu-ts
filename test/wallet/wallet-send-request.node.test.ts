@@ -77,7 +77,7 @@ describe('sendToRequest with legacy inputs', () => {
     expect(keep).toEqual([]);
     expect(send).toHaveLength(1);
     expect(send[0].secret).not.toBe(input.secret);
-    expect(wallet.isPaymentRequestSatisfied(request, send)).toBe(true);
+    expect(() => wallet.assertPaymentRequestSatisfied(request, send)).not.toThrow();
     const verified = await verifyReceivedProofs(send, () => ({ id, keys }), { requireDleq: true });
     expect(verified.invalid).toEqual([]);
     expect(verified.valid).toEqual(send);
@@ -91,7 +91,7 @@ describe('sendToRequest with legacy inputs', () => {
 
     expect(send).toEqual([input]);
     expect(swap).not.toHaveBeenCalled();
-    expect(wallet.isPaymentRequestSatisfied(request, send)).toBe(true);
+    expect(() => wallet.assertPaymentRequestSatisfied(request, send)).not.toThrow();
   });
 
   test('does not swap because an unselected input is locked', async () => {
