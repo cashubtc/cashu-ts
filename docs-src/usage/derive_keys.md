@@ -106,8 +106,8 @@ On a v3 keyset a proof's own keys derive from the seed and the proof counter ([N
 
 | Export                                                             | What it gives you                                                                       |
 | :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
-| `deriveLeafKey(seed, keysetId, counter, index)`                    | A leaf key the seed owns, for a tree you build (type `0x03`).                           |
-| `deriveNumsOffset(seed, keysetId, counter)`                        | The offset `u` of a script-only secret (type `0x02`), as `buildNutrootSecret` takes it. |
+| `deriveNutrootLeafKey(seed, keysetId, counter, index)`             | A leaf key the seed owns, for a tree you build (type `0x03`).                           |
+| `deriveNutrootNumsOffset(seed, keysetId, counter)`                 | The offset `u` of a script-only secret (type `0x02`), as `buildNutrootSecret` takes it. |
 | `recoverNutrootLeafKeys(seed, keysetId, counter, keysHex)`         | The private keys behind the leaf keys of a tree that this seed derived at that counter. |
 | `recoverNutrootSecretKeys(seed, keysetId, secretsHex, maxCounter)` | The private keys behind plain v3 secrets, scanning counters `0` to `maxCounter`.        |
 

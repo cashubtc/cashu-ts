@@ -134,7 +134,7 @@ Pass `outputDataCreator` when you need to replace the default output generation 
 
 `OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and locked behavior.
 
-A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
+A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedNutrootSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
 
 > [!CAUTION]
 > The only officially supported and maintained `OutputDataCreator` is the default Noble Curves based implementation exposed by `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, but their compatibility and maintenance are the integrator's responsibility.
@@ -175,13 +175,13 @@ const wallet = new Wallet('http://localhost:3338', {
 await wallet.loadMint();
 ```
 
-The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)`, used by `checkProofsStates` and NUT-17 subscriptions. A restore scan hashes every counter it visits, and on BLS keysets the pure JS hash dominates that cost, so a WASM or native implementation is worth plugging in there. The keyset id selects the curve: v3 (`02...`) ids are BLS12-381 G1, all others secp256k1. Hash the secret string as UTF-8 and return the compressed point as hex; `hashToCurveHex` is the default and can serve the curve you are not replacing.
+The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)`, used by `checkProofsStates` and NUT-17 subscriptions. A restore scan hashes every counter it visits, and on BLS keysets the pure JS hash dominates that cost, so a WASM or native implementation is worth plugging in there. The keyset id selects the curve: v3 (`02...`) ids are BLS12-381 G1, all others secp256k1. Hash the secret string as UTF-8 and return the compressed point as hex; `hashToCurveHexForKeyset` is the default and can serve the curve you are not replacing.
 
 ```typescript
 const wallet = new Wallet('http://localhost:3338', {
   hashToCurve: (secret, keysetId) =>
     isBlsKeyset(keysetId)
       ? fastBlsHashToCurveHex(hexToBytes(secret)) // a v3 secret is a point: hash its 33 bytes
-      : hashToCurveHex(secret, keysetId),
+      : hashToCurveHexForKeyset(secret, keysetId),
 });
 ```

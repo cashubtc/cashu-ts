@@ -16,8 +16,8 @@ import {
   createBip32KeyPairDeriver,
   createSecretAndBlindingFactorDeriver,
   deriveBip32KeyPair,
-  deriveLeafKey,
-  deriveNumsOffset,
+  deriveNutrootLeafKey,
+  deriveNutrootNumsOffset,
   deriveQuoteLockKey,
   recoverNutrootLeafKeys,
 } from '../../src/crypto/NUT13';
@@ -254,10 +254,10 @@ describe('v3 (BLS) derivation', () => {
     const vseed = hexToBytes(nut13Vectors.seed_hex);
     const id = nut13Vectors.keyset_id;
     for (const output of nut13Vectors.outputs) {
-      expect(deriveNumsOffset(vseed, id, output.counter)).toBe(output.nums_offset);
+      expect(deriveNutrootNumsOffset(vseed, id, output.counter)).toBe(output.nums_offset);
     }
     for (const leaf of nut13Vectors.leaf_keys) {
-      const key = deriveLeafKey(vseed, id, leaf.counter, leaf.index);
+      const key = deriveNutrootLeafKey(vseed, id, leaf.counter, leaf.index);
       expect(key.privkey).toBe(leaf.privkey);
       expect(key.pubkey).toBe(leaf.pubkey);
     }
@@ -274,17 +274,17 @@ describe('v3 (BLS) derivation', () => {
     const derived = [
       bytesToHex(deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).secretKey as Uint8Array),
       bytesToHex(deriveSecretAndBlindingFactor(seed, v3KeysetId, 4).blindingFactor),
-      deriveNumsOffset(seed, v3KeysetId, 4),
-      deriveLeafKey(seed, v3KeysetId, 4, 0).privkey,
+      deriveNutrootNumsOffset(seed, v3KeysetId, 4),
+      deriveNutrootLeafKey(seed, v3KeysetId, 4, 0).privkey,
       deriveQuoteLockKey(seed, MINT_PUBKEY, 4).privkey,
     ];
     expect(new Set(derived).size).toBe(derived.length);
     // The leaf index is in the message, not just the caller's bookkeeping.
-    expect(deriveLeafKey(seed, v3KeysetId, 4, 1).privkey).not.toBe(derived[3]);
+    expect(deriveNutrootLeafKey(seed, v3KeysetId, 4, 1).privkey).not.toBe(derived[3]);
   });
 
   test('leaf keys recover by value, whatever the tree order', () => {
-    const own = [0, 1, 2].map((i) => deriveLeafKey(seed, v3KeysetId, 9, i));
+    const own = [0, 1, 2].map((i) => deriveNutrootLeafKey(seed, v3KeysetId, 9, i));
     const ownPubs = own.map((k) => k.pubkey);
     const foreign = '02'.padEnd(66, 'a');
     // Shuffled, and mixed with a key the wallet does not own: position tells you nothing.
@@ -299,14 +299,14 @@ describe('v3 (BLS) derivation', () => {
 
   test('the new types are v3 only', () => {
     const v2KeysetId = '01abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567';
-    expect(() => deriveNumsOffset(seed, v2KeysetId, 0)).toThrow(/v3 keyset/);
+    expect(() => deriveNutrootNumsOffset(seed, v2KeysetId, 0)).toThrow(/v3 keyset/);
     // A short v3 keyset id is still a v3 keyset, but not a derivation scope (NUT-13).
     const shortId = v3KeysetId.slice(0, 16);
     expect(() => deriveSecretAndBlindingFactor(seed, shortId, 0)).toThrow(/33 bytes/);
-    expect(() => deriveNumsOffset(seed, shortId, 0)).toThrow(/33 bytes/);
-    expect(() => deriveLeafKey(seed, shortId, 0, 0)).toThrow(/33 bytes/);
-    expect(() => deriveLeafKey(seed, v2KeysetId, 0, 0)).toThrow(/v3 keyset/);
-    expect(() => deriveLeafKey(seed, v3KeysetId, 0, -1)).toThrow(/index/);
+    expect(() => deriveNutrootNumsOffset(seed, shortId, 0)).toThrow(/33 bytes/);
+    expect(() => deriveNutrootLeafKey(seed, shortId, 0, 0)).toThrow(/33 bytes/);
+    expect(() => deriveNutrootLeafKey(seed, v2KeysetId, 0, 0)).toThrow(/v3 keyset/);
+    expect(() => deriveNutrootLeafKey(seed, v3KeysetId, 0, -1)).toThrow(/index/);
   });
 
   test('framing is v3 only: the deployed v2 message is byte-for-byte unchanged', () => {
@@ -399,8 +399,8 @@ describe('seed length', () => {
       expect(() => deriveBip32KeyPair(seed, 'P2PK', 0)).toThrow(bad);
       expect(() => createBip32KeyPairDeriver(seed, 'QuoteLock')).toThrow(bad);
       expect(() => deriveQuoteLockKey(seed, MINT_PUBKEY, 0)).toThrow(bad);
-      expect(() => deriveNumsOffset(seed, v3KeysetId, 0)).toThrow(bad);
-      expect(() => deriveLeafKey(seed, v3KeysetId, 0, 0)).toThrow(bad);
+      expect(() => deriveNutrootNumsOffset(seed, v3KeysetId, 0)).toThrow(bad);
+      expect(() => deriveNutrootLeafKey(seed, v3KeysetId, 0, 0)).toThrow(bad);
       expect(() => recoverNutrootLeafKeys(seed, v3KeysetId, 0, ['02'.padEnd(66, 'a')])).toThrow(
         bad,
       );

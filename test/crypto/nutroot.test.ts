@@ -11,7 +11,7 @@ import {
   buildScriptPathWitness,
   buildNutrootSecret,
   countLeafSigners,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   enumerateLeafKeySlots,
   keyTrialCache,
   recoverLeafKeySecretKeys,
@@ -201,7 +201,7 @@ describe('commit leaf (vectors)', () => {
     const bobPriv = '0000000000000000000000000000000000000000000000000000000000000007';
     const bobPub = bytesToHex(secp256k1.getPublicKey(hexToBytes(bobPriv), true));
     const leaves: NutrootLeaf[] = [commit, { type: 'threshold', n: 1, keys: [bobPub] }];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -213,7 +213,7 @@ describe('commit leaf (vectors)', () => {
     const option = { receiverKey: carolPub, leaves, blindKeys: [bobPub] };
     const si = { E: out.spendInfo.E, K: out.spendInfo.K, tree: out.spendInfo.tree };
     expect(() => verifyNutrootRequestTree(option, si)).not.toThrow();
-    const other = deriveReceiverKeyedSecret(
+    const other = deriveReceiverKeyedNutrootSecret(
       {
         receiverKey: carolPub,
         leaves: [{ type: 'commit', hash: 'ee'.repeat(32) }, leaves[1]],
@@ -920,7 +920,7 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
   })();
 
   test('sender derivation reproduces the 6.1 locked secret, E and tree', () => {
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       {
         receiverKey: vRefund.carol_pub,
         leaves: [
@@ -935,7 +935,7 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
   });
 
   test('bare receiver-keyed secret is the internal key K', () => {
-    const out = deriveReceiverKeyedSecret({ receiverKey: vRefund.carol_pub }, eBytes);
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: vRefund.carol_pub }, eBytes);
     expect(out.secret).toBe(vRefund.internal_key);
     expect(out.spendInfo.tree).toBeUndefined();
   });
@@ -947,7 +947,10 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
     // The NUMS base is offset, not ECDH-blinded (NUT-10): nobody holds its scalar for the
     // receiver's half of the DH. Uniqueness comes from u, so the tree travels unchanged, and with
     // nothing blinded there is no ephemeral at all (NUT-18).
-    const out = deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [...leaves] });
+    const out = deriveReceiverKeyedNutrootSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [...leaves],
+    });
     expect(out.spendInfo.E).toBeUndefined();
     expect(out.spendInfo.K).not.toBe(NUTROOT_NUMS_KEY);
     expect(bytesToHex(numsOffsetKey(hexToBytes(out.spendInfo.u!)))).toBe(out.spendInfo.K);
@@ -960,15 +963,18 @@ describe('receiver-keyed derivation (NUT-28, vectors 6.1)', () => {
       }),
     ).not.toThrow();
     // Same tree, different proof: u is what makes the secret fresh.
-    const again = deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [...leaves] });
+    const again = deriveReceiverKeyedNutrootSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: [...leaves],
+    });
     expect(again.secret).not.toBe(out.secret);
     // Leaves are still required: with no key path, nothing else could spend the proof.
-    expect(() => deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY }, eBytes)).toThrow(
-      /requires a spendable leaf/,
-    );
+    expect(() =>
+      deriveReceiverKeyedNutrootSecret({ receiverKey: NUTROOT_NUMS_KEY }, eBytes),
+    ).toThrow(/requires a spendable leaf/);
     // A commit leaf is no spend path, so a tree of only those is refused too (NUT-18).
     expect(() =>
-      deriveReceiverKeyedSecret({
+      deriveReceiverKeyedNutrootSecret({
         receiverKey: NUTROOT_NUMS_KEY,
         leaves: [{ type: 'commit', hash: '11'.repeat(32) }],
       }),
@@ -1193,8 +1199,8 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
       { type: 'threshold', n: 2, keys: [carolPub, alicePub] },
       { type: 'after', n: 1, keys: [bobPub], time: vRefund.refund_time },
     ];
-    const verbatim = deriveReceiverKeyedSecret({ receiverKey: carolPub, leaves }, eBytes);
-    const blinded = deriveReceiverKeyedSecret(
+    const verbatim = deriveReceiverKeyedNutrootSecret({ receiverKey: carolPub, leaves }, eBytes);
+    const blinded = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1217,7 +1223,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
       { type: 'threshold', n: 1, keys: [bobPub] },
       { type: 'after', n: 1, keys: [bobPub], time: vRefund.refund_time },
     ];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1242,7 +1248,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
       { type: 'threshold', n: 2, keys: [carolPub, alicePub] },
       { type: 'after', n: 1, keys: [bobPub], time: vRefund.refund_time },
     ];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub, alicePub] },
       eBytes,
     );
@@ -1272,7 +1278,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
 
   test('a stranger key matches nothing, and neither does the right key at the wrong slot', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1294,7 +1300,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
 
   test('an unusable ephemeral or private key holds no blinded slot', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1306,7 +1312,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
 
   test('every slot shares one ECDH per key and ephemeral', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1329,7 +1335,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
 
   test('a repeated receiver-keyed trial is worked out once', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
-    const out = deriveReceiverKeyedSecret({ receiverKey: carolPub, leaves }, eBytes);
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: carolPub, leaves }, eBytes);
     const cache = keyTrialCache();
     const { receiverTrial } = cache;
     let runs = 0;
@@ -1349,11 +1355,11 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
   test('a cache shared across proofs and keys changes no result', () => {
     const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
     const other = new Uint8Array(32).fill(7);
-    const a = deriveReceiverKeyedSecret(
+    const a = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
-    const b = deriveReceiverKeyedSecret(
+    const b = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       other,
     );
@@ -1388,7 +1394,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
       { type: 'threshold', n: 2, keys: [carolPub, alicePub] },
       { type: 'after', n: 1, keys: [bobPub], time: vRefund.refund_time },
     ];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [bobPub] },
       eBytes,
     );
@@ -1408,7 +1414,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
 
   test('a blind-me key that is nowhere in the tree is an error, not a silent no-op', () => {
     expect(() =>
-      deriveReceiverKeyedSecret(
+      deriveReceiverKeyedNutrootSecret(
         {
           receiverKey: carolPub,
           leaves: [{ type: 'threshold', n: 1, keys: [bobPub] }],
@@ -1423,7 +1429,7 @@ describe('leaf-key blinding: the positional slot map (NUT-28)', () => {
     const leaves: NutrootLeaf[] = [
       { type: 'after', n: 1, keys: [alicePub], time: vRefund.refund_time },
     ];
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: carolPub, leaves, blindKeys: [alicePub] },
       eBytes,
     );
@@ -1492,7 +1498,7 @@ describe('leaf key recovery does not depend on the transmitted tree order', () =
       { type: 'after', n: 1, keys: [pub(4)], time: 1755561600 },
       { type: 'hashlock', n: 1, keys: [pub(5)], hash: 'a1'.repeat(32) },
     ];
-    const sent = deriveReceiverKeyedSecret({
+    const sent = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(9),
       leaves,
       blindKeys: [pub(3), pub(4), pub(5)],
@@ -1533,7 +1539,7 @@ describe('leaf key recovery does not depend on the transmitted tree order', () =
       { type: 'threshold', n: 1, keys: [pub(3)] },
       { type: 'after', n: 1, keys: [pub(4)], time: 1755561600 },
     ];
-    const sent = deriveReceiverKeyedSecret({
+    const sent = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(9),
       leaves,
       blindKeys: [pub(3), pub(4)],
@@ -1558,7 +1564,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
     blindKeys: [vRefund.carol_pub],
   };
   const derive = () =>
-    deriveReceiverKeyedSecret(
+    deriveReceiverKeyedNutrootSecret(
       { receiverKey: vRefund.carol_pub, leaves: reqLeaves, blindKeys: [vRefund.carol_pub] },
       eBytes,
     );
@@ -1679,7 +1685,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
   });
 
   test('a verbatim key where blind-me was tagged rejects', () => {
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: vRefund.carol_pub, leaves: reqLeaves },
       eBytes,
     );
@@ -1748,7 +1754,10 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
     // No blind-me tag: the offset supplies uniqueness, the requested tree comes back unchanged,
     // and no ephemeral travels (NUT-18: E is present iff it blinded something).
     const numsOpt = { receiverKey: NUTROOT_NUMS_KEY, leaves: reqLeaves };
-    const out = deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: reqLeaves });
+    const out = deriveReceiverKeyedNutrootSecret({
+      receiverKey: NUTROOT_NUMS_KEY,
+      leaves: reqLeaves,
+    });
     expect(() =>
       verifyNutrootRequestTree(numsOpt, {
         K: out.spendInfo.K,
@@ -1793,7 +1802,7 @@ describe('verifyNutrootRequestTree (NUT-18 exact match)', () => {
       leaves: reqLeaves,
       blindKeys: [vRefund.alice_refund_pub],
     };
-    const out = deriveReceiverKeyedSecret(
+    const out = deriveReceiverKeyedNutrootSecret(
       { receiverKey: NUTROOT_NUMS_KEY, leaves: reqLeaves, blindKeys: [vRefund.alice_refund_pub] },
       eBytes,
     );
@@ -1954,7 +1963,7 @@ describe('validation fails closed (constructor and verifier guards)', () => {
   });
 
   test('verifyNutrootSpendInfo checks a receiver-keyed disclosure reconstructs the secret', () => {
-    const keyed = deriveReceiverKeyedSecret({
+    const keyed = deriveReceiverKeyedNutrootSecret({
       receiverKey: P1,
       leaves: [{ type: 'threshold', n: 1, keys: [P2] }],
     });
@@ -1984,7 +1993,7 @@ describe('validation fails closed (constructor and verifier guards)', () => {
   });
 
   test('verifyNutrootSpendInfo checks a K disclosed beside E when no tree is sent', () => {
-    const bare = deriveReceiverKeyedSecret({ receiverKey: P1 });
+    const bare = deriveReceiverKeyedNutrootSecret({ receiverKey: P1 });
     const E = bare.spendInfo.E;
     // A bare receiver-keyed secret is its internal key.
     expect(() => verifyNutrootSpendInfo(bare.secret, { E, K: bare.secret })).not.toThrow();
@@ -1998,7 +2007,7 @@ describe('validation fails closed (constructor and verifier guards)', () => {
   });
 
   test('verifyNutrootRequestTree rejects malformed ephemerals, offsets and phantom trees', () => {
-    const keyed = deriveReceiverKeyedSecret({ receiverKey: P1 });
+    const keyed = deriveReceiverKeyedNutrootSecret({ receiverKey: P1 });
     expect(() => verifyNutrootRequestTree({ receiverKey: P1 }, { E: 'zz' })).toThrow(
       /33-byte point/,
     );

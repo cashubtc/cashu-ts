@@ -11,7 +11,7 @@ import {
   schnorrVerifyDigest,
   findSigningKey,
   signP2PKProofs as cryptoSignP2PKProofs,
-  hashToCurveHex,
+  hashToCurveHexForKeyset,
   assertSpendableVersion,
   isBlsKeyset,
   MAX_SUPPORTED_KEYSET_VERSION_BYTE,
@@ -343,9 +343,9 @@ class Wallet {
    *   `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, and
    *   compatibility and maintenance are the integrator's responsibility.
    * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
-   *   `hashToCurveHex` does: hash the secret string as UTF-8, except a v3 secret, which is a point
-   *   in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids are
-   *   BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
+   *   `hashToCurveHexForKeyset` does: hash the secret string as UTF-8, except a v3 secret, which is
+   *   a point in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids
+   *   are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
    *   restore scan hashes every counter it visits, and the pure JS BLS hash dominates that cost.
    *   Same support terms as `outputDataCreator`.
    * @param options.requireSigDleq Fail mint/swap/melt responses when the mint advertises NUT-12
@@ -405,7 +405,7 @@ class Wallet {
         `outputDataCreator must implement ${method}; see the v5 migration guide`,
       );
     }
-    this._hashToCurve = options?.hashToCurve ?? hashToCurveHex;
+    this._hashToCurve = options?.hashToCurve ?? hashToCurveHexForKeyset;
     this.mint =
       typeof mint === 'string'
         ? new Mint(mint, {

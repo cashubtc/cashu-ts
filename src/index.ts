@@ -164,7 +164,7 @@ export {
   pointFromHexAuto,
   pointToHex,
   isBlsKeyset,
-  hashToCurveHex,
+  hashToCurveHexForKeyset,
   getKeysetIdInt,
 } from './crypto/curves';
 export {
@@ -227,8 +227,8 @@ export {
   deriveSecretAndBlindingFactor,
   deriveBip32KeyPair,
   createBip32KeyPairDeriver,
-  deriveNumsOffset,
-  deriveLeafKey,
+  deriveNutrootNumsOffset,
+  deriveNutrootLeafKey,
   deriveQuoteLockKey,
   recoverNutrootLeafKeys,
   recoverNutrootSecretKeys,
@@ -378,7 +378,7 @@ export {
 } from './model/ScriptPath';
 export {
   buildNutrootSecret,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   verifyNutrootSpendInfo,
   parseNutrootLeaf,
   parseNutrootLeafHex,
@@ -386,7 +386,7 @@ export {
   serializeNutrootLeafHex,
   nutrootScriptDigest,
   NUTROOT_LEAF_TYPE,
-  isConditionLeaf,
+  isNutrootConditionLeaf,
   NUTROOT_NUMS_KEY,
   type NutrootLeaf,
   type NutrootUnknownLeaf,

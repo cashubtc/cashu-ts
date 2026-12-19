@@ -4,7 +4,7 @@ import { bech32 } from '@scure/base';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Amount, CheckStateEnum, CTSError, HttpResponseError } from '../../src';
-import { hashToCurve, hashToCurveBls, hashToCurveHex } from '../../src/crypto';
+import { hashToCurve, hashToCurveBls, hashToCurveHexForKeyset } from '../../src/crypto';
 import type { Proof } from '../../src/model/types';
 import type { KeyChainCache } from '../../src/model/types/keyset';
 import { type OperationCounters } from '../../src/wallet';
@@ -117,7 +117,7 @@ class MockMint {
 }
 
 // Wallet.computeY stand-in: the default hash, since no test overrides the hook here.
-const computeY = hashToCurveHex;
+const computeY = hashToCurveHexForKeyset;
 
 /**
  * Only what WalletEvents touches.
