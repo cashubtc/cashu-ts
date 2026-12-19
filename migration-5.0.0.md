@@ -2,6 +2,8 @@
 
 ⚠️ Upgrading to version 5.0.0 will come with breaking changes! Please follow the migration guide for a smooth transition to the new version.
 
+**TIP**: If you use a coding agent, point it to `migration-5.0.0.SKILL.md`: it covers the changes the compiler cannot catch.
+
 ---
 
 ## ⚠️ READ THIS FIRST: two changes that can cost funds ⚠️
