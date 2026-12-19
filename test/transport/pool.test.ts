@@ -17,6 +17,16 @@ describe('runPool', () => {
     expect(peak).toBe(2);
   });
 
+  test('reports the failure that stopped claims even if an earlier worker fails later', async () => {
+    const first = new Error('first');
+    const pool = runPool([0, 1, 2], 2, async (item) => {
+      if (item === 1) throw first;
+      await Promise.resolve();
+      throw new Error('later');
+    });
+    await expect(pool).rejects.toBe(first);
+  });
+
   test('a failure stops new claims and settles in-flight work before rejecting', async () => {
     const claimed: number[] = [];
     let inFlight = 0;

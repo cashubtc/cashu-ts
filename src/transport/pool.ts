@@ -25,6 +25,7 @@ export async function runPool<T, R>(
   const results = new Array<R>(items.length);
   // Shared cursor: index of the next unclaimed item.
   let next = 0;
+  let failure: { reason: unknown } | undefined;
   // Spawn up to `limit` workers, each an immediately-invoked async loop.
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     // `next++` reads-then-bumps in one synchronous step, so every index is claimed exactly
@@ -36,13 +37,14 @@ export async function runPool<T, R>(
       } catch (e) {
         // Poison the cursor so no worker claims another item after a failure.
         next = items.length;
-        throw e;
+        // Workers finish out of order. Keep the error that stopped the pool, even if falsy.
+        failure ??= { reason: e };
+        return;
       }
     }
   });
   // Settle every worker before rejecting, so a rejection never leaves requests in flight.
-  const settled = await Promise.allSettled(workers);
-  const failed = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
-  if (failed) throw failed.reason;
+  await Promise.all(workers);
+  if (failure) throw failure.reason;
   return results;
 }
