@@ -391,6 +391,8 @@ export class WalletEvents {
       mode('websocket');
     });
 
+    // onMode can abort synchronously, before the first poll starts.
+    const cancel = this.withAbort(opts?.signal, () => all.abort());
     if (this._pushes(kind)) {
       grace = setTimeout(
         startPolling,
@@ -406,7 +408,7 @@ export class WalletEvents {
     } else {
       startPolling();
     }
-    return this.withAbort(opts?.signal, () => all.abort());
+    return cancel;
   }
 
   // One request at a time: a burst is what trips a rate limit, and the first refusal ends the poll
