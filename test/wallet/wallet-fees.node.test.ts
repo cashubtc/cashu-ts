@@ -16,7 +16,7 @@ import {
 import { deriveKeysetId } from '../../src/utils';
 import { PUBKEYS } from '../consts';
 
-import { mint, unit, mintUrl, useTestServer, dummyKeysetResp } from './_setup';
+import { mint, unit, mintUrl, mintInfoResp, useTestServer, dummyKeysetResp } from './_setup';
 
 // Full power-of-two denomination set, a realistic set for fee convergence. A v0 keyset id hashes
 // only the pubkeys (not the fee), so one id is valid for any advertised fee.
@@ -340,6 +340,47 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
 
     expect(() => wallet.assertPaymentRequestSatisfied(pr, [proof])).not.toThrow();
     expect(verifyHTLCSpendingConditions(proof).success).toBe(true);
+  });
+
+  test('a nut10 request settles only on a mint that supports its lock kind', async () => {
+    const carol = pub(1);
+    const hash = 'ec4916dd28fc4c10d78e287ca5d9cc51ee1ae73cbfde08c6b37324cbfaac8bc5';
+    const p2pk = new PaymentRequest({
+      id: 'p2pk',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'P2PK', data: carol },
+    });
+    const htlc = new PaymentRequest({
+      id: 'htlc',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'HTLC', data: hash },
+    });
+    const p2pkProofs = lockedProofs([100], createP2PKsecret(carol));
+    const htlcProofs = lockedProofs([100], JSON.stringify(['HTLC', { nonce: 'ab', data: hash }]));
+    const walletWith = async (nuts: Record<string, unknown>) => {
+      server.use(
+        http.get(mintUrl + '/v1/info', () =>
+          HttpResponse.json({ ...mintInfoResp, nuts: { ...mintInfoResp.nuts, ...nuts } }),
+        ),
+      );
+      // A fresh Mint: the shared fixture caches its info.
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      return wallet;
+    };
+
+    const no11 = await walletWith({ '11': { supported: false } });
+    expect(() => no11.assertPaymentRequestSatisfied(p2pk, p2pkProofs)).toThrow(/NUT-11/);
+    expect(() => no11.assertPaymentRequestSatisfied(htlc, htlcProofs)).toThrow(/NUT-11/);
+
+    const no14 = await walletWith({ '14': { supported: false } });
+    expect(() => no14.assertPaymentRequestSatisfied(p2pk, p2pkProofs)).not.toThrow();
+    expect(() => no14.assertPaymentRequestSatisfied(htlc, htlcProofs)).toThrow(/NUT-14/);
+
+    const both = await walletWith({});
+    expect(() => both.assertPaymentRequestSatisfied(htlc, htlcProofs)).not.toThrow();
   });
 
   test('enforces the net-of-input-fees formula (NUT-18)', async () => {
