@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.0.0](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.16...v5.0.0) (2026-12-19)
+
+
+### Features
+
+* **transport:** accept a request limiter per mint instance ([#1759](https://github.com/cashubtc/cashu-ts/issues/1759)) ([15e9b72](https://github.com/cashubtc/cashu-ts/commit/15e9b72450836d7385030880a5c7e40eaef1a722))
+
 ## [5.0.0-rc.16](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.15...v5.0.0-rc.16) (2026-12-19)
 
 
