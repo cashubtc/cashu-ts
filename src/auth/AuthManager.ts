@@ -211,6 +211,9 @@ export class AuthManager implements AuthProvider {
   /**
    * Ensure a valid CAT is available (refresh if expiring soon). Returns a token safe to send right
    * now, or undefined if unobtainable.
+   *
+   * @remarks
+   * Resolves undefined if the session changes while it waits (setCAT, attachOIDC or a sign-in).
    */
   async ensureCAT(minValidSecs?: number): Promise<string | undefined> {
     if (this.validForAtLeast(minValidSecs)) {
@@ -242,6 +245,8 @@ export class AuthManager implements AuthProvider {
     } finally {
       if (this.inflightRefresh === refresh) this.inflightRefresh = undefined;
     }
+    // A caller that waited through a session change must not receive the new session's token.
+    if (refresh.session !== this.sessionGeneration) return undefined;
     return this.validForAtLeast(0) ? this.tokens.accessToken : undefined;
   }
 
