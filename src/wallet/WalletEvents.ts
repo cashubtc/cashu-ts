@@ -448,8 +448,10 @@ export class WalletEvents {
         if (signal.aborted) return;
         if (++failures >= POLL_FAILURE_LIMIT) throw normalizeError(e);
       }
-      if (signal.aborted) return;
-      for (const item of changed) safeCallback(cb, item, this.wallet.logger);
+      for (const item of changed) {
+        if (signal.aborted) return;
+        safeCallback(cb, item, this.wallet.logger);
+      }
       // A failed poll is often a rate limit, so back off before the next one
       await sleep(pollMs * 2 ** failures, signal);
     }

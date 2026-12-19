@@ -1049,6 +1049,21 @@ describe('WalletEvents', () => {
       vi.useRealTimers();
     });
 
+    it('stops delivering a poll when the first update aborts the watch', async () => {
+      vi.useFakeTimers();
+      mock.getMintInfo.mockReturnValue(nut17([]));
+      mock.checkMeltQuote.mockImplementation(async (_method, quote) => ({
+        quote,
+        state: 'UNPAID',
+      }));
+      const ac = new AbortController();
+      const cb = vi.fn(() => ac.abort());
+      await events.meltQuoteUpdates(['a', 'b'], cb, vi.fn(), { pollMs: 10, signal: ac.signal });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mock.checkMeltQuote).toHaveBeenCalledTimes(2);
+      expect(cb).toHaveBeenCalledTimes(1);
+    });
+
     it('an abort on the last allowed failure ends the poll without an error', async () => {
       vi.useFakeTimers();
       mock.getMintInfo.mockReturnValue(nut17([]));
