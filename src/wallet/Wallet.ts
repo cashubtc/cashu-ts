@@ -4406,8 +4406,8 @@ class Wallet {
    * to pay a Lightning invoice.
    *
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param options.amountMsat Amount in millisatoshis for an amountless invoice. Must be omitted
-   *   for an invoice that already encodes an amount.
+   * @param options.amountMsat Amount in millisatoshis. Required for an amountless invoice, which
+   *   needs a mint that supports amountless melts. Omit it for an invoice that encodes an amount.
    * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
@@ -4430,12 +4430,16 @@ class Wallet {
     }
 
     const supportsAmountless = this._mintInfo?.supportsAmountless?.('bolt11', this._unit) ?? false;
+    this.failIf(
+      normalizedAmountMsat !== undefined && !supportsAmountless,
+      `Mint does not support amountless bolt11 melts for unit '${this._unit}'`,
+    );
 
     const meltQuotePayload: MeltQuoteBolt11Request = {
       unit: this._unit,
       request: invoice,
 
-      ...(supportsAmountless && normalizedAmountMsat !== undefined
+      ...(normalizedAmountMsat !== undefined
         ? {
             options: {
               amountless: {

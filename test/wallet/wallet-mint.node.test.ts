@@ -3084,7 +3084,7 @@ describe('generic mint/melt methods', () => {
             state: MeltQuoteState.UNPAID,
             expiry: 3600,
             payment_preimage: null,
-            request: 'lnbc100...',
+            request: 'lnbc100n1...',
           }),
         ),
       );
@@ -3093,14 +3093,14 @@ describe('generic mint/melt methods', () => {
 
       // Use the generic method with bolt11 — should auto-apply bolt normalization
       const quote = await wallet.createMeltQuote<MeltQuoteBolt11Response>('bolt11', {
-        request: 'lnbc100...',
+        request: 'lnbc100n1...',
       });
 
       expect(quote.amount).toBeInstanceOf(Amount);
       expect(quote.amount.toBigInt()).toBe(100n);
       expect(quote.fee_reserve).toBeInstanceOf(Amount);
       expect(quote.fee_reserve.toBigInt()).toBe(5n);
-      expect(quote.request).toBe('lnbc100...');
+      expect(quote.request).toBe('lnbc100n1...');
     });
 
     test('bolt11 melt quote with omitted payment_preimage is coerced to null', async () => {
@@ -3113,7 +3113,7 @@ describe('generic mint/melt methods', () => {
             fee_reserve: 5,
             state: MeltQuoteState.UNPAID,
             expiry: 3600,
-            request: 'lnbc100...',
+            request: 'lnbc100n1...',
             // payment_preimage omitted — spec says `<str | null>`; mints often omit pre-payment
           }),
         ),
@@ -3122,7 +3122,7 @@ describe('generic mint/melt methods', () => {
       await wallet.loadMint();
 
       const quote = await wallet.createMeltQuote<MeltQuoteBolt11Response>('bolt11', {
-        request: 'lnbc100...',
+        request: 'lnbc100n1...',
       });
 
       expect(quote.payment_preimage).toBeNull();

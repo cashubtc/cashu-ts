@@ -62,7 +62,7 @@ const meltBaseResp = {
   expiry: 3,
 };
 
-const meltBoltResp = { ...meltBaseResp, request: 'lnbc1...', fee_reserve: 1 };
+const meltBoltResp = { ...meltBaseResp, request: 'lnbc10n1...', fee_reserve: 1 };
 
 const meltOnchainResp = {
   ...meltBaseResp,
@@ -249,7 +249,7 @@ describe('Mint mutation coverage', () => {
         name: 'createMeltQuoteBolt11',
         response: meltBoltResp,
         invoke: (m: Mint, cr: RequestFn) =>
-          m.createMeltQuoteBolt11({ request: 'lnbc1...', unit: 'sat' }, { customRequest: cr }),
+          m.createMeltQuoteBolt11({ request: 'lnbc10n1...', unit: 'sat' }, { customRequest: cr }),
       },
       {
         name: 'createMeltQuoteBolt12',
@@ -340,7 +340,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { amountless: { amount_msat: '1000' }, custom_hint: 'keep-me' } as any,
       });
@@ -357,7 +357,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { mpp: { amount: '5000' } },
       });
@@ -374,7 +374,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       const res = await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { mpp: undefined },
       });
