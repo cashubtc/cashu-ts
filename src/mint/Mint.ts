@@ -50,6 +50,7 @@ import request, {
   type ResponseMeta,
 } from '../transport';
 import {
+  bolt11AmountMsat,
   deriveMintQuoteAccounting,
   isObj,
   isRecord,
@@ -772,6 +773,8 @@ class Mint {
    * @param options.requestTimeout Per-attempt timeout in milliseconds, overriding any global value.
    * @param options.normalize Optional callback to normalize method-specific response fields.
    * @returns The melt quote response.
+   * @throws For an amountless bolt11 invoice without `options.amountless.amount_msat` or
+   *   `options.mpp.amount`.
    */
   async createMeltQuote<TRes extends MeltQuoteBaseResponse = MeltQuoteGenericResponse>(
     method: string,
@@ -779,6 +782,7 @@ class Mint {
     options?: MintCallOptions & { normalize?: (raw: Record<string, unknown>) => TRes },
   ): Promise<TRes> {
     failIf(!this.isValidMethodString(method), `Invalid melt quote method: ${method}`, this._logger);
+    if (method === 'bolt11') this.requireBolt11MeltAmount(payload);
     const response = await this.requestWithAuth<TRes>(
       'POST',
       `/v1/melt/quote/${method}`,
@@ -1437,6 +1441,30 @@ class Mint {
       opts.mpp = { amount: Amount.from(payload.options.mpp.amount).toBigInt() };
     }
     return { ...payload, options: opts };
+  }
+
+  /**
+   * Refuses an amountless bolt11 invoice sent without an amount, which would leave the amount to
+   * the mint.
+   *
+   * @remarks
+   * An unreadable invoice passes through: the mint validates it.
+   */
+  private requireBolt11MeltAmount(payload: Record<string, unknown>): void {
+    let invoiceMsat: bigint | null;
+    try {
+      invoiceMsat = bolt11AmountMsat(payload.request as string);
+    } catch {
+      return;
+    }
+    const options = isRecord(payload.options) ? payload.options : {};
+    const amountlessMsat = isRecord(options.amountless) ? options.amountless.amount_msat : null;
+    const mppMsat = isRecord(options.mpp) ? options.mpp.amount : null;
+    failIf(
+      invoiceMsat === null && amountlessMsat == null && mppMsat == null,
+      'Amountless bolt11 invoice needs an amount (Wallet: amountMsat; Mint: options.amountless.amount_msat)',
+      this._logger,
+    );
   }
 
   private isValidMethodString(method: unknown): boolean {
