@@ -218,6 +218,36 @@ describe('WalletEvents', () => {
       expect(cb).toHaveBeenCalledWith(expect.objectContaining({ quote: 'x' }));
     });
 
+    it.each([
+      ['nothing paid', 0, 0],
+      ['everything issued', 42, 42],
+    ])('mintQuotePaid reads the accounting over a PAID state (%s)', async (_, paid, issued) => {
+      const cb = vi.fn();
+      await events.mintQuotePaid('acct', cb, vi.fn());
+      const ws = mock.mint.webSocketConnection!;
+      const frame = { quote: 'acct', state: 'PAID', amount: 42, amount_issued: issued };
+      ws.emit('bolt11_mint_quote', { ...frame, amount_paid: paid });
+      expect(cb).not.toHaveBeenCalled();
+
+      ws.emit('bolt11_mint_quote', { ...frame, amount_paid: issued + 42 });
+      expect(cb).toHaveBeenCalledTimes(1);
+      const p = cb.mock.calls[0][0];
+      expect(p.amount_paid.greaterThan(p.amount_issued)).toBe(true);
+    });
+
+    it('mintQuotePaid forwards a quote whose accounting is paid beyond issued, whatever its state', async () => {
+      const cb = vi.fn();
+      await events.mintQuotePaid('acct2', cb, vi.fn());
+      mock.mint.webSocketConnection!.emit('bolt11_mint_quote', {
+        quote: 'acct2',
+        state: 'ISSUED',
+        amount: 10,
+        amount_paid: 20,
+        amount_issued: 10,
+      });
+      expect(cb).toHaveBeenCalledWith(expect.objectContaining({ quote: 'acct2' }));
+    });
+
     it('meltQuoteUpdates subscribes and receives updates', async () => {
       const cb = vi.fn();
       const err = vi.fn();

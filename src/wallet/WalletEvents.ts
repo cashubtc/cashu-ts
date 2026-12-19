@@ -228,12 +228,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-// PAID as NUT-04 now defines it, paid beyond what is issued; a response still carrying the legacy
-// `state` says so itself
+// PAID as NUT-04 now defines it, paid beyond what is issued; the deprecated `state` decides only
+// when a response carries no accounting
 function isMintQuotePaid(q: MintQuoteBaseResponse): boolean {
-  const state = (q as { state?: string }).state;
-  if (state !== undefined) return state === MintQuoteState.PAID;
-  return q.amount_paid.greaterThan(q.amount_issued);
+  const { amount_paid, amount_issued, state } = q as Partial<MintQuoteBaseResponse> & {
+    state?: string;
+  };
+  if (amount_paid != null && amount_issued != null) return amount_paid.greaterThan(amount_issued);
+  return state === MintQuoteState.PAID;
 }
 
 // Everything a mint quote poll may see move, tolerant of a mint leaving fields out
