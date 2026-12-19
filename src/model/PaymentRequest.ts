@@ -359,7 +359,8 @@ export class PaymentRequest {
     if (this.unit) {
       rawRequest.u = this.unit;
     }
-    if (this.mints) {
+    // An empty list means no list; written out, a strict reader would refuse every mint.
+    if (this.mints?.length) {
       rawRequest.m = [...this.mints];
     }
     if (this.description) {
