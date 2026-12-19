@@ -132,7 +132,6 @@ import { type Keyset } from './Keyset';
 import { type LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
-  assertQuoteLockedTo,
   attachTransactionWitnesses,
   collectSpendInfoKeys,
   createQuoteLockKeyPair,
@@ -3180,9 +3179,6 @@ class Wallet {
       signal: options?.signal,
     });
     assertQuoteUnit(res, this.unit, this._logger);
-    if (normPubkey) {
-      assertQuoteLockedTo(res, normPubkey, this._logger);
-    }
     return res;
   }
 
@@ -3222,7 +3218,7 @@ class Wallet {
    * Every new quote is locked: {@link Wallet.createQuoteLockKey | createQuoteLockKey} makes a
    * keypair, and a seeded wallet can re-derive a lost one
    * ({@link Wallet.recoverQuoteLockKey | recoverQuoteLockKey}). A mint that cannot lock (no NUT-20)
-   * fails the echo check below, before the quote id is returned, so nothing is payable. For an
+   * fails the lock echo check before the quote id is returned, so nothing is payable. For an
    * unlocked legacy quote, drop to the generic `createMintQuote()`.
    * @param amount Amount requesting for mint.
    * @param pubkey Public key to lock the quote to.
@@ -3264,7 +3260,6 @@ class Wallet {
     const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, options);
     assertQuoteUnit(res, this.unit, this._logger);
     this.assertBolt11MintQuoteAmount(res, mintAmount);
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 
@@ -3434,7 +3429,6 @@ class Wallet {
       expected: amount?.toString() ?? null,
       quoted: res.amount?.toString() ?? null,
     });
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 
@@ -3460,7 +3454,6 @@ class Wallet {
       options,
     );
     assertQuoteUnit(res, this.unit, this._logger);
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 

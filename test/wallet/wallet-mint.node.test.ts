@@ -1719,6 +1719,7 @@ describe('generic mint/melt methods', () => {
         http.post(mintUrl + '/v1/mint/quote/bolt11', () =>
           HttpResponse.json({
             quote: 'bolt11-amount-mismatch',
+            pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
             amount_paid: Amount.from(0),
             amount_issued: Amount.from(0),
             request: invoice, // 2,000 sat fixture invoice
@@ -1745,6 +1746,7 @@ describe('generic mint/melt methods', () => {
         http.post(mintUrl + '/v1/mint/quote/bolt11', () =>
           HttpResponse.json({
             quote: 'bolt11-echo-mismatch',
+            pubkey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
             amount_paid: Amount.from(0),
             amount_issued: Amount.from(0),
             request: invoice, // internally consistent: 2,000 sat invoice and amount

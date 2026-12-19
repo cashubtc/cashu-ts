@@ -286,7 +286,7 @@ class Mint {
    * Uses `/v1/mint/quote/{method}` and validates method format. Base normalization is applied
    * automatically. For first-class methods (bolt11/bolt12), method-specific normalization is
    * stacked on top. Custom methods can supply an optional `normalize` callback for their own
-   * fields.
+   * fields. A string `payload.pubkey` (NUT-20) must come back as the quote's lock key.
    * @param method The payment method (e.g., 'bolt11', 'bolt12', or custom method name).
    * @param payload The request body to POST (method-specific fields).
    * @param options.customRequest Optional override for the request function.
@@ -307,7 +307,11 @@ class Mint {
       { requestBody: payload },
       options,
     );
-    return this.normalizeMintQuoteResponse(method, response, options?.normalize);
+    const quote = this.normalizeMintQuoteResponse(method, response, options?.normalize);
+    if (typeof payload.pubkey === 'string') {
+      this.assertLockedTo(quote, payload.pubkey);
+    }
+    return quote;
   }
 
   /**
@@ -352,9 +356,7 @@ class Mint {
     if (mintQuotePayload.amount !== undefined) {
       body.amount = Amount.from(mintQuotePayload.amount).toBigInt();
     }
-    const response = await this.createMintQuote<MintQuoteBolt12Response>('bolt12', body, opts);
-    this.assertLockedTo(response, mintQuotePayload.pubkey);
-    return response;
+    return this.createMintQuote<MintQuoteBolt12Response>('bolt12', body, opts);
   }
 
   /**
@@ -372,13 +374,7 @@ class Mint {
     opts?: MintCallOptions,
   ): Promise<MintQuoteOnchainResponse> {
     this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteOnchain');
-    const response = await this.createMintQuote<MintQuoteOnchainResponse>(
-      'onchain',
-      mintQuotePayload,
-      opts,
-    );
-    this.assertLockedTo(response, mintQuotePayload.pubkey);
-    return response;
+    return this.createMintQuote<MintQuoteOnchainResponse>('onchain', mintQuotePayload, opts);
   }
 
   /**
@@ -393,8 +389,8 @@ class Mint {
   }
 
   /**
-   * Fails unless a quote is locked to the requested key: NUT-25 and NUT-30 make the lock mandatory,
-   * and a quote locked to another key cannot be redeemed by the caller.
+   * Fails unless a quote is locked to the requested key (NUT-20), compared without case: a quote
+   * locked to another key, or not at all, is not redeemable by the caller alone.
    */
   private assertLockedTo(response: { pubkey?: unknown }, requested: string): void {
     failIf(typeof response.pubkey !== 'string', 'Mint returned unlocked mint quote', this._logger);
