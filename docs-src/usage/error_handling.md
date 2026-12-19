@@ -9,6 +9,7 @@ import {
   isPendingError,
   isProofsAlreadySpentError,
   NetworkError,
+  RateLimitError,
 } from '@cashu/cashu-ts';
 
 try {
@@ -25,6 +26,9 @@ try {
   } else if (isMintOperationError(e)) {
     // Other mint rejection: the protocol code says why.
     console.error(e.code, e.message);
+  } else if (e instanceof RateLimitError) {
+    // 429: the mint turned the request away before acting on it. cashu-ts does
+    // not retry, so try again after e.retryAfterMs, if the mint sent one.
   } else if (e instanceof NetworkError) {
     // no usable response: retry or surface it
   } else if (e instanceof CTSError) {
@@ -34,6 +38,8 @@ try {
   throw e;
 }
 ```
+
+To stay under a mint's limit in the first place, see [Keeping under a mint's request limit](create_wallet.md#keeping-under-a-mints-request-limit).
 
 `MintErrorCode` provides a named constant for every code in the canonical [NUT error registry](https://github.com/cashubtc/nuts/blob/main/error_codes.md). The predicates below check code sets through `isMintOperationError`, which also accepts errors from another copy of cashu-ts or a custom request layer by name and code. They never inspect the message.
 
