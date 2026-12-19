@@ -8,7 +8,7 @@ import {
 import {
   NUTROOT_MAX_TREE_LEAVES,
   NUTROOT_NUMS_KEY,
-  isConditionLeaf,
+  isNutrootConditionLeaf,
   parseNutrootLeaf,
   serializeNutrootLeaf,
   type NutrootLeaf,
@@ -194,12 +194,12 @@ export function lockToNutrootOptions(lock: CashuLockOptions): NutrootOptions {
     throw new CTSError('A lock needs a spend path: a commit leaf alone is unspendable');
   }
   // Nobody signs for the NUMS key, so as the key path key it leaves only the leaves to spend.
-  if (keyPath && mainKeys[0] === NUTROOT_NUMS_KEY && !leaves.some(isConditionLeaf)) {
+  if (keyPath && mainKeys[0] === NUTROOT_NUMS_KEY && !leaves.some(isNutrootConditionLeaf)) {
     throw new CTSError('The NUMS key as the only main key needs a spendable leaf');
   }
   // sigAll is absorbed: every v3 input signs the whole transaction (NUT-10).
   // The key path key is blinded by derivation, so a blind-me list carries it only for a leaf.
-  const leafKeys = new Set(leaves.filter(isConditionLeaf).flatMap((leaf) => leaf.keys));
+  const leafKeys = new Set(leaves.filter(isNutrootConditionLeaf).flatMap((leaf) => leaf.keys));
   const blindKeys =
     lock.blindKeys === true
       ? [...leafKeys]

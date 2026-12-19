@@ -104,7 +104,7 @@ export function isBlsKeyset(keysetId: string): boolean {
  * @remarks
  * The secret string is hashed as UTF-8, hex secrets included.
  */
-export function hashToCurveHex(secret: string, keysetId: string): string {
+export function hashToCurveHexForKeyset(secret: string, keysetId: string): string {
   assertSpendableVersion(keysetId);
   if (hasLoneSurrogate(secret)) {
     throw new CTSError('Secret must be well-formed UTF-16');

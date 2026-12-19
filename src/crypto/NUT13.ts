@@ -414,7 +414,11 @@ function computeV2BlindingFactor(seed: Uint8Array, base: Uint8Array, counter: nu
  * randomising it buys uniqueness, not secrecy.
  * @returns The offset as 32-byte hex, as `buildNutrootSecret` takes it.
  */
-export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string {
+export function deriveNutrootNumsOffset(
+  seed: Uint8Array,
+  keysetId: string,
+  counter: number,
+): string {
   assertV3Keyset(keysetId, 'NUMS offset');
   return bytesToHex(deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.numsOffset));
 }
@@ -432,7 +436,7 @@ function hexKeyPair(secretKey: Uint8Array): { pubkey: string; privkey: string } 
  * ({@link recoverNutrootLeafKeys}).
  * @returns The keypair, both hex-encoded: compressed `pubkey` and `privkey`.
  */
-export function deriveLeafKey(
+export function deriveNutrootLeafKey(
   seed: Uint8Array,
   keysetId: string,
   counter: number,
@@ -494,7 +498,7 @@ export function recoverNutrootLeafKeys(
   const wanted = new Set(keysHex.map((key) => key.toLowerCase()));
   const found = new Map<string, string>();
   for (let index = 0; index < NUTROOT_MAX_SLOTS - 1 && found.size < wanted.size; index++) {
-    const { pubkey, privkey } = deriveLeafKey(seed, keysetId, counter, index);
+    const { pubkey, privkey } = deriveNutrootLeafKey(seed, keysetId, counter, index);
     if (wanted.has(pubkey)) found.set(pubkey, privkey);
   }
   return found;

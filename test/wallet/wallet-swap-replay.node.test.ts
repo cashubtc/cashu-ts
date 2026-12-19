@@ -27,7 +27,7 @@ import {
   createP2PKsecret,
   hasP2PKSignedProof,
 } from '../../src/crypto/NUT11';
-import { deriveReceiverKeyedSecret, type NutrootLeaf } from '../../src/crypto/nutroot';
+import { deriveReceiverKeyedNutrootSecret, type NutrootLeaf } from '../../src/crypto/nutroot';
 import { bytesToHex, deriveKeysetId, hexToBytes } from '../../src/utils';
 
 const priv = (n: number) => n.toString(16).padStart(64, '0');
@@ -201,7 +201,7 @@ describe('swap preview replay', () => {
 
   test('a receiver-keyed v3 input needs the key to sign, not to replay', async () => {
     const { wallet, bodies } = walletCapturingSwaps(v3Id);
-    const { secret, spendInfo } = deriveReceiverKeyedSecret({ receiverKey: pub(2) });
+    const { secret, spendInfo } = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(2) });
     const { preview } = await wallet.prepareSwapToSend(1, [v3Proof(secret, spendInfo)]);
 
     const signed = await wallet.signSwapPreview(preview, { privkey: priv(2) });
@@ -214,7 +214,7 @@ describe('swap preview replay', () => {
   test('a script path co-signer is asked once, however often the swap is retried', async () => {
     const { wallet, bodies } = walletCapturingSwaps(v3Id);
     const leaf: NutrootLeaf = { type: 'threshold', n: 1, keys: [pub(2)] };
-    const { secret, spendInfo } = deriveReceiverKeyedSecret({
+    const { secret, spendInfo } = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [leaf],
     });
@@ -236,7 +236,7 @@ describe('swap preview replay', () => {
   test('a preimage opens a v3 hashlock leaf and a pre-v3 HTLC alike', async () => {
     const { hash, preimage } = createHTLCHash();
     const leaf: NutrootLeaf = { type: 'hashlock', n: 1, keys: [pub(2)], hash };
-    const { secret, spendInfo } = deriveReceiverKeyedSecret({
+    const { secret, spendInfo } = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [leaf],
     });
@@ -290,7 +290,7 @@ describe('swap preview replay', () => {
     };
 
     // Keyed to the receiver: the key path signs.
-    const mine = deriveReceiverKeyedSecret({ receiverKey: pub(2), leaves: [hashlock] });
+    const mine = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(2), leaves: [hashlock] });
     const keyPath = await wire(
       v3Proof(mine.secret, { E: mine.spendInfo.E, tree: mine.spendInfo.tree }),
       priv(2),
@@ -298,7 +298,10 @@ describe('swap preview replay', () => {
     expect(keyPath).not.toContain(preimage);
 
     // A plan for another leaf stands.
-    const two = deriveReceiverKeyedSecret({ receiverKey: pub(1), leaves: [hashlock, plain] });
+    const two = deriveReceiverKeyedNutrootSecret({
+      receiverKey: pub(1),
+      leaves: [hashlock, plain],
+    });
     const proof = v3Proof(two.secret, {
       E: two.spendInfo.E,
       tree: two.spendInfo.tree,

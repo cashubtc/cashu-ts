@@ -16,7 +16,7 @@ import { blindMessage, getPubKeyFromPrivKey } from '../../src/crypto/curve_secp'
 import {
   NUTROOT_NUMS_KEY,
   buildNutrootSecret,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   nutrootLeafHash,
   nutrootMerkleRoot,
   nutrootTweakPubkey,
@@ -73,7 +73,7 @@ const wallet = () => {
 const proofFor = ({
   secret,
   spendInfo = {},
-}: Partial<ReturnType<typeof deriveReceiverKeyedSecret>> & { secret: string }): Proof => ({
+}: Partial<ReturnType<typeof deriveReceiverKeyedNutrootSecret>> & { secret: string }): Proof => ({
   id,
   amount: Amount.from(1),
   secret,
@@ -101,7 +101,7 @@ describe('nutroot edge cases', () => {
       const pr = requestFor(receiverKey, leaves, blindKeys);
       const swapped = leaves.map((l, i) => ({ ...l, keys: [pub(i === 0 ? 2 : 1)] }));
       const swappedOwners = proofFor(
-        deriveReceiverKeyedSecret({ receiverKey: receiverKey, leaves: swapped, blindKeys }),
+        deriveReceiverKeyedNutrootSecret({ receiverKey: receiverKey, leaves: swapped, blindKeys }),
       );
       // The proof is well formed; only the owner assignment differs from the request.
       expect((await verifyReceivedProofs([swappedOwners], () => ({ id, keys }))).invalid).toEqual(
@@ -113,7 +113,7 @@ describe('nutroot edge cases', () => {
         ).toThrow(/blind-me/);
       }
       const honest = proofFor(
-        deriveReceiverKeyedSecret({ receiverKey: receiverKey, leaves, blindKeys }),
+        deriveReceiverKeyedNutrootSecret({ receiverKey: receiverKey, leaves, blindKeys }),
       );
       honest.spend_info!.tree!.reverse();
       // Reordering is valid, and duplicate copies of a held key do not change ownership.
@@ -128,7 +128,7 @@ describe('nutroot edge cases', () => {
     const leaves: NutrootLeaf[] = [leaf, { ...leaf, keys: [pub(2)] }];
     const blindKeys = [pub(1), pub(2)];
     const honest = proofFor(
-      deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves, blindKeys }),
+      deriveReceiverKeyedNutrootSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves, blindKeys }),
     );
     honest.spend_info!.tree!.reverse();
     expect(() =>
@@ -141,7 +141,7 @@ describe('nutroot edge cases', () => {
   test('rejects NUMS metadata that does not reconstruct the proof secret', () => {
     const w = wallet();
     const honest = proofFor(
-      deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+      deriveReceiverKeyedNutrootSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
     );
     const mismatched = { ...proofFor({ secret: pub(2) }), spend_info: honest.spend_info };
     expect(() =>
@@ -153,7 +153,9 @@ describe('nutroot edge cases', () => {
 
   test('requires a verified internal key before evaluating an E-only disclosed tree', () => {
     const w = wallet();
-    const keyed = proofFor(deriveReceiverKeyedSecret({ receiverKey: pub(2), leaves: [leaf] }));
+    const keyed = proofFor(
+      deriveReceiverKeyedNutrootSecret({ receiverKey: pub(2), leaves: [leaf] }),
+    );
     delete keyed.spend_info!.K;
     expect(() => w.spendOptions([keyed], { privkey: priv(1) })).toThrow(/internal key/);
     expect(w.spendOptions([keyed], { privkey: [priv(1), priv(2)] })[0].spendable).toBe(true);
@@ -164,7 +166,7 @@ describe('nutroot edge cases', () => {
     async (mode) => {
       const w = wallet();
       const proof = proofFor(
-        deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+        deriveReceiverKeyedNutrootSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
       );
       const scriptPath = [{ secret: proof.secret, leafIndex: 0 }];
       // Preserve real preparation and check the boundary that constructs transaction witnesses.
@@ -183,7 +185,7 @@ describe('nutroot edge cases', () => {
     async (keyed) => {
       const w = wallet();
       const proof = proofFor(
-        deriveReceiverKeyedSecret({
+        deriveReceiverKeyedNutrootSecret({
           receiverKey: keyed ? pub(1) : NUTROOT_NUMS_KEY,
           leaves: [leaf],
         }),
@@ -208,7 +210,7 @@ describe('nutroot edge cases', () => {
     async (mode) => {
       const w = wallet();
       const proof = proofFor(
-        deriveReceiverKeyedSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
+        deriveReceiverKeyedNutrootSecret({ receiverKey: NUTROOT_NUMS_KEY, leaves: [leaf] }),
       );
       await expect(
         w.ops

@@ -548,19 +548,19 @@ export type DeriveKeysetIdOptions = {
 };
 
 // @public
-export function deriveLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): {
-    pubkey: string;
-    privkey: string;
-};
-
-// @public
 export function deriveMintBackupKeys(seed: Uint8Array): {
     privkey: string;
     pubkey: string;
 };
 
 // @public
-export function deriveNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string;
+export function deriveNutrootLeafKey(seed: Uint8Array, keysetId: string, counter: number, index: number): {
+    pubkey: string;
+    privkey: string;
+};
+
+// @public
+export function deriveNutrootNumsOffset(seed: Uint8Array, keysetId: string, counter: number): string;
 
 // @public
 export function deriveP2BKBlindedPubkeyAtSlot(pubkeyHex: string, eBytes: Uint8Array, slotIndex: number): string;
@@ -587,7 +587,7 @@ export function deriveQuoteLockKey(seed: Uint8Array, mintPubkey: string, counter
 };
 
 // @public
-export function deriveReceiverKeyedSecret(options: NutrootOptions, eBytes?: Uint8Array): {
+export function deriveReceiverKeyedNutrootSecret(options: NutrootOptions, eBytes?: Uint8Array): {
     secret: string;
     spendInfo: SpendInfo;
 };
@@ -831,7 +831,7 @@ export function hashToCurve(secret: Uint8Array): WeierstrassPoint<bigint>;
 export function hashToCurveBls(secret: Uint8Array): G1Point;
 
 // @public
-export function hashToCurveHex(secret: string, keysetId: string): string;
+export function hashToCurveHexForKeyset(secret: string, keysetId: string): string;
 
 // @public
 export type HasKeysetId = {
@@ -904,13 +904,13 @@ export function isBlsKeyset(keysetId: string): boolean;
 export function isBlsProof(proof: Pick<Proof, 'id'>): boolean;
 
 // @public
-export function isConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
-
-// @public
 export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
 
 // @public
 export function isMintOperationError(e: unknown): e is MintOperationError;
+
+// @public
+export function isNutrootConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
 
 // @public
 export function isNutrootSecret(secret: string): boolean;

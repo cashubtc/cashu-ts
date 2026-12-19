@@ -121,7 +121,7 @@ export type NutrootUnknownLeaf = { type: 'unknown'; version: number; leafType: n
  * True for a leaf that can be exercised: every spend path names at least one signer (NUT-10), so a
  * keyless leaf is inert by definition. False for a leaf this library does not know.
  */
-export function isConditionLeaf(
+export function isNutrootConditionLeaf(
   leaf: NutrootLeaf | NutrootUnknownLeaf,
 ): leaf is NutrootConditionLeaf {
   return leaf.type !== 'commit' && leaf.type !== 'unknown';
@@ -783,7 +783,7 @@ export function selectLeafSignatures(
   digest: Uint8Array,
   signatures: string[],
 ): string[] {
-  if (!isConditionLeaf(leaf)) return []; // inert: nobody signs for it
+  if (!isNutrootConditionLeaf(leaf)) return []; // inert: nobody signs for it
   const pool = [...new Set(signatures)];
   if (pool.length > MAX_SIGNATURES_PER_LEAF_KEY * leaf.keys.length) {
     throw new CTSError('Too many signatures for the keys the leaf lists');
@@ -986,32 +986,22 @@ export function enumerateLeafKeySlots(
 }
 
 /**
- * Build a receiver-keyed nutroot secret (NUT-28): `K = P_receiver + r_0*G`, optionally tweaked. A
- * NUMS `receiverKey` builds a script-only secret.
+ * Builds a receiver-keyed nutroot secret, `K = P_receiver + r_0*G` (NUT-28), optionally tweaked.
  *
  * @remarks
- * NUT-28 one layer down: fresh ephemeral per output, slot 0 is the internal key `K` and always
- * blinded, except a NUMS internal key, which is offset rather than ECDH-blinded (NUT-10): with no
- * scalar behind it there is no receiver half of the DH. Leaf keys are verbatim unless their owner
- * tagged them blind-me, which travels with the key's delivery channel (a payment request marking),
- * never in proof data; pass those keys as `blindKeys` and each occurrence is blinded at its own
- * slot.
- *
- * `E` travels iff it blinded something (NUT-18): a NUMS proof with no blind-me keys takes its
- * uniqueness from the offset and carries no ephemeral, since an `E` would tell the payee "derive
- * your key" when nobody can.
- * @param eBytes - The ephemeral scalar to use rather than a random one, eg for test vectors. Use a
- *   fresh one per output: a repeated scalar repeats the secret.
- * @returns The 33-byte secret hex and the spend info that travels with the proof.
+ * A NUMS `receiverKey` gives a script-only secret, offset rather than blinded. Leaf keys stay as
+ * given unless listed in `blindKeys`. The spend info carries `E` only when something was blinded.
+ * @param eBytes - Ephemeral scalar, eg for test vectors. Reusing one repeats the secret.
+ * @returns The secret hex and the spend info that travels with the proof.
  */
-export function deriveReceiverKeyedSecret(
+export function deriveReceiverKeyedNutrootSecret(
   options: NutrootOptions,
   eBytes: Uint8Array = secp256k1.utils.randomSecretKey(),
 ): { secret: string; spendInfo: SpendInfo } {
   const { receiverKey, blindKeys } = options;
   if (receiverKey.toLowerCase() === NUTROOT_NUMS_KEY) {
     // NUT-18: a NUMS request MUST hold at least one spendable leaf, which a commit leaf is not.
-    if (!options.leaves?.some(isConditionLeaf)) {
+    if (!options.leaves?.some(isNutrootConditionLeaf)) {
       throw new CTSError(
         'A NUMS receiver key requires a spendable leaf: nothing else could spend the proof',
       );

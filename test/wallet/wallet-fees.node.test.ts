@@ -9,7 +9,7 @@ import { verifyHTLCSpendingConditions } from '../../src/crypto/NUT14';
 import { deriveP2BKBlindedPubkeys } from '../../src/crypto/NUT28';
 import {
   NUTROOT_NUMS_KEY,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   serializeNutrootLeafHex,
   type NutrootLeaf,
 } from '../../src/crypto/nutroot';
@@ -659,7 +659,7 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
 
     // The v3 twins: a bearer proof hands over its key, a keyed one spends only for its receiver.
     const keyedTo = (seed: number) => [
-      v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: pub(seed) })),
+      v3Proof(100, deriveReceiverKeyedNutrootSecret({ receiverKey: pub(seed) })),
     ];
     expect(() =>
       wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, { secret: pub(4), k: priv(4) })]),
@@ -692,8 +692,8 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { receiverKey: pub(1) },
     });
-    const payee = deriveReceiverKeyedSecret({ receiverKey: pub(1) });
-    const payer = deriveReceiverKeyedSecret({ receiverKey: pub(9) });
+    const payee = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(1) });
+    const payer = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(9) });
 
     // Without the receiver key there is nothing to bind the proofs to, so the check refuses.
     expect(() => wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)])).toThrow(
@@ -765,7 +765,7 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
     expect(() =>
       wallet.assertPaymentRequestSatisfied(
         flippedPr,
-        [v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: flipped }))],
+        [v3Proof(100, deriveReceiverKeyedNutrootSecret({ receiverKey: flipped }))],
         { expectedAmount: 100, privkey: [priv(9), priv(1)] },
       ),
     ).not.toThrow();
@@ -819,13 +819,13 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       blindKeys: [pub(1)],
     };
     const pr = new PaymentRequest({ id: 'blind', amount: 100, unit: 'sat', nutroot });
-    const honest = deriveReceiverKeyedSecret({
+    const honest = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
     // Same leaf shape, but the blinded key is the payer's: a leaf only they can spend.
-    const swapped = deriveReceiverKeyedSecret({
+    const swapped = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
@@ -851,12 +851,12 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { ...nutroot, receiverKey: NUTROOT_NUMS_KEY },
     });
-    const numsHonest = deriveReceiverKeyedSecret({
+    const numsHonest = deriveReceiverKeyedNutrootSecret({
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
-    const numsSwapped = deriveReceiverKeyedSecret({
+    const numsSwapped = deriveReceiverKeyedNutrootSecret({
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],

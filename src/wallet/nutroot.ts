@@ -4,7 +4,7 @@ import {
   getPubKeyFromPrivKey,
   normalizeSecpPubkey,
 } from '../crypto/curve_secp';
-import { hashToCurveHex } from '../crypto/curves';
+import { hashToCurveHexForKeyset } from '../crypto/curves';
 import { parseSecret } from '../crypto/NUT10';
 import {
   getP2PKSigFlag,
@@ -119,9 +119,13 @@ export async function attachTransactionWitnesses(
   // Hashing and signing are curve work per input, so both yield; nothing is posted yet, so an
   // abort here is safe.
   const Ys = new Map(
-    await mapInChunks(v3Inputs, (p) => [p.secret, hashToCurveHex(p.secret, p.id)] as const, {
-      signal,
-    }),
+    await mapInChunks(
+      v3Inputs,
+      (p) => [p.secret, hashToCurveHexForKeyset(p.secret, p.id)] as const,
+      {
+        signal,
+      },
+    ),
   );
   const { transactionMessage, proofs: inputContexts } = inputsForPayload({
     inputs: payload.inputs.map((p) => {

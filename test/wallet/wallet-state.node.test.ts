@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw';
 import { test, describe, expect, vi } from 'vitest';
 
 import { Wallet, Mint, CheckStateEnum, Amount, hashToCurve } from '../../src';
-import { hashToCurveHex } from '../../src/crypto/curves';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
 
 import { mint, unit, mintUrl, mintInfoResp, useTestServer } from './_setup';
 
@@ -333,12 +333,12 @@ describe('unsupported proof state versions', () => {
   );
 
   test('the shared hash function refuses future ids and keeps supported curve dispatch', () => {
-    expect(() => hashToCurveHex('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
+    expect(() => hashToCurveHexForKeyset('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
     for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
-      expect(hashToCurveHex('test', id)).toBe(
+      expect(hashToCurveHexForKeyset('test', id)).toBe(
         hashToCurve(new TextEncoder().encode('test')).toHex(true),
       );
     }
-    expect(hashToCurveHex('test', '02' + '11'.repeat(32))).toHaveLength(96);
+    expect(hashToCurveHexForKeyset('test', '02' + '11'.repeat(32))).toHaveLength(96);
   });
 });

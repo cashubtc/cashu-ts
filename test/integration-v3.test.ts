@@ -21,11 +21,11 @@ import {
   isBlsKeyset,
   sumProofs,
 } from '../src';
-import { hashToCurveHex } from '../src/crypto/curves';
+import { hashToCurveHexForKeyset } from '../src/crypto/curves';
 import {
   buildScriptPathWitness,
   buildNutrootSecret,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   parseNutrootLeaf,
   recoverLeafKeySecretKeys,
   serializeNutrootLeaf,
@@ -671,8 +671,8 @@ describeV3('M4 receiver-keyed sends', () => {
       const strangerPriv = randomBytes(32);
 
       // Sender derives per-output secrets keyed to Bob: one bare, one with a refund tree.
-      const bare = deriveReceiverKeyedSecret({ receiverKey: bobPub });
-      const locked = deriveReceiverKeyedSecret({
+      const bare = deriveReceiverKeyedNutrootSecret({ receiverKey: bobPub });
+      const locked = deriveReceiverKeyedNutrootSecret({
         receiverKey: bobPub,
         leaves: [
           {
@@ -849,7 +849,7 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
       proofInputs: inputs.map((p) => ({
         amount: Amount.from(p.amount).toBigInt(),
         keysetId: p.id,
-        Y: hashToCurveHex(p.secret, p.id),
+        Y: hashToCurveHexForKeyset(p.secret, p.id),
         C: p.C,
       })),
       blindedOutputs: outputs.map((o) => ({
