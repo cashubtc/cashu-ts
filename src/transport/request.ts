@@ -53,12 +53,13 @@ export type RequestLimiterInfo = {
  *
  * @remarks
  * Called before every mint HTTP request attempt, retries included. Resolve when the request may go,
- * optionally with a `release` function cashu-ts calls once the attempt has its answer or failed.
- * Throw to refuse. NUT-17 socket opens are not limited.
+ * optionally with a `release` function cashu-ts calls once the attempt has its answer or failed,
+ * passing the answer's {@link ResponseMeta} (`undefined` when there was none). Throw to refuse.
+ * NUT-17 socket opens are not limited.
  */
 export type RequestLimiter = (
   info: RequestLimiterInfo,
-) => Promise<(() => void) | void> | (() => void) | void;
+) => Promise<((meta?: ResponseMeta) => void) | void> | ((meta?: ResponseMeta) => void) | void;
 
 // Errors a limiter threw: passed through as they are and never retried.
 const limiterErrors = new WeakSet<object>();
@@ -74,9 +75,9 @@ async function acquireRequestSlot(
   limiter: RequestLimiter | undefined,
   info: RequestLimiterInfo,
   logger: Logger,
-): Promise<() => void> {
+): Promise<(meta?: ResponseMeta) => void> {
   if (!limiter) return () => undefined;
-  let release: (() => void) | void;
+  let release: ((meta?: ResponseMeta) => void) | void;
   try {
     release = await limiter(info);
   } catch (e) {
@@ -84,10 +85,10 @@ async function acquireRequestSlot(
     throw e;
   }
   let released = false;
-  return () => {
+  return (meta) => {
     if (released || typeof release !== 'function') return;
     released = true;
-    safeCallback(release, undefined, logger, { op: 'request.limiter.release', host: info.host });
+    safeCallback(release, meta, logger, { op: 'request.limiter.release', host: info.host });
   };
 }
 
@@ -694,10 +695,20 @@ async function _request(options: RequestOptions): Promise<unknown> {
     },
     options.logger ?? requestLogger,
   );
+  if (!options.limiter) return sendAttempt(options);
+  let answer: ResponseMeta | undefined;
+  const onResponseMeta = options.onResponseMeta;
   try {
-    return await sendAttempt(options);
+    return await sendAttempt({
+      ...options,
+      // Return the callback's result, so safeCallback still catches an async rejection.
+      onResponseMeta: (meta) => {
+        answer = meta;
+        return onResponseMeta?.(meta);
+      },
+    });
   } finally {
-    release();
+    release(answer);
   }
 }
 

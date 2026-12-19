@@ -2412,7 +2412,7 @@ export type RequestFetch = typeof fetch;
 export type RequestFn = <T = unknown>(args: RequestOptions) => Promise<T>;
 
 // @public
-export type RequestLimiter = (info: RequestLimiterInfo) => Promise<(() => void) | void> | (() => void) | void;
+export type RequestLimiter = (info: RequestLimiterInfo) => Promise<((meta?: ResponseMeta) => void) | void> | ((meta?: ResponseMeta) => void) | void;
 
 // @public
 export type RequestLimiterInfo = {
