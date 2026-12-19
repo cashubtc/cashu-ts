@@ -560,10 +560,11 @@ describe('WalletEvents', () => {
         },
       });
       await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-      mock.checkMintQuote.mockClear();
       await vi.advanceTimersByTimeAsync(30);
       expect(modes).toBe(at);
-      expect(mock.checkMintQuote).not.toHaveBeenCalled();
+      // Only a watch registered before the abort may have polled
+      const checked = mock.checkMintQuote.mock.calls.map(([, id]) => id);
+      expect(checked).toEqual(at === 1 ? [] : ['a']);
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -584,11 +585,12 @@ describe('WalletEvents', () => {
     it('honours AbortSignal', async () => {
       const ac = new AbortController();
       const p = events.onceAnyMintPaid(['x', 'y'], { signal: ac.signal });
+      await flushMicrotasks(); // subs ready
       ac.abort();
       await expect(p).rejects.toMatchObject({ name: 'AbortError' });
       const ws = mock.mint.webSocketConnection!;
-      await flushMicrotasks();
-      expect(ws.cancelSubscription).toHaveBeenCalled();
+      expect(ws.cancelSubscription).toHaveBeenCalledTimes(2);
+      expect(ws.count('bolt11_mint_quote')).toBe(0);
     });
 
     it('times out if none paid', async () => {
@@ -598,7 +600,9 @@ describe('WalletEvents', () => {
       await expect(p).rejects.toThrow(/Timeout waiting for any mint paid/);
       const ws = mock.mint.webSocketConnection!;
       await flushMicrotasks();
-      expect(ws.cancelSubscription.mock.calls.length).toBeGreaterThanOrEqual(2);
+      // Timed out before the socket connected, so the ids never reach the wire
+      expect(ws.createSubscription).not.toHaveBeenCalled();
+      expect(ws.count('bolt11_mint_quote')).toBe(0);
       vi.useRealTimers();
     });
 

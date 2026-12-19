@@ -908,10 +908,13 @@ export class WalletEvents {
       let lastError: unknown = null;
       let fullyRegistered = false;
       let done = false;
+      // Stops every watch at cleanup, even one still setting up and without a canceller yet
+      const race = new AbortController();
 
       const cleanup = (err?: unknown) => {
         if (done) return;
         done = true;
+        race.abort();
         for (const c of cancels.values()) {
           cancelSafely(c);
         }
@@ -959,7 +962,7 @@ export class WalletEvents {
             resolve({ id: quoteId, quote: p });
           },
           (e) => drop(quoteId, e),
-          { pollMs, replayTimeoutMs, onMode, method },
+          { pollMs, replayTimeoutMs, onMode, method, signal: race.signal },
         );
         // onMode may have aborted the race before this canceller was available.
         if (done) {
