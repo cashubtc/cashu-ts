@@ -583,6 +583,29 @@ wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey:
 
 ---
 
+## NUT-18 payment payloads default to the token form
+
+`encodePayload` now writes `{ id, token }`, where `token` is a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. A payee on a release that cannot read the token form needs `{ format: 'legacy' }`, which throws for v3 proofs: they travel only in a token. The token form in turn refuses proofs from a pre-v1 keyset (a base64 keyset id), which the old default accepted: swap those at the mint first.
+
+`PaymentRequest.decodePayload` is replaced by two steps. A token may carry short keyset ids, which resolve only against the mint's keysets (NUT-00). `PaymentRequest.getPayloadMetadata` reads the id, mint, unit, memo and amounts without keysets; `wallet.decodePaymentPayload` returns the `PaymentRequestPayload` with full keyset ids, so that wallet must be loaded first. Both read either form and reject a payload that mixes them, and both refuse a legacy payload carrying v3 proofs.
+
+### Migration
+
+```ts
+// Before
+const payload = PaymentRequest.decodePayload(body);
+
+// After
+const meta = PaymentRequest.getPayloadMetadata(body); // pick the wallet for meta.mint, meta.unit
+await wallet.loadMint();
+const payload = wallet.decodePaymentPayload(body);
+
+// Paying a payee that reads only the legacy form
+const legacyBody = pr.encodePayload(mintUrl, send, { format: 'legacy' });
+```
+
+---
+
 ## `batchRestore` takes an options object and filters spent proofs
 
 `Wallet.batchRestore(gapLimit?, batchSize?, counter?, keysetId?)` is now `batchRestore(config?: BatchRestoreConfig)`. Behavior changes ride along:
