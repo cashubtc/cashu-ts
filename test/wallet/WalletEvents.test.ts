@@ -547,6 +547,26 @@ describe('WalletEvents', () => {
   });
 
   describe('onceAnyMintPaid', () => {
+    it.each([1, 2])('cleans up when onMode aborts during registration %i', async (at) => {
+      vi.useFakeTimers();
+      mock.getMintInfo.mockReturnValue(nut17([]));
+      const ac = new AbortController();
+      let modes = 0;
+      const pending = events.onceAnyMintPaid(['a', 'b'], {
+        pollMs: 10,
+        signal: ac.signal,
+        onMode: () => {
+          if (++modes === at) ac.abort();
+        },
+      });
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      mock.checkMintQuote.mockClear();
+      await vi.advanceTimersByTimeAsync(30);
+      expect(modes).toBe(at);
+      expect(mock.checkMintQuote).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('resolves when the first is PAID and cancels the rest', async () => {
       const p = events.onceAnyMintPaid(['a', 'b', 'c']);
       await flushMicrotasks(); // subs ready
