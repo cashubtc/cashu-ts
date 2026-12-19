@@ -705,24 +705,3 @@ function quoteLockScanScope(
   }
   return normalizeSecpPubkey(scope);
 }
-
-/**
- * Asserts the mint locked a quote to the key it was asked for, and returns the key it echoed.
- *
- * @remarks
- * A locked quote the wallet cannot sign for is worthless, and the wallet only finds that out at
- * mint time unless it checks here. Shared by every path that sends a pubkey, because the way this
- * went missing once already was a new locked path being added beside the ones that had it.
- */
-export function assertQuoteLockedTo(
-  res: { pubkey?: string },
-  requested: string,
-  logger: Logger,
-): string {
-  if (typeof res.pubkey !== 'string') fail('Mint returned unlocked mint quote', logger);
-  const returned = res.pubkey;
-  if (returned.toLowerCase() !== requested) {
-    fail('Mint quote is not locked to the requested pubkey', logger);
-  }
-  return returned;
-}

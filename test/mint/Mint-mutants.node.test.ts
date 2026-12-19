@@ -653,6 +653,38 @@ describe('quote responses answer the request', () => {
       call(mintWith({ ...mintQuoteOnchainResp, pubkey: '02ABCD' })),
     ).resolves.toBeDefined();
   });
+
+  it.each([
+    [
+      'createMintQuoteBolt11',
+      (m: Mint) => m.createMintQuoteBolt11({ unit: 'sat', amount: 1, pubkey: '02abcd' }),
+    ],
+    [
+      'createMintQuote bolt11',
+      (m: Mint) => m.createMintQuote('bolt11', { unit: 'sat', amount: 1, pubkey: '02abcd' }),
+    ],
+    ['createMintQuote custom', (m: Mint) => m.createMintQuote('bank', { pubkey: '02abcd' })],
+  ])('%s rejects a quote not locked to the requested key', async (_name, call) => {
+    for (const pubkey of [undefined, null]) {
+      await expect(call(mintWith({ ...mintQuoteBolt11Resp, pubkey }))).rejects.toThrow(
+        'Mint returned unlocked mint quote',
+      );
+    }
+    for (const pubkey of ['', '02ffff']) {
+      await expect(call(mintWith({ ...mintQuoteBolt11Resp, pubkey }))).rejects.toThrow(
+        'not locked to the requested pubkey',
+      );
+    }
+    await expect(
+      call(mintWith({ ...mintQuoteBolt11Resp, pubkey: '02ABCD' })),
+    ).resolves.toBeDefined();
+  });
+
+  it('accepts an unlocked quote when no lock key was requested', async () => {
+    const mint = mintWith(mintQuoteBolt11Resp);
+    await expect(mint.createMintQuoteBolt11({ unit: 'sat', amount: 1 })).resolves.toBeDefined();
+    await expect(mint.createMintQuote('bank', { unit: 'sat' })).resolves.toBeDefined();
+  });
 });
 
 describe('malformed mint responses', () => {

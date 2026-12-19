@@ -121,7 +121,17 @@ describe('null means absent in mint responses', () => {
           requestFetch: () =>
             Promise.resolve(new Response(JSONInt.stringify(replaceAt(tree, path, null)))),
         });
-        await expect(call(mint, ex), `${route}: ${path.join('.')}`).resolves.toBeDefined();
+        const label = `${route}: ${path.join('.')}`;
+        // A requested NUT-20 lock must be echoed, so its pubkey is not optional on a new quote.
+        const lockRequested =
+          route === 'POST /v1/mint/quote/bolt11' &&
+          path.join('.') === 'pubkey' &&
+          typeof (ex.body as { pubkey?: unknown }).pubkey === 'string';
+        if (lockRequested) {
+          await expect(call(mint, ex), label).rejects.toThrow('Mint returned unlocked mint quote');
+        } else {
+          await expect(call(mint, ex), label).resolves.toBeDefined();
+        }
         checked++;
       }
     }
