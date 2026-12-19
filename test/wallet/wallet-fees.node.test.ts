@@ -249,6 +249,25 @@ describe('wallet.getFeesToInclude', () => {
     expect(wallet.getFeesToInclude(1).toString()).toBe('8');
   });
 
+  test('receive refuses a token its input fee uses up, before any request', async () => {
+    useKeysetWithFee(server, 1000);
+    let swaps = 0;
+    server.use(
+      http.post(mintUrl + '/v1/swap', () => {
+        swaps++;
+        return HttpResponse.json({ signatures: [] });
+      }),
+    );
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+    const proof = { id: FULL_DENOM_ID, amount: Amount.from(1), secret: 's1', C: 'C1' };
+
+    await expect(wallet.receive([proof])).rejects.toThrow(
+      'Nothing left to receive after fees: the token holds 1, the input fee is 1',
+    );
+    expect(swaps).toBe(0);
+  });
+
   test('fails fast instead of hanging when input_fee_ppk is degenerately large', async () => {
     useKeysetWithFee(server, 10_000_000_000);
     const wallet = new Wallet(mint, { unit });
@@ -693,7 +712,7 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
         expectedAmount: 100,
         privkey: priv(9),
       }),
-    ).toThrow(/holds no key for the requested receiver key/);
+    ).toThrow(/none of the given keys is the receiver key/);
     // The receiver key binds by x-coordinate: recovery walks either parity.
     const flipped = (pub(1).startsWith('02') ? '03' : '02') + pub(1).slice(2);
     const flippedPr = new PaymentRequest({
