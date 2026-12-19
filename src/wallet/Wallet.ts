@@ -51,7 +51,12 @@ import {
   UnknownKeysetError,
   isMintOperationError,
 } from '../model/Errors';
-import { lockOptionsOf, lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
+import {
+  lockOptionsOf,
+  lockToNutrootOptions,
+  p2pkToLockOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
@@ -2258,7 +2263,8 @@ class Wallet {
    * @param options.expectedAmount - For an amountless request; ignored when the request sets `a`.
    * @param options.privkey - The payee's key(s). Required when the request keys anything to them.
    * @throws If the proofs fall short of the amount, the request is invalid, this mint cannot settle
-   *   it, or a proof does not carry the requested lock or cannot be spent by the payee.
+   *   it or enforce its lock, or a proof does not carry the requested lock or cannot be spent by
+   *   the payee.
    */
   assertPaymentRequestSatisfied(
     pr: PaymentRequest,
@@ -2315,6 +2321,9 @@ class Wallet {
         }
         this.failIfNullish(nut10Lock, 'legacy proof: the request is for v3 proofs only');
         assertSecretIsLock(nut10Lock, p.secret, 'nut10 request', this._logger);
+        // The payee holds the lock only if this mint enforces its kind (NUT-11; HTLC also NUT-14).
+        const [refusal] = this.lockMintRefusals(p2pkToLockOptions(nut10Lock), p.id);
+        this.failIf(refusal !== undefined, refusal);
       }
     } else {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
