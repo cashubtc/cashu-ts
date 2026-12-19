@@ -440,6 +440,7 @@ export function createAuthWallet(mintUrl: string, options?: {
     oidc?: OIDCAuthOptions;
     customRequest?: RequestFn;
     requestFetch?: RequestFetch;
+    limiter?: RequestLimiter;
     logger?: Logger;
 }): Promise<{
     mint: Mint;
@@ -1270,6 +1271,7 @@ export class Mint {
     constructor(mintUrl: string, options?: {
         customRequest?: RequestFn;
         requestFetch?: RequestFetch;
+        limiter?: RequestLimiter;
         authProvider?: AuthProvider;
         logger?: Logger;
         wsKeepaliveMs?: number;
@@ -3018,6 +3020,7 @@ export class Wallet {
         strictCachedKeysets?: boolean;
         customRequest?: RequestFn;
         requestFetch?: RequestFetch;
+        limiter?: RequestLimiter;
         logger?: Logger;
         wsKeepaliveMs?: number;
     });

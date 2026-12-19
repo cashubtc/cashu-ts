@@ -14,6 +14,7 @@ import {
   setGlobalRequestOptions,
   type RequestFetch,
   type RequestFn,
+  type RequestLimiter,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { MINTCACHE, PUBKEYS } from '../consts';
@@ -201,6 +202,19 @@ describe('test wallet init', () => {
 
     expect(wallet.mint.mintUrl).toBe(mintUrl);
     expect(endpoints).toEqual([
+      `${mintUrl}/v1/info`,
+      `${mintUrl}/v1/keysets`,
+      `${mintUrl}/v1/keys`,
+    ]);
+  });
+
+  test('should pass limiter from wallet URL options to the mint', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+
+    const wallet = new Wallet(mintUrl, { unit, limiter });
+    await wallet.loadMint();
+
+    expect(limiter.mock.calls.map(([info]) => info.endpoint)).toEqual([
       `${mintUrl}/v1/info`,
       `${mintUrl}/v1/keysets`,
       `${mintUrl}/v1/keys`,

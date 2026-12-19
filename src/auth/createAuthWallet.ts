@@ -1,6 +1,11 @@
 import { type Logger } from '../logger';
 import { Mint } from '../mint/Mint';
-import request, { type RequestFetch, type RequestFn, type RequestOptions } from '../transport';
+import request, {
+  type RequestFetch,
+  type RequestFn,
+  type RequestLimiter,
+  type RequestOptions,
+} from '../transport';
 import { Wallet } from '../wallet/Wallet';
 
 import { AuthManager } from './AuthManager';
@@ -20,6 +25,8 @@ import { OIDCAuth, type OIDCAuthOptions } from './OIDCAuth';
  * @param options.customRequest Optional request function for mint HTTP calls.
  * @param options.requestFetch Optional fetch-compatible transport for mint HTTP calls. Ignored when
  *   `customRequest` is supplied.
+ * @param options.limiter Optional {@link RequestLimiter} for mint HTTP calls, used in place of any
+ *   global one. Ignored when `customRequest` is supplied.
  * @returns {mint, auth, oidc, wallet} — hydrated, ready to use.
  * @throws If mint does not require authentication.
  */
@@ -30,14 +37,15 @@ export async function createAuthWallet(
     oidc?: OIDCAuthOptions;
     customRequest?: RequestFn;
     requestFetch?: RequestFetch;
+    limiter?: RequestLimiter;
     logger?: Logger;
   },
 ): Promise<{ mint: Mint; auth: AuthManager; oidc: OIDCAuth; wallet: Wallet }> {
   let requestInstance: RequestFn | undefined = options?.customRequest;
-  if (!requestInstance && options?.requestFetch) {
-    const requestFetch = options.requestFetch;
+  if (!requestInstance && (options?.requestFetch || options?.limiter)) {
+    const { requestFetch, limiter } = options;
     requestInstance = <T>(args: RequestOptions): Promise<T> =>
-      request<T>({ ...args, fetch: requestFetch });
+      request<T>({ ...args, fetch: requestFetch, limiter });
   }
 
   // 1. Create an AuthManager for both BAT and CAT handling
@@ -53,6 +61,7 @@ export async function createAuthWallet(
     authProvider: auth,
     customRequest: options?.customRequest,
     requestFetch: options?.requestFetch,
+    limiter: options?.limiter,
     logger: options?.logger,
   });
 

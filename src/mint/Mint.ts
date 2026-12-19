@@ -46,6 +46,7 @@ import request, {
   setRequestLogger,
   type RequestFn,
   type RequestFetch,
+  type RequestLimiter,
   type RequestOptions,
   type ResponseMeta,
 } from '../transport';
@@ -148,6 +149,8 @@ class Mint {
    *   must follow the {@link RequestFn} error contract.
    * @param requestFetch Optional fetch-compatible transport for the default mint request pipeline.
    *   Ignored when `customRequest` is supplied.
+   * @param limiter Optional {@link RequestLimiter} for this mint's requests, used in place of any
+   *   global one. Ignored when `customRequest` is supplied.
    * @param authTokenGetter Optional. Function to obtain a NUT-22 BlindedAuthToken (e.g. from a
    *   database or localstorage)
    * @param wsKeepaliveMs Optional. Probes the NUT-17 socket at this interval and drops it as an
@@ -158,6 +161,7 @@ class Mint {
     options?: {
       customRequest?: RequestFn;
       requestFetch?: RequestFetch;
+      limiter?: RequestLimiter;
       authProvider?: AuthProvider;
       logger?: Logger;
       wsKeepaliveMs?: number;
@@ -167,10 +171,10 @@ class Mint {
     this._wsKeepaliveMs = options?.wsKeepaliveMs;
     if (options?.customRequest) {
       this._request = options.customRequest;
-    } else if (options?.requestFetch) {
-      const requestFetch = options.requestFetch;
+    } else if (options?.requestFetch || options?.limiter) {
+      const { requestFetch, limiter } = options;
       this._request = <T>(args: RequestOptions): Promise<T> =>
-        request<T>({ ...args, fetch: requestFetch });
+        request<T>({ ...args, fetch: requestFetch, limiter });
     } else {
       this._request = request;
     }

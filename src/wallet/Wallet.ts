@@ -88,7 +88,7 @@ import { type BatchMintRequest, type Nut29Info } from '../model/types/NUT29';
 import type { Proof, ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 import { BATCH_POOL_SIZE, runPool } from '../transport';
-import type { RequestFetch, RequestFn } from '../transport';
+import type { RequestFetch, RequestFn, RequestLimiter } from '../transport';
 import {
   ABSOLUTE_MAX_BATCH_SIZE,
   ABSOLUTE_MAX_ARRAY_LENGTH,
@@ -361,6 +361,8 @@ class Wallet {
    * @param options.requestFetch Custom fetch-compatible transport for mint HTTP requests. Use this
    *   for per-wallet OHTTP, Tor, native HTTP clients, or proxies while preserving the default
    *   request pipeline. Ignored when `customRequest` is supplied.
+   * @param options.limiter {@link RequestLimiter} for this wallet's mint requests, used in place of
+   *   any global one. Ignored when `customRequest` is supplied.
    * @param options.logger Logger instance, default null logger.
    */
   constructor(
@@ -381,6 +383,7 @@ class Wallet {
       strictCachedKeysets?: boolean;
       customRequest?: RequestFn;
       requestFetch?: RequestFetch;
+      limiter?: RequestLimiter;
       logger?: Logger;
       /**
        * Probes the NUT-17 socket at this interval and drops it as an abnormal close when the mint
@@ -412,6 +415,7 @@ class Wallet {
             authProvider: options?.authProvider,
             customRequest: options?.customRequest,
             requestFetch: options?.requestFetch,
+            limiter: options?.limiter,
             logger: this._logger,
             wsKeepaliveMs: options?.wsKeepaliveMs,
           })

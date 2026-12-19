@@ -17,6 +17,7 @@ import {
   Amount,
   CTSError,
   JSONInt,
+  setGlobalRequestOptions,
 } from '../../src';
 import type {
   AuthProvider,
@@ -25,6 +26,7 @@ import type {
   MintQuoteBaseResponse,
   Proof,
   RequestFn,
+  RequestLimiter,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { setRequestLogger } from '../../src/transport/request';
@@ -2679,6 +2681,75 @@ describe('Mint per-call cancellation through the default transport', () => {
       }
     },
   );
+});
+
+describe('Mint limiter option', () => {
+  const keysets = () => Response.json({ keysets: [] });
+
+  it('runs the limiter before each request and releases it after', async () => {
+    const events: string[] = [];
+    const limiter = vi.fn<RequestLimiter>(() => {
+      events.push('take');
+      return () => events.push('release');
+    });
+    const requestFetch = vi.fn<typeof fetch>(async () => {
+      events.push('fetch');
+      return keysets();
+    });
+    const mint = new Mint(mintUrl, { requestFetch, limiter });
+
+    await mint.getKeySets();
+
+    expect(events).toEqual(['take', 'fetch', 'release']);
+    expect(limiter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'localhost:3338',
+        endpoint: `${mintUrl}/v1/keysets`,
+        method: 'GET',
+      }),
+    );
+  });
+
+  it('passes an error the limiter throws to the caller unchanged', async () => {
+    const refusal = new Error('busy');
+    const requestFetch = vi.fn<typeof fetch>(async () => keysets());
+    const mint = new Mint(mintUrl, {
+      requestFetch,
+      limiter: () => {
+        throw refusal;
+      },
+    });
+
+    await expect(mint.getKeySets()).rejects.toBe(refusal);
+    expect(requestFetch).not.toHaveBeenCalled();
+  });
+
+  it('is used in place of a global limiter', async () => {
+    const global = vi.fn<RequestLimiter>();
+    const limiter = vi.fn<RequestLimiter>();
+    setGlobalRequestOptions({ limiter: global });
+    try {
+      const mint = new Mint(mintUrl, { requestFetch: async () => keysets(), limiter });
+      await mint.getKeySets();
+      expect(limiter).toHaveBeenCalledTimes(1);
+      expect(global).not.toHaveBeenCalled();
+    } finally {
+      setGlobalRequestOptions({});
+    }
+  });
+
+  it('leaves the global options in force when given alone', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+    const fetchSpy = vi.fn<typeof fetch>(async () => keysets());
+    setGlobalRequestOptions({ fetch: fetchSpy });
+    try {
+      await new Mint(mintUrl, { limiter }).getKeySets();
+      expect(limiter).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      setGlobalRequestOptions({});
+    }
+  });
 });
 
 describe('NUT-19 cached endpoint entries', () => {
