@@ -482,12 +482,15 @@ export class WalletEvents {
       let cancelP: Promise<SubscriptionCanceller> | null = null; // handle to unsub later
       let to: ReturnType<typeof setTimeout> | null = null; // optional timeout timer
       let done = false;
+      // Ends the subscription with the wait, timeout included, even while it is still connecting
+      const wait = new AbortController();
 
       // Common cleanup: cancels subscription, clears timer, detaches abort listener.
       // If an error is provided, rejects the promise with it.
       const cleanup = (err?: unknown) => {
         if (done) return;
         done = true;
+        wait.abort();
         cancelSafely(cancelP);
         if (to) {
           clearTimeout(to);
@@ -522,7 +525,7 @@ export class WalletEvents {
           resolve(p); // resolve promise with payload
         },
         (e) => cleanup(e), // reject if subscription itself errors
-        opts, // abort and any polling fallback are the subscription's too
+        { ...opts, signal: wait.signal }, // the caller's signal reaches it through cleanup
       );
 
       // catch errors starting the subscription
