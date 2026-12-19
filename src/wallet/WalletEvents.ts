@@ -616,7 +616,8 @@ export class WalletEvents {
    * to the mint's `max_batch_size` quotes each, dropping to one request per quote only on a mint
    * without the batch endpoint; see {@link WatchOpts}.
    * @param ids List of mint quote IDs that should be subscribed to.
-   * @param cb Callback function that will be called whenever a mint quote state changes.
+   * @param cb Called whenever a mint quote state changes; an update with an older `updated_at` than
+   *   one already delivered for that quote is skipped.
    * @param err Called when the subscription fails, or when polling keeps failing.
    * @param opts Abort signal, payment method and polling fallback.
    * @returns A function that cancels the subscription.
@@ -653,6 +654,18 @@ export class WalletEvents {
         signal,
       );
     };
+    // NUT-04: never replace a quote with an older `updated_at`. Shared by socket and polling so it
+    // survives a fallback; an equal timestamp still delivers, as the field counts whole seconds.
+    const newest = new Map<string, number>();
+    const inOrder = (p: TRes) => {
+      if (p.updated_at != null) {
+        const last = newest.get(p.quote);
+        if (last !== undefined && p.updated_at < last) return;
+        newest.set(p.quote, p.updated_at);
+      }
+      // Returned so safeCallback still contains an async callback's rejection
+      return cb(p);
+    };
     return this._watch<TRes>(
       {
         kind: `${method}_mint_quote`,
@@ -660,7 +673,7 @@ export class WalletEvents {
         decode: guarded<TRes>((p) => normalizeMintQuoteUpdate(p, method), err, this.wallet.logger),
       },
       { fetch, key: (q) => q.quote, state: mintQuoteState },
-      cb,
+      inOrder,
       err,
       opts,
     );

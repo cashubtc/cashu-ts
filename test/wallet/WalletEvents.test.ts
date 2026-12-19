@@ -1483,6 +1483,97 @@ describe('WalletEvents', () => {
     });
   });
 
+  describe('mint quote update ordering', () => {
+    const quote = (id: string, updated_at: number | null, paid: number, issued: number) => ({
+      quote: id,
+      request: 'invoice',
+      unit: 'sat',
+      amount: 42,
+      expiry: null,
+      state: paid > issued ? 'PAID' : issued > 0 ? 'ISSUED' : 'UNPAID',
+      amount_paid: paid,
+      amount_issued: issued,
+      updated_at,
+    });
+    const stamps = (cb: ReturnType<typeof vi.fn>) =>
+      cb.mock.calls.map(([q]) => [q.quote, q.updated_at]);
+
+    it.each(['websocket', 'polling'])(
+      'mintQuotePaid ignores an older paid snapshot after a newer one (%s)',
+      async (transport) => {
+        vi.useFakeTimers();
+        const snapshots = [quote('q', 20, 42, 42), quote('q', 10, 42, 0), quote('q', 30, 84, 42)];
+        if (transport === 'polling') mock.getMintInfo.mockReturnValue(nut17([]));
+        let next = 0;
+        // checkMintQuote returns normalized amounts, as Mint does
+        mock.checkMintQuote.mockImplementation(async () => {
+          const s = snapshots[Math.min(next++, 2)];
+          return {
+            ...s,
+            amount: Amount.from(s.amount),
+            amount_paid: Amount.from(s.amount_paid),
+            amount_issued: Amount.from(s.amount_issued),
+          };
+        });
+        const cb = vi.fn();
+        const err = vi.fn();
+        const cancel = await events.mintQuotePaid(
+          'q',
+          cb,
+          err,
+          transport === 'polling' ? { pollMs: 10 } : undefined,
+        );
+        if (transport === 'websocket') {
+          for (const s of snapshots) mock.mint.webSocketConnection!.emit('bolt11_mint_quote', s);
+        } else {
+          await vi.advanceTimersByTimeAsync(25);
+        }
+        expect(stamps(cb)).toEqual([['q', 30]]);
+        expect(err).not.toHaveBeenCalled();
+        cancel();
+        vi.useRealTimers();
+      },
+    );
+
+    it('delivers equal and missing timestamps, and tracks each quote separately', async () => {
+      const cb = vi.fn();
+      await events.mintQuoteUpdates(['a', 'b'], cb, vi.fn());
+      const ws = mock.mint.webSocketConnection!;
+      ws.emit('bolt11_mint_quote', quote('a', 20, 0, 0));
+      ws.emit('bolt11_mint_quote', quote('a', 19, 0, 0));
+      ws.emit('bolt11_mint_quote', quote('a', 20, 42, 0));
+      ws.emit('bolt11_mint_quote', quote('a', null, 42, 42));
+      ws.emit('bolt11_mint_quote', quote('a', 15, 42, 0));
+      ws.emit('bolt11_mint_quote', quote('b', 5, 0, 0));
+      expect(stamps(cb)).toEqual([
+        ['a', 20],
+        ['a', 20],
+        ['a', null],
+        ['b', 5],
+      ]);
+    });
+
+    it('keeps the newest timestamp across the fallback to polling', async () => {
+      vi.useFakeTimers();
+      mock.checkMintQuote
+        .mockResolvedValueOnce(quote('a', 10, 42, 0))
+        .mockResolvedValue(quote('a', 30, 42, 42));
+      const cb = vi.fn();
+      const cancel = await events.mintQuoteUpdates(['a'], cb, vi.fn(), { pollMs: 10 });
+      const ws = mock.mint.webSocketConnection!;
+      ws.emit('bolt11_mint_quote', quote('a', 20, 42, 42));
+      ws.fail('bolt11_mint_quote', new Error('ws-down'));
+      await vi.advanceTimersByTimeAsync(15);
+      expect(mock.checkMintQuote).toHaveBeenCalledTimes(2);
+      expect(stamps(cb)).toEqual([
+        ['a', 20],
+        ['a', 30],
+      ]);
+      cancel();
+      vi.useRealTimers();
+    });
+  });
+
   describe('group()', () => {
     it('collects multiple cancellers and cancels all safely (async-safe)', async () => {
       const g = events.group();
