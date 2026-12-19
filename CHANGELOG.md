@@ -1,5 +1,23 @@
 # Changelog
 
+## [4.15.0](https://github.com/cashubtc/cashu-ts/compare/v4.14.1...v4.15.0) (2026-12-19)
+
+
+### Features
+
+* **model:** expose the NUT-06 demo flag on MintInfo ([#1692](https://github.com/cashubtc/cashu-ts/issues/1692)) ([2cd30f5](https://github.com/cashubtc/cashu-ts/commit/2cd30f582602a53bf794976835116051348c75c2))
+
+
+### Bug Fixes
+
+* **model:** cap a payment request's mint list ([#1698](https://github.com/cashubtc/cashu-ts/issues/1698)) ([ad310e1](https://github.com/cashubtc/cashu-ts/commit/ad310e1972210b71e88a126d15c9ccf62c51f330))
+* **p2pk:** strip invalid witness signatures when signing SIG_INPUTS proofs ([#1613](https://github.com/cashubtc/cashu-ts/issues/1613)) ([f183c10](https://github.com/cashubtc/cashu-ts/commit/f183c1064d4b233afcf7250829611fd51bcebf6e))
+* **payment-request:** never encode an empty mint list ([#1749](https://github.com/cashubtc/cashu-ts/issues/1749)) ([45b3d1e](https://github.com/cashubtc/cashu-ts/commit/45b3d1e6c952436406e54ef45c052b8298112099))
+* **utils:** cap mint URL length and share the trailing-slash strip ([#1599](https://github.com/cashubtc/cashu-ts/issues/1599)) ([ab0c0ac](https://github.com/cashubtc/cashu-ts/commit/ab0c0ac2f4be46edfb1bf6a993cc949d05d040df))
+* **wallet:** allow prepareMelt without change on an unbound wallet ([#1739](https://github.com/cashubtc/cashu-ts/issues/1739)) ([1fdd8b8](https://github.com/cashubtc/cashu-ts/commit/1fdd8b8ca833f7b36aca4dc19d2283a43aa6432f))
+* **wallet:** keep the wallet unit and options in withKeyset ([#1580](https://github.com/cashubtc/cashu-ts/issues/1580)) ([bf1bf9d](https://github.com/cashubtc/cashu-ts/commit/bf1bf9d22ade268260be98a695b559975adfc7c2))
+* **wallet:** validate batchRestore gapLimit and batchSize ([#1590](https://github.com/cashubtc/cashu-ts/issues/1590)) ([24e9393](https://github.com/cashubtc/cashu-ts/commit/24e939302949e06c4cb09510a67d3f9567ed9ca3))
+
 ## [4.14.1](https://github.com/cashubtc/cashu-ts/compare/v4.14.0...v4.14.1) (2026-12-01)
 
 
