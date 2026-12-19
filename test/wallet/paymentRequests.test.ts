@@ -1231,6 +1231,12 @@ describe('NUT-18 payment payloads', () => {
       ['a non-string id', JSON.stringify({ ...valid(), id: 7 }), /id must be a string/],
       ['a non-string memo', JSON.stringify({ ...valid(), memo: 7 }), /memo must be a string/],
       ['missing proofs', JSON.stringify({ ...valid(), proofs: [] }), /missing proofs/],
+      ['absent proofs', JSON.stringify({ ...valid(), proofs: undefined }), /missing proofs/],
+      [
+        'a proofs object',
+        JSON.stringify({ ...valid(), proofs: { 0: valid().proofs[0] } }),
+        /missing proofs/,
+      ],
       [
         'a malformed proof',
         JSON.stringify({ ...valid(), proofs: [{ amount: 1 }] }),

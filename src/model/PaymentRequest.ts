@@ -282,10 +282,15 @@ function isShortKeysetId(id: string): boolean {
 /**
  * Reads a legacy payload's metadata from its already-checked proofs.
  */
-function payloadMetadataLegacy({ mint, unit, memo, proofs }: PaymentRequestPayload): TokenMetadata {
+function payloadMetadataLegacy({
+  mint,
+  unit,
+  memo,
+  proofs,
+}: PaymentRequestPayload & { unit: string }): TokenMetadata {
   return {
     mint,
-    unit: unit ?? 'sat',
+    unit,
     ...(memo !== undefined && { memo }),
     amount: sumProofs(proofs),
     proofAmounts: proofs.map((p) => p.amount),
@@ -332,7 +337,6 @@ export function decodePaymentPayload(
   return {
     ...(payload.id !== undefined && { id: payload.id }),
     ...decoded,
-    unit: decoded.unit ?? 'sat',
     token: payload.token,
   };
 }
