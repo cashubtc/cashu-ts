@@ -1475,7 +1475,16 @@ describe('WalletEvents', () => {
         const snapshots = [quote('q', 20, 42, 42), quote('q', 10, 42, 0), quote('q', 30, 84, 42)];
         if (transport === 'polling') mock.getMintInfo.mockReturnValue(nut17([]));
         let next = 0;
-        mock.checkMintQuote.mockImplementation(async () => snapshots[Math.min(next++, 2)]);
+        // checkMintQuote returns normalized amounts, as Mint does
+        mock.checkMintQuote.mockImplementation(async () => {
+          const s = snapshots[Math.min(next++, 2)];
+          return {
+            ...s,
+            amount: Amount.from(s.amount),
+            amount_paid: Amount.from(s.amount_paid),
+            amount_issued: Amount.from(s.amount_issued),
+          };
+        });
         const cb = vi.fn();
         const err = vi.fn();
         const cancel = await events.mintQuotePaid(
