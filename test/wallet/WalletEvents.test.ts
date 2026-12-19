@@ -524,14 +524,14 @@ describe('WalletEvents', () => {
       expect(ws.createSubscription).not.toHaveBeenCalled();
     });
 
-    it('rejects on timeout and unsubscribes', async () => {
+    it('rejects on timeout and sends nothing once the connect settles', async () => {
       vi.useFakeTimers();
       const p = events.onceMintPaid('q3', { timeoutMs: 10 });
       vi.advanceTimersByTime(11);
       await expect(p).rejects.toThrow(/Timeout waiting for mint paid/);
       const ws = mock.mint.webSocketConnection!;
       await flushMicrotasks();
-      expect(ws.cancelSubscription).toHaveBeenCalled();
+      expect(ws.createSubscription).not.toHaveBeenCalled();
       vi.useRealTimers();
     });
 
@@ -691,14 +691,27 @@ describe('WalletEvents', () => {
       expect(rmSpy).toHaveBeenCalled();
     });
 
-    it('rejects on timeout and unsubscribes', async () => {
+    it('rejects on timeout and sends nothing once the connect settles', async () => {
       vi.useFakeTimers();
       const p = events.onceMeltPaid('m-timeout', { timeoutMs: 10 });
       vi.advanceTimersByTime(11);
       await expect(p).rejects.toThrow(/Timeout waiting for melt paid/);
       const ws = mock.mint.webSocketConnection!;
       await flushMicrotasks();
+      expect(ws.createSubscription).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it('unsubscribes a live subscription on timeout', async () => {
+      vi.useFakeTimers();
+      const p = events.onceMeltPaid('m-live', { timeoutMs: 10 });
+      await flushMicrotasks(); // sub ready
+      const ws = mock.mint.webSocketConnection!;
+      expect(ws.createSubscription).toHaveBeenCalled();
+      vi.advanceTimersByTime(11);
+      await expect(p).rejects.toThrow(/Timeout waiting for melt paid/);
       expect(ws.cancelSubscription).toHaveBeenCalled();
+      expect(ws.count('bolt11_melt_quote')).toBe(0);
       vi.useRealTimers();
     });
 
