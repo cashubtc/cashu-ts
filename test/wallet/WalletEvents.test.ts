@@ -1018,6 +1018,17 @@ describe('WalletEvents', () => {
   });
 
   describe('quote subscriptions polling fallback', () => {
+    it('skips the first poll when onMode aborts during setup', async () => {
+      mock.getMintInfo.mockReturnValue(nut17([]));
+      const ac = new AbortController();
+      await events.mintQuoteUpdates(['a'], vi.fn(), vi.fn(), {
+        pollMs: 10,
+        signal: ac.signal,
+        onMode: () => ac.abort(),
+      });
+      expect(mock.checkMintQuote).not.toHaveBeenCalled();
+    });
+
     it('a watch started already aborted sends nothing', async () => {
       vi.useFakeTimers();
       mock.getMintInfo.mockReturnValue(nut17([]));
