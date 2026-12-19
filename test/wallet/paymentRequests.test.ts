@@ -215,6 +215,12 @@ describe('payment requests', () => {
     expect(PaymentRequest.fromEncodedRequest(decoded.toEncodedCreqA())).toEqual(decoded);
   });
 
+  test('never encodes an empty mint list', () => {
+    const request = new PaymentRequest(undefined, undefined, undefined, 'sat', []);
+    expect(request.toRawRequest()).not.toHaveProperty('m');
+    expect(request.isMintListStrict).toBeUndefined();
+  });
+
   test('rejects a creqA request containing duplicate amount keys', () => {
     // CBOR map: { a: 1, a: 1000, u: 'sat' }. A first-wins display and a last-wins decoder
     // would otherwise disagree about the amount the wallet sends.
