@@ -357,12 +357,18 @@ export class WalletEvents {
       safeCallback(opts?.onMode, m, this.wallet.logger, { event: kind });
     if (pollMs === undefined) {
       // Websocket only: still report the transport, on the first frame as the fallback path does
+      const signal = opts?.signal;
       const live = once(() => mode('websocket'));
+      let cancelled = false;
       const onWire = (wire: W) => {
         live();
-        deliver(wire);
+        if (!cancelled && !signal?.aborted) deliver(wire);
       };
-      return this._subscribe(kind, filters, onWire, err, opts?.signal);
+      const cancel = await this._subscribe(kind, filters, onWire, err, signal);
+      return () => {
+        cancelled = true;
+        cancel();
+      };
     }
     if (!(pollMs > 0)) throw new CTSError('pollMs must be a positive number');
 
@@ -398,7 +404,7 @@ export class WalletEvents {
       );
       const onWire = (wire: W) => {
         live();
-        deliver(wire);
+        if (!sub.signal.aborted) deliver(wire);
       };
       this._subscribe(kind, filters, onWire, startPolling, sub.signal, startPolling).catch(
         startPolling,
