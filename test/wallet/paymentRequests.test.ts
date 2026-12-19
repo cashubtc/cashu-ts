@@ -182,6 +182,21 @@ describe('payment requests', () => {
     expect(PaymentRequest.fromEncodedRequest(decoded.toEncodedCreqA())).toEqual(decoded);
   });
 
+  test('reads an empty mint list as absent and never encodes one', () => {
+    const request = new PaymentRequest({ unit: 'sat', mints: [] });
+    expect(request.mints).toBeUndefined();
+    expect(request.isMintListStrict).toBeUndefined();
+    expect(request.toRawRequest()).not.toHaveProperty('m');
+    request.mints = []; // the field is public
+    expect(request.toRawRequest()).not.toHaveProperty('m');
+    const raw = { u: 'sat', m: [] };
+    const decoded = PaymentRequest.fromEncodedRequest(
+      'creqA' + encodeUint8ToBase64Url(encodeCBOR(raw)),
+    );
+    expect(decoded.mints).toBeUndefined();
+    expect(decoded.isMintListStrict).toBeUndefined();
+  });
+
   describe('copies', () => {
     const transport = () => ({
       type: PaymentRequestTransportType.POST,

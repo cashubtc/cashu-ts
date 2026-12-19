@@ -190,7 +190,8 @@ export class PaymentRequest {
     this.id = options.id;
     this.nutroot = options.nutroot;
     this.unit = options.unit;
-    this.mints = options.mints;
+    // An empty list means no list: a strict empty one would refuse every payment.
+    this.mints = options.mints?.length ? options.mints : undefined;
     this.description = options.description;
     this.transport = options.transport;
     this.nut10 = options.nut10 && copyNut10(options.nut10);
@@ -425,7 +426,7 @@ export class PaymentRequest {
     if (this.unit) {
       rawRequest.u = this.unit;
     }
-    if (this.mints) {
+    if (this.mints?.length) {
       rawRequest.m = [...this.mints];
     }
     if (this.mintsPreferred !== undefined) {
