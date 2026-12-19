@@ -186,6 +186,25 @@ describe('WalletEvents', () => {
       expect(modes).toEqual(['websocket']);
     });
 
+    it.each([
+      [undefined, 'abort'],
+      [undefined, 'cancel'],
+      [100, 'abort'],
+      [100, 'cancel'],
+    ] as const)('drops the first frame (pollMs %s, %s in onMode)', async (pollMs, stop) => {
+      const ac = new AbortController();
+      const cb = vi.fn();
+      const cancel = await events.mintQuoteUpdates(['a'], cb, vi.fn(), {
+        pollMs,
+        signal: ac.signal,
+        onMode: () => (stop === 'abort' ? ac.abort() : cancel()),
+      });
+      const ws = mock.mint.webSocketConnection!;
+      ws.emit('bolt11_mint_quote', { quote: 'a', state: 'PAID', amount: 1 });
+      expect(ws.count('bolt11_mint_quote')).toBe(0);
+      expect(cb).not.toHaveBeenCalled();
+    });
+
     it('mintQuotePaid only forwards PAID', async () => {
       const cb = vi.fn();
       const err = vi.fn();
