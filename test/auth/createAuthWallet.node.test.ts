@@ -359,7 +359,13 @@ describe('createAuthWallet wiring', () => {
       await ready;
       await oidc.passwordGrant('new', 'pass');
       release();
-      await pending;
+      // The manager's caller waited through the sign-in, so gets nothing; the provider returns its own
+      // refresh result.
+      expect(await pending).toEqual(
+        driver === 'manager'
+          ? undefined
+          : expect.objectContaining({ access_token: 'old-refreshed' }),
+      );
       expect(auth.getCAT()).toBe('new');
       expect(auth['tokens'].refreshToken).toBe('new-r');
     },
