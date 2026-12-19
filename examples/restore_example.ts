@@ -36,7 +36,6 @@ import { randomBytes } from '@noble/hashes/utils.js';
 import {
   CheckStateEnum,
   MeltQuoteState,
-  MintQuoteState,
   Wallet,
   deriveSecretAndBlindingFactor,
   sumProofs,
@@ -141,7 +140,9 @@ async function mintSats(wallet: Wallet, amount: number) {
   // Every mint quote is locked to a key the wallet holds (NUT-20); a seeded wallet derives one.
   const { pubkey, privkey } = await wallet.createQuoteLockKey();
   const quote = await wallet.createMintQuoteBolt11(amount, pubkey);
-  while ((await wallet.checkMintQuoteBolt11(quote.quote)).state !== MintQuoteState.PAID) {
+  for (;;) {
+    const q = await wallet.checkMintQuoteBolt11(quote.quote);
+    if (q.amount_paid.greaterThan(q.amount_issued)) break;
     await new Promise((r) => setTimeout(r, 200));
   }
   proofs.push(...(await wallet.mintProofsBolt11(amount, quote, { privkey })));

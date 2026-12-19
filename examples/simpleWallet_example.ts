@@ -3,7 +3,6 @@ import {
   MeltQuoteBolt11Response,
   MeltQuoteState,
   MintQuoteBolt11Response,
-  MintQuoteState,
   Proof,
   Token,
   Wallet,
@@ -69,7 +68,7 @@ const runWalletExample = async () => {
         // with this call, we can check the current status of a given quote
         console.log('Checking the status of the quote: ' + q.quote);
         const quote = await wallet.checkMintQuoteBolt11(q.quote);
-        if (quote.state === MintQuoteState.PAID) {
+        if (quote.amount_paid.greaterThan(quote.amount_issued)) {
           //if the quote was paid, we can ask the mint to issue the signatures for the ecash
           const response = await wallet.mintProofsBolt11(mintAmount, quote, { privkey });
           console.log(`minted proofs: ${response.map((p) => p.amount.toString()).join(', ')} sats`);
@@ -79,7 +78,7 @@ const runWalletExample = async () => {
 
           // after successfull minting, let's try to send some ecash
           sendEcash(10);
-        } else if (quote.state === MintQuoteState.ISSUED) {
+        } else if (quote.amount_issued.greaterThan(0)) {
           // if the quote has already been issued, we will receive an error if we try to mint again
           console.error('Quote has already been issued');
           return;
