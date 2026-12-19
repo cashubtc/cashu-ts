@@ -94,7 +94,18 @@ import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
 setGlobalRequestOptions({ limiter: createRequestLimiter({ max: 24, perMs: 60_000 }) });
 ```
 
-`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or a different policy per mint, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
+To limit one mint alone, pass `limiter` to its `Mint`, `Wallet` or `createAuthWallet` instead. It is used in place of any global limiter for that instance's requests.
+
+```typescript
+import { Wallet, createRequestLimiter } from '@cashu/cashu-ts';
+
+const wallet = new Wallet('http://localhost:3338', {
+  unit: 'sat',
+  limiter: createRequestLimiter({ max: 10, perMs: 60_000 }),
+});
+```
+
+`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or kept across restarts, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
 
 ### Transport policy
 

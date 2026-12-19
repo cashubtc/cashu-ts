@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { beforeAll, beforeEach, afterEach, afterAll, test, describe, expect, vi } from 'vitest';
 
-import type { RequestFetch, RequestFn } from '../../src';
+import type { RequestFetch, RequestFn, RequestLimiter } from '../../src';
 import { createAuthWallet } from '../../src/auth/createAuthWallet';
 import { OIDCAuth } from '../../src/auth/OIDCAuth';
 import { ConsoleLogger } from '../../src/logger';
@@ -188,6 +188,28 @@ describe('createAuthWallet wiring', () => {
       `${mintUrl}/v1/info`,
       `${mintUrl}/v1/keysets`,
       `${mintUrl}/v1/keys`,
+    ]);
+  });
+
+  test('wires limiter through mint, wallet hydration and auth manager', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+    const payloads: Record<string, unknown> = {
+      '/v1/info': infoResp,
+      '/v1/keysets': dummyKeysetResp,
+      '/v1/keys': dummyKeysResp,
+      '/v1/auth/blind/keysets': { keysets: [] },
+    };
+    const requestFetch: RequestFetch = async (input) =>
+      Response.json(payloads[new URL(String(input)).pathname]);
+
+    const { auth } = await createAuthWallet(mintUrl, { requestFetch, limiter });
+    await auth['req']({ endpoint: `${mintUrl}/v1/auth/blind/keysets`, method: 'GET' });
+
+    expect(limiter.mock.calls.map(([info]) => info.endpoint)).toEqual([
+      `${mintUrl}/v1/info`,
+      `${mintUrl}/v1/keysets`,
+      `${mintUrl}/v1/keys`,
+      `${mintUrl}/v1/auth/blind/keysets`,
     ]);
   });
 
