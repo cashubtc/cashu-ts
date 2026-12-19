@@ -3783,6 +3783,7 @@ class Wallet {
     outputType?: OutputType,
   ): Promise<MeltPreview<TQuote>> {
     this.validateMeltQuote(meltQuote);
+    this.getMintInfo(); // throws on a wallet that has not loaded
     outputType = outputType ?? this.defaultOutputType(); // Fallback to policy
     const { keysetId, onCountersReserved, nut08Change = true } = config || {};
 
@@ -3804,13 +3805,10 @@ class Wallet {
       });
     }
 
-    // Plain getKeyset: melting needs no new outputs, so an inactive/legacy keyset must not
-    // block withdrawal. A mint unwinding liabilities deactivates keysets but
-    // keeps melt open; gate output creation below, not the melt itself.
-    let keyset = this.getKeyset(keysetId); // specified or wallet keyset
     const normalizedProofs = normalizeProofAmounts(proofsToSend);
     const sendAmount = sumProofs(normalizedProofs);
     let outputData: OutputDataLike[] = [];
+    let keyset: Keyset | undefined; // resolved only for automatic change
 
     // feeReserve is the overage above the invoice/offer amount.
     // In the common case where selected proofs = amount + fee_reserve,
@@ -3834,13 +3832,15 @@ class Wallet {
     // Create NUT-08 blanks for return of melt change (if supported)
     // Note: zero amount + zero denomination passes splitAmount validation
     else if (nut08Change && feeReserve.greaterThan(0)) {
-      // Now we actually create outputs the mint must sign: enforce the output policy.
-      this.failIf(
-        !keyset.isActive,
-        'Melt change keyset is inactive. Use an active keyset or set nut08Change: false to forfeit it',
-        { keyset: keyset.id },
-      );
-      keyset = this.getOutputKeyset(keysetId);
+      // A mint can retire a unit while still accepting its proofs for withdrawal.
+      try {
+        keyset = this.getOutputKeyset(keysetId);
+      } catch (cause) {
+        if (!(cause instanceof CTSError)) throw cause;
+        throw new CTSError(`${cause.message} (set nut08Change: false to forfeit melt change)`, {
+          cause,
+        });
+      }
       // NUT-08 blank outputs: ceil(log2(feeReserve)) blinded messages, at least one.
       // Computed on bigint so a u64-scale reserve cannot lose precision to a float.
       const count = Math.max(ceilLog2(feeReserve.toBigInt()), 1);
@@ -3872,7 +3872,11 @@ class Wallet {
       method,
       inputs: normalizedProofs,
       outputData,
-      keysetId: keyset.id,
+      // Deprecated field: without change outputs, report the binding if there is one.
+      keysetId:
+        keyset?.id ??
+        keysetId ??
+        (this._boundKeysetId === PENDING_KEYSET_ID ? '' : this._boundKeysetId),
       quote: meltQuote,
     };
 
