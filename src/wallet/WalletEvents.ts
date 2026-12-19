@@ -951,6 +951,11 @@ export class WalletEvents {
           (e) => drop(quoteId, e),
           { pollMs, replayTimeoutMs, onMode, method },
         );
+        // onMode may have aborted the race before this canceller was available.
+        if (done) {
+          cancelSafely(c);
+          break;
+        }
         cancels.set(quoteId, c);
         void c.catch((e) => drop(quoteId, e)); // errors setting up
       }
