@@ -484,40 +484,168 @@ describe('melt proofs', () => {
     expect(meltTxn.quote.quote).toBe('test_melt_quote');
   });
 
-  test('prepareMelt works on an inactive keyset when no change is created', async () => {
-    // A mint unwinding liabilities deactivates keysets but keeps melt open. Withdrawing with
-    // no NUT-08 change creates no outputs, so an inactive keyset must not block the melt.
-    const wallet = new Wallet(mint, { unit });
-    await wallet.loadMint();
-    (wallet.getKeyset() as unknown as { _active: boolean })._active = false;
-
-    const meltQuote: MeltQuoteBolt11Response = {
-      quote: 'test_melt_quote',
-      amount: Amount.from(10),
-      fee_reserve: Amount.from(3),
-      request: 'bolt11request',
+  describe('melting after the mint retires the wallet unit', () => {
+    const inactive = { ...MINTCACHE.keysets[0], active: false };
+    const quote: MeltQuoteBolt11Response = {
+      quote: 'withdraw',
+      amount: Amount.from(2000), // the test invoice is for 2000 sat
+      fee_reserve: Amount.from(48),
+      request: invoice,
       state: MeltQuoteState.UNPAID,
-      expiry: 1234567890,
+      expiry: 2_000_000_000,
       payment_preimage: null,
-      unit: 'sat',
+      unit,
       method: 'bolt11',
     };
-    const proofsToSend: Proof[] = [
-      { id: '00bd033559de27d0', amount: Amount.from(8), secret: 'secret1', C: 'C1' },
-      { id: '00bd033559de27d0', amount: Amount.from(5), secret: 'secret2', C: 'C2' },
-    ];
-
-    // No change requested: must not throw on the inactive keyset
-    const meltTxn = await wallet.prepareMelt('bolt11', meltQuote, proofsToSend, {
-      nut08Change: false,
+    const proof = (amount: number): ProofLike => ({
+      id: inactive.id,
+      amount,
+      secret: `proof-${amount}`,
+      C: PUBKEYS[1],
     });
-    expect(meltTxn.outputData).toHaveLength(0);
-    expect(meltTxn.inputs).toHaveLength(2);
+    const overpaid = [proof(2048)];
 
-    // Change requested with a non-zero fee reserve: the output gate still applies
-    await expect(
-      wallet.prepareMelt('bolt11', meltQuote, proofsToSend, { nut08Change: true }),
-    ).rejects.toThrow('Melt change keyset is inactive');
+    function retireSat() {
+      // USD is still active. The mint lists the old sat keyset but no longer serves its keys.
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () =>
+          HttpResponse.json({ keysets: [inactive, MINTCACHE.keysets[1]] }),
+        ),
+        http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [MINTCACHE.keys[1]] })),
+      );
+    }
+
+    test.each([
+      { label: 'forfeits change', inputs: overpaid, reserve: 48, config: { nut08Change: false } },
+      {
+        label: 'pays the exact amount',
+        inputs: [1024, 512, 256, 128, 64, 16].map(proof),
+        reserve: 0,
+        config: undefined,
+      },
+    ])('a fresh wallet $label without a bound keyset', async ({ inputs, reserve, config }) => {
+      retireSat();
+      const requests: unknown[] = [];
+      const response = { ...quote, amount: 2000, fee_reserve: reserve };
+      server.use(
+        http.post(mintUrl + '/v1/melt/quote/bolt11', () => HttpResponse.json(response)),
+        http.post(mintUrl + '/v1/melt/bolt11', async ({ request }) => {
+          requests.push(await request.json());
+          return HttpResponse.json({ ...response, state: MeltQuoteState.PAID });
+        }),
+      );
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      expect(() => wallet.keysetId).toThrow('Wallet has no bound keyset');
+
+      const held = await wallet.createMeltQuoteBolt11(invoice);
+      const result = await wallet.meltProofsBolt11(held, inputs, config);
+      expect(result.quote.state).toBe(MeltQuoteState.PAID);
+      expect(result.change).toEqual([]);
+      expect(requests).toEqual([{ quote: held.quote, inputs, outputs: [] }]);
+    });
+
+    test('a bound wallet can still melt after its keyset goes inactive', async () => {
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      retireSat();
+      await wallet.loadMint(true);
+      expect(wallet.keysetId).toBe(inactive.id);
+
+      const preview = await wallet.prepareMelt('bolt11', quote, overpaid, { nut08Change: false });
+      expect(preview.outputData).toEqual([]);
+      await expect(wallet.prepareMelt('bolt11', quote, overpaid)).rejects.toThrow(
+        /Inactive keyset.*nut08Change: false/,
+      );
+    });
+
+    test('an explicit keyless keyset is only resolved for automatic change', async () => {
+      retireSat();
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      const config = { keysetId: inactive.id };
+      const preview = await wallet.prepareMelt('bolt11', quote, overpaid, {
+        ...config,
+        nut08Change: false,
+      });
+      expect(preview.outputData).toEqual([]);
+      await expect(wallet.prepareMelt('bolt11', quote, overpaid, config)).rejects.toThrow(
+        /Keyset has no keys loaded.*nut08Change: false/,
+      );
+    });
+
+    test('custom outputs need no wallet-selected change keyset', async () => {
+      retireSat();
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      // The caller supplies the output. The mint would refuse to sign on this inactive id.
+      const data = [
+        new OutputData(
+          { amount: Amount.zero(), B_: PUBKEYS[1], id: inactive.id },
+          1n,
+          Uint8Array.of(1, 2, 3, 4),
+        ),
+      ];
+      const preview = await wallet.prepareMelt('bolt11', quote, overpaid, undefined, {
+        type: 'custom',
+        data,
+      });
+      expect(preview.outputData).toEqual(data);
+    });
+
+    test('an overpayment still needs change even if the quoted reserve is zero', async () => {
+      retireSat();
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      const noReserve = { ...quote, fee_reserve: Amount.zero() };
+
+      await expect(wallet.prepareMelt('bolt11', noReserve, overpaid)).rejects.toMatchObject({
+        message: expect.stringMatching(/Wallet has no bound keyset.*nut08Change: false/),
+        cause: expect.objectContaining({ message: expect.stringContaining('No active keyset') }),
+      });
+    });
+
+    test('a newer active version keeps its upgrade diagnosis alongside the change hint', async () => {
+      const future = { ...DUMMY_TEST_KEYSET, id: 'ff' + inactive.id.slice(2) };
+      const wallet = new Wallet(mintUrl);
+      wallet.loadMintFromCache(mintInfoResp, { mintUrl, savedAt: 0, keysets: [inactive, future] });
+
+      await expect(wallet.prepareMelt('bolt11', quote, overpaid)).rejects.toThrow(
+        /Upgrade to spend on this mint.*nut08Change: false/,
+      );
+    });
+
+    test('an unloaded wallet cannot melt even when it needs no change', async () => {
+      const wallet = new Wallet(mintUrl);
+      const config = { nut08Change: false };
+      const check = vi
+        .spyOn(wallet, 'checkMeltQuote')
+        .mockRejectedValue(new Error('unexpected lookup'));
+      const partial = { quote: quote.quote, amount: quote.amount };
+      await expect(wallet.prepareMelt('bolt11', partial, overpaid, config)).rejects.toThrow(
+        'Mint info not initialized',
+      );
+      expect(check).not.toHaveBeenCalled();
+    });
+
+    test('a restarted wallet can forfeit change when the mint dropped its pin', async () => {
+      retireSat();
+      const wallet = new Wallet(mintUrl, { keysetId: '00ffffffffffffff' });
+      await expect(wallet.loadMint()).rejects.toThrow(/not found/);
+
+      const preview = await wallet.prepareMelt('bolt11', quote, overpaid, { nut08Change: false });
+      expect(preview.outputData).toEqual([]);
+    });
+
+    test('unexpected errors selecting change propagate unchanged', async () => {
+      const wallet = new Wallet(mintUrl);
+      await wallet.loadMint();
+      const failure = new Error('unexpected keyset error');
+      vi.spyOn(wallet, 'getKeyset').mockImplementationOnce(() => {
+        throw failure;
+      });
+      await expect(wallet.prepareMelt('bolt11', quote, overpaid)).rejects.toBe(failure);
+    });
   });
 
   test('prepareMelt uses one NUT-08 blank for a 1-sat fee reserve', async () => {

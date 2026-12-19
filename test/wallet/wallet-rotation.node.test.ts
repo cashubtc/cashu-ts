@@ -31,7 +31,7 @@ import {
 } from '../../src';
 import { DUMMY_TEST_KEYSET, DUMMY_TEST_KEYS, PUBKEYS } from '../consts';
 
-import { mintUrl, mint, unit, useTestServer } from './_setup';
+import { mintUrl, mint, mintInfoResp, unit, useTestServer } from './_setup';
 
 const server = useTestServer();
 
@@ -932,6 +932,53 @@ describe('send and melt inputs across a rotation', () => {
     expect(preview.inputs).toHaveLength(2);
     expect(preview.outputData[0].blindedMessage.id).toBe('009a1f293253e41e'); // NUT-08 blanks on the repaired binding
     expect(counts().keysetsRequests).toBe(1);
+  });
+
+  test('prepareMelt can use a refreshed keyset even when the mint dropped the wallet pin', async () => {
+    const wallet = new Wallet(mintUrl, { unit, keysetId: proofOnA.id });
+    await wallet.loadMint();
+    server.use(
+      http.get(mintUrl + '/v1/info', () =>
+        HttpResponse.json({ ...mintInfoResp, max_array_length: 50 }),
+      ),
+      http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [keysetB] })),
+      http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [keysB] })),
+    );
+
+    // The input triggers a repair. The missing pin must not discard the new keys for change.
+    const preview = await wallet.prepareMelt('bolt11', meltQuote, meltProofsOn(keysetB.id), {
+      keysetId: keysetB.id,
+    });
+    expect(preview.outputData[0].blindedMessage.id).toBe(keysetB.id);
+    expect(wallet.keysetId).toBe(proofOnA.id);
+    expect(wallet.keyChain.hasKeyset(proofOnA.id)).toBe(false);
+    expect(wallet.getMintInfo().maxArrayLength).toBe(50);
+  });
+
+  test('a failed melt keyset repair still updates the mint limit for state checks', async () => {
+    const wallet = new Wallet(mintUrl, { unit, keysetId: proofOnA.id });
+    vi.spyOn(wallet.mint, 'getInfo')
+      .mockResolvedValueOnce({ ...mintInfoResp, max_array_length: 100 })
+      .mockResolvedValueOnce({ ...mintInfoResp, max_array_length: 50 });
+    await wallet.loadMint();
+    vi.spyOn(wallet.mint, 'getKeySets').mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve)); // /info arrived first
+      throw new Error('keysets unavailable');
+    });
+
+    // A melt without change can proceed even when the mint no longer lists the input.
+    await wallet.prepareMelt('bolt11', meltQuote, meltProofsOn(keysetB.id), { nut08Change: false });
+    const sizes: number[] = [];
+    server.use(
+      http.post(mintUrl + '/v1/checkstate', async ({ request }) => {
+        const { Ys } = (await request.json()) as { Ys: string[] };
+        sizes.push(Ys.length);
+        return HttpResponse.json({ states: Ys.map((Y) => ({ Y, state: 'UNSPENT' })) });
+      }),
+    );
+    const proofs = Array.from({ length: 60 }, (_, i) => ({ id: keysetB.id, secret: `proof-${i}` }));
+    await wallet.checkProofsStates(proofs);
+    expect(sizes.sort((a, b) => b - a)).toEqual([50, 10]);
   });
 
   test('prepareMelt proceeds past a delisted input keyset with a warning', async () => {
