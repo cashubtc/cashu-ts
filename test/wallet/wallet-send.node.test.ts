@@ -1,6 +1,6 @@
 import { bytesToNumberBE, hexToBytes } from '@noble/curves/utils.js';
 import { HttpResponse, http } from 'msw';
-import { test, describe, expect } from 'vitest';
+import { test, describe, expect, vi } from 'vitest';
 
 import {
   Wallet,
@@ -208,6 +208,26 @@ describe('sendOffline witness normalization', () => {
     ];
 
     expect(() => wallet.sendOffline(3, proofs)).toThrow(/cannot be completed offline/);
+  });
+
+  test('an offline miss is not logged as an error, since send() falls back to a swap', async () => {
+    const logger = {
+      error: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      debug: vi.fn(),
+      trace: vi.fn(),
+      log: vi.fn(),
+    };
+    const wallet = new Wallet(mint, { unit, logger });
+    await wallet.loadMint();
+    const proofs: Proof[] = [
+      { id: '00bd033559de27d0', amount: Amount.from(2), secret: 's1', C: 'C1' },
+      { id: '00bd033559de27d0', amount: Amount.from(4), secret: 's2', C: 'C2' },
+    ];
+
+    expect(() => wallet.sendOffline(3, proofs)).toThrow(/cannot be completed offline/);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   test('refuses to select proofs from another unit on the same mint', async () => {

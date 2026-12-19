@@ -93,10 +93,10 @@ export type ProofSpendOptions = {
   /**
    * Unix seconds until which no other party can spend: 0 when one can now (a `bearer` proof, a key
    * path held by `other`, a leaf with no locktime, or an `unknown` leaf; a hashlock counts as
-   * open), else the earliest `after` leaf another party can satisfy. `Number.MAX_SAFE_INTEGER` when
-   * no other party has a spend path. Says nothing of this wallet's own power to spend: pair it with
-   * `spendable`. It judges the proof as given: a signature made with a held key and passed on
-   * elsewhere is not visible here.
+   * open), else the earliest `after` leaf another party can satisfy. `Infinity` when no other party
+   * has a spend path. Says nothing of this wallet's own power to spend: pair it with `spendable`.
+   * It judges the proof as given: a signature made with a held key and passed on elsewhere is not
+   * visible here.
    */
   noOtherSpenderUntil: number;
   /**

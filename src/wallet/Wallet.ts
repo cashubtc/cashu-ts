@@ -1652,6 +1652,10 @@ class Wallet {
     // Shape receive output type and denominations
     const keyset = this.getOutputKeyset(keysetId); // specified or wallet keyset
     const swapFee = this.getFeesForProofs(proofs);
+    this.failIf(
+      !totalAmount.greaterThan(swapFee),
+      `Nothing left to receive after fees: the token holds ${totalAmount.toString()}, the input fee is ${swapFee.toString()}`,
+    );
     const receiveAmount = totalAmount.subtract(swapFee);
     let receiveOT = this.configureOutputs(
       receiveAmount,
@@ -1728,12 +1732,11 @@ class Wallet {
       includeFees,
       exactMatch,
     );
-    // No selection covers the amount: fail rather than return an empty send. send() catches this
-    // and falls back to a swap; direct callers get a clear failure instead of a silent no-op.
-    this.failIf(
-      !sendAmount.isZero() && send.length === 0,
-      'Send cannot be completed offline for the requested amount',
-    );
+    // No selection covers the amount: throw rather than return an empty send. send() falls back to
+    // a swap, so this is not logged as an error; direct callers get a clear failure.
+    if (!sendAmount.isZero() && send.length === 0) {
+      throw new CTSError('Send cannot be completed offline for the requested amount');
+    }
     // Keep NUT-11 witnesses, but never transfer a NUT-10 transaction witness: it signs only the
     // sender's old transcript and would prevent the receiver from attaching a current one.
     const sendPrepared = dropTransactionWitnesses(
@@ -2457,7 +2460,7 @@ class Wallet {
     const receiverPrivs = privkeys.filter((priv) => cache.pubkey(priv).slice(2) === receiverX);
     this.failIf(
       receiverPrivs.length === 0,
-      'Nutroot request: options.privkey holds no key for the requested receiver key',
+      'Nutroot request: none of the given keys is the receiver key',
     );
     // `E` is present: verifyNutrootRequestTree rejects a receiver-keyed proof without one.
     const E = proof.spend_info?.E as string;

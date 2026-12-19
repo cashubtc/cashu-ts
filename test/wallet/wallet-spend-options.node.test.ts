@@ -630,15 +630,13 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('no other party can spend through a leaf that needs this wallet', async () => {
-    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).noOtherSpenderUntil).toBe(
-      Number.MAX_SAFE_INTEGER,
-    );
+    expect(spendOptions(nums([threshold([pub(BOB)])]), mine).noOtherSpenderUntil).toBe(Infinity);
     // One key of a 2-of-2: the other signer cannot move it alone.
     const shared = nums([threshold([pub(BOB), pub(STRANGER)], 2)]);
-    expect(spendOptions(shared, mine).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    expect(spendOptions(shared, mine).noOtherSpenderUntil).toBe(Infinity);
     // A commit leaf is no spend path.
     expect(spendOptions(nums([threshold([pub(BOB)]), commit]), mine).noOtherSpenderUntil).toBe(
-      Number.MAX_SAFE_INTEGER,
+      Infinity,
     );
   });
 
@@ -715,7 +713,7 @@ describe('wallet.spendOptions: who else can spend', () => {
     ]);
     const held = { privkey: [priv(ALICE), priv(BOB)] };
     const proof = legacy(twoOfThree);
-    expect(spendOptions(proof, held).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    expect(spendOptions(proof, held).noOtherSpenderUntil).toBe(Infinity);
     // NUT-11: a SIG_INPUTS signature covers the secret alone, so the third key needs no more.
     const signed = signP2PKProof(proof, priv(ALICE));
     expect(spendOptions(signed, held)).toMatchObject({ spendable: true, noOtherSpenderUntil: 0 });
@@ -727,12 +725,12 @@ describe('wallet.spendOptions: who else can spend', () => {
       ]),
     );
     expect(spendOptions(signP2PKProof(allThree, priv(ALICE)), held).noOtherSpenderUntil).toBe(
-      Number.MAX_SAFE_INTEGER,
+      Infinity,
     );
     // A SIG_ALL signature cannot be checked without its transaction, so any one counts.
     const sigAll = legacy(createP2PKsecret(pub(ALICE), [['sigflag', 'SIG_ALL']]));
     const single = { privkey: priv(ALICE) };
-    expect(spendOptions(sigAll, single).noOtherSpenderUntil).toBe(Number.MAX_SAFE_INTEGER);
+    expect(spendOptions(sigAll, single).noOtherSpenderUntil).toBe(Infinity);
     const witness = JSON.stringify({ signatures: ['ab'.repeat(64)] });
     expect(spendOptions({ ...sigAll, witness }, single).noOtherSpenderUntil).toBe(0);
   });

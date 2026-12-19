@@ -929,7 +929,7 @@ describe('nutroot edge cases', () => {
       return w.spendOptions([scriptOnly], { privkey: priv(3) })[0].noOtherSpenderUntil;
     };
     expect(stranger(['0001'])).toBe(0);
-    expect(stranger(['0002'])).toBe(Number.MAX_SAFE_INTEGER);
+    expect(stranger(['0002'])).toBe(Infinity);
     // Offline, with no mint info loaded, the leaf is judged on its keys alone.
     expect(new Wallet(mintUrl).spendOptions([proof], { privkey: priv(1) })[0]).toMatchObject({
       spendable: true,
@@ -963,7 +963,7 @@ describe('nutroot edge cases', () => {
     const ignored = loaded(['0001']);
     expect(ignored).toMatchObject({
       spendable: true,
-      noOtherSpenderUntil: Number.MAX_SAFE_INTEGER,
+      noOtherSpenderUntil: Infinity,
     });
     expect(ignored.script[1]).toMatchObject({ leaf: unknown, blockedBy: 'unlisted-by-mint' });
     // Listed: another party may spend through it at any time.

@@ -365,7 +365,7 @@ function withVerdict(
   const base = {
     canSpendKeyPath: keyPath,
     keyPathHeldBy,
-    noOtherSpenderUntil: Math.min(...opens, Number.MAX_SAFE_INTEGER),
+    noOtherSpenderUntil: Math.min(...opens, Infinity),
     script,
   };
   if (keyPath || script.some((o) => o.satisfiable)) return { ...base, spendable: true };
