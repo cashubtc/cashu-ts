@@ -99,7 +99,7 @@ export interface MeltPreview<
   outputData: OutputDataLike[];
   /**
    * Keyset the wallet prepared generated outputs under. Custom outputs name their own keyset per
-   * output.
+   * output. Empty when an unbound wallet made no outputs.
    *
    * @deprecated Read `outputData[i].blindedMessage.id` instead. Removed in v5.
    */

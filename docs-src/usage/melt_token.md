@@ -28,6 +28,10 @@ const meltResponse = await wallet.meltProofsBolt11(meltQuote, proofsToSend);
 
 Show `amount + fee_reserve` as the cost. A mint may return no change even when routing cost less than the reserve, so treat `change` as a refund to reconcile afterwards, not a figure to promise.
 
+If a mint retires a unit but still accepts withdrawals, pass proofs you already hold directly to `meltProofsBolt11`. The `wallet.send()` step above may need a swap, which requires an active keyset.
+
+The proofs must cover the invoice and fees. If the fee reserve and input fees are zero, proofs totaling exactly the invoice amount need no change outputs. For larger inputs, passing `{ nut08Change: false }` lets you withdraw without an active keyset, **forfeiting all change**, including any unused fee reserve.
+
 ## 2) Two-step melt with `prepareMelt()` / `completeMelt()`
 
 The two-step flow lets you persist the preview before paying. This is the recommended pattern when
