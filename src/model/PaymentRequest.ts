@@ -20,13 +20,22 @@ import {
   dropNullProofFields,
   hexToBytes,
   encodeCBOR,
+  getEncodedToken,
+  isBlsProof,
   isRecord,
   encodeUint8ToBase64UrlPadded,
   normalizeMintUrl,
+  getTokenMetadata,
+  sumProofs,
 } from '../utils';
 import { decodeBech32m, encodeBech32m } from '../utils/bech32m';
 import { JSONInt } from '../utils/JSONInt';
-import { ABSOLUTE_MAX_ARRAY_LENGTH, MAX_MINT_INFO_LIST, MAX_P2PK_PUBKEYS } from '../utils/limits';
+import {
+  ABSOLUTE_MAX_ARRAY_LENGTH,
+  MAX_MINT_INFO_LIST,
+  MAX_P2PK_PUBKEYS,
+  MAX_PAYLOAD_LENGTH,
+} from '../utils/limits';
 import { decodeTLV, encodeTLV } from '../utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../utils/tlv';
 import type { LockBuilder, LockFamily } from '../wallet/LockBuilder';
@@ -44,6 +53,7 @@ import { Amount, type AmountLike } from './Amount';
 import { CTSError } from './Errors';
 import { lockToNutrootOptions, lockToP2PKOptions, type CashuLockOptions } from './lock';
 import type { Proof } from './types/proof';
+import type { Token, TokenMetadata } from './types/token';
 
 /**
  * Normalizes a wire boolean flag, admitting true/false, the numeric 0/1 form, and null.
@@ -126,6 +136,205 @@ function readRecord(v: unknown, field: string): Record<string, unknown> | undefi
   if (v === undefined || v === null) return undefined;
   if (!isRecord(v)) throw new CTSError(`invalid payment request: ${field} must be a map`);
   return v;
+}
+
+/**
+ * Throws unless a payload holds between one and the receive limit of proofs.
+ */
+function checkPayloadProofCount(count: number): void {
+  if (count === 0) {
+    throw new CTSError('invalid payment payload: missing proofs');
+  }
+  if (count > ABSOLUTE_MAX_ARRAY_LENGTH) {
+    throw new CTSError(
+      `invalid payment payload: too many proofs: ${count}, maximum is ${ABSOLUTE_MAX_ARRAY_LENGTH}`,
+    );
+  }
+}
+
+/**
+ * Checks a payload's `token` is a bare V4 or newer token string, length-capped before any decode.
+ */
+function checkPayloadToken(token: unknown): string {
+  if (typeof token !== 'string') {
+    throw new CTSError('invalid payment payload: token must be a string');
+  }
+  if (token.length > MAX_PAYLOAD_LENGTH) {
+    throw new CTSError(`invalid payment payload: token exceeds ${MAX_PAYLOAD_LENGTH} characters`);
+  }
+  if (!/^cashu[B-Z]/.test(token)) {
+    throw new CTSError('invalid payment payload: token must be a bare V4 (cashuB) or newer token');
+  }
+  return token;
+}
+
+/**
+ * Runs a token decoder over a payload's token, reporting a failure as a payload error.
+ */
+function decodePayloadToken<T>(token: string, decode: (token: string) => T): T {
+  try {
+    return decode(token);
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new CTSError(`invalid payment payload: ${reason}`, { cause: e });
+  }
+}
+
+/**
+ * Parses a NUT-18 payment payload's JSON in either form, leaving a token undecoded.
+ *
+ * @internal Use `PaymentRequest.getPayloadMetadata` or `Wallet.decodePaymentPayload`.
+ */
+export function readPaymentPayload(
+  json: string,
+): { id?: string; token: string } | (PaymentRequestPayload & { unit: string; token?: undefined }) {
+  let raw: unknown;
+  try {
+    raw = JSONInt.parse(json, undefined, { strict: true });
+  } catch (e) {
+    throw new CTSError('invalid payment payload: not valid JSON', { cause: e });
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new CTSError('invalid payment payload: expected a JSON object');
+  }
+  const { id, memo, unit, mint, proofs, token } = raw as Record<string, unknown>;
+  // null reads as absent: some encoders (eg cdk) write an unset optional field as null.
+  if (id != null && typeof id !== 'string') {
+    throw new CTSError('invalid payment payload: id must be a string');
+  }
+  if (token != null) {
+    if (memo != null || unit != null || mint != null || proofs != null) {
+      throw new CTSError('invalid payment payload: token cannot be combined with legacy fields');
+    }
+    return { ...(id != null && { id }), token: checkPayloadToken(token) };
+  }
+  return readPayloadLegacy({ mint, unit, memo, proofs }, id ?? undefined);
+}
+
+/**
+ * Reads the legacy payload form's fields, for pre-v3 proofs.
+ */
+function readPayloadLegacy(
+  { mint, unit, memo, proofs }: Record<'mint' | 'unit' | 'memo' | 'proofs', unknown>,
+  id: string | undefined,
+): PaymentRequestPayload & { unit: string; token?: undefined } {
+  if (typeof mint !== 'string' || !mint) {
+    throw new CTSError('invalid payment payload: missing mint');
+  }
+  if (typeof unit !== 'string' || !unit) {
+    throw new CTSError('invalid payment payload: missing unit');
+  }
+  if (memo != null && typeof memo !== 'string') {
+    throw new CTSError('invalid payment payload: memo must be a string');
+  }
+  if (!Array.isArray(proofs)) {
+    throw new CTSError('invalid payment payload: missing proofs');
+  }
+  checkPayloadProofCount(proofs.length);
+  const normalized = proofs.map((p: unknown, i: number) => {
+    if (
+      typeof p !== 'object' ||
+      p === null ||
+      Array.isArray(p) ||
+      typeof (p as Record<string, unknown>).id !== 'string' ||
+      typeof (p as Record<string, unknown>).secret !== 'string' ||
+      typeof (p as Record<string, unknown>).C !== 'string'
+    ) {
+      throw new CTSError(`invalid payment payload: malformed proof at index ${i}`);
+    }
+    // Short keyset ids are a token encoding (NUT-00); a legacy proof carries the full id.
+    if (isShortKeysetId((p as Record<string, unknown>).id as string)) {
+      throw new CTSError(`invalid payment payload: short keyset id at index ${i}`);
+    }
+    // NUT-18: v3 proofs travel only in the token form.
+    if (isBlsProof(p as Pick<Proof, 'id'>)) {
+      throw new CTSError(`invalid payment payload: v3 proof at index ${i} must be sent as a token`);
+    }
+    const amount = (p as Record<string, unknown>).amount;
+    // Accept canonical decimal strings: plain JSON.stringify over Amount writes them.
+    if (typeof amount !== 'number' && typeof amount !== 'bigint' && typeof amount !== 'string') {
+      throw new CTSError(`invalid payment payload: malformed proof amount at index ${i}`);
+    }
+    // Same rule as the token decoders: an incomplete DLEQ does not travel.
+    const { dleq, ...rest } = p as Omit<Proof, 'amount'>;
+    return {
+      ...dropNullProofFields(rest),
+      amount: Amount.from(amount),
+      ...(dleq?.r && dleq.s && dleq.e && { dleq }),
+    };
+  });
+  return {
+    ...(id !== undefined && { id }),
+    ...(memo != null && { memo }),
+    unit,
+    mint,
+    proofs: normalized,
+  };
+}
+
+/**
+ * True for a 16-hex short keyset id of a v2 or later keyset; v1 ids are 16 hex and full.
+ */
+function isShortKeysetId(id: string): boolean {
+  return /^[0-9a-f]{16}$/i.test(id) && !id.startsWith('00');
+}
+
+/**
+ * Reads a legacy payload's metadata from its already-checked proofs.
+ */
+function payloadMetadataLegacy({ mint, unit, memo, proofs }: PaymentRequestPayload): TokenMetadata {
+  return {
+    mint,
+    unit: unit ?? 'sat',
+    ...(memo !== undefined && { memo }),
+    amount: sumProofs(proofs),
+    proofAmounts: proofs.map((p) => p.amount),
+  };
+}
+
+/**
+ * Writes the legacy payload form, for payees that cannot read tokens. v3 proofs cannot use it.
+ */
+function encodePayloadLegacy(
+  id: string | undefined,
+  mint: string,
+  unit: string,
+  proofs: Proof[],
+  memo: string | undefined,
+): string {
+  if (proofs.some(isBlsProof)) {
+    throw new CTSError('v3 proofs must be sent in the token payload format');
+  }
+  const payload = {
+    ...(id !== undefined && { id }),
+    ...(memo !== undefined && { memo }),
+    unit,
+    mint,
+    proofs,
+  };
+  // JSONInt writes proof amounts as numbers; plain JSON.stringify would quote them.
+  return JSONInt.stringify(payload)!;
+}
+
+/**
+ * Decodes a NUT-18 payment payload, reading a token with `decodeToken`.
+ *
+ * @internal Use `Wallet.decodePaymentPayload`, which resolves short keyset ids.
+ */
+export function decodePaymentPayload(
+  json: string,
+  decodeToken: (token: string) => Token,
+): PaymentRequestPayload {
+  const payload = readPaymentPayload(json);
+  if (payload.token === undefined) return payload;
+  const decoded = decodePayloadToken(payload.token, decodeToken);
+  checkPayloadProofCount(decoded.proofs.length);
+  return {
+    ...(payload.id !== undefined && { id: payload.id }),
+    ...decoded,
+    unit: decoded.unit ?? 'sat',
+    token: payload.token,
+  };
 }
 
 // Copies so callers and requests never share mutable state.
@@ -308,103 +517,56 @@ export class PaymentRequest {
    * Serializes the default NUT-18 payment payload for this request.
    *
    * @remarks
-   * Use this, not plain `JSON.stringify`, which writes proof amounts as quoted strings. Proofs must
-   * come from `mint` and net the request after fees: `wallet.ops.sendToRequest` produces both, this
-   * only packages. Send it as the POST body or Nostr DM content.
+   * Writes the token form (`{ id, token }`, a V4 token) unless `format: 'legacy'` asks for the
+   * legacy proofs form, for pre-v3 payees that cannot read tokens. Proofs must come from `mint` and
+   * net the request after fees: `wallet.ops.sendToRequest` produces both, this only packages.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
-   * @throws If the request has a strict mint list and `mint` is not in it.
+   * @param opts.format - `'token'` (default) or `'legacy'`.
+   * @throws If the request has a strict mint list and `mint` is not in it, or `'legacy'` is asked
+   *   for with v3 proofs.
    */
-  encodePayload(mint: string, proofs: Proof[], opts?: { memo?: string; unit?: string }): string {
+  encodePayload(
+    mint: string,
+    proofs: Proof[],
+    opts?: { memo?: string; unit?: string; format?: 'token' | 'legacy' },
+  ): string {
+    const format = opts?.format ?? 'token';
+    if (format !== 'token' && format !== 'legacy') {
+      throw new CTSError(`unknown payment payload format: ${String(format)}`);
+    }
     if (this.isMintListStrict && !this.includesMint(mint)) {
       throw new CTSError("mint is not in the request's strict mint list");
     }
-    const payload: PaymentRequestPayload = {
-      ...(this.id !== undefined && { id: this.id }),
-      ...(opts?.memo !== undefined && { memo: opts.memo }),
-      unit: this.unit ?? opts?.unit ?? 'sat',
-      mint,
-      proofs,
-    };
-    return JSONInt.stringify(payload)!;
+    const unit = this.unit ?? opts?.unit ?? 'sat';
+    if (format === 'legacy') {
+      return encodePayloadLegacy(this.id, mint, unit, proofs, opts?.memo);
+    }
+    const token = getEncodedToken({ mint, unit, proofs, memo: opts?.memo });
+    return JSON.stringify({ ...(this.id !== undefined && { id: this.id }), token });
   }
 
   /**
-   * Parses a default NUT-18 payment payload received from a payer.
+   * Reads a NUT-18 payment payload's id, mint, unit, memo and amounts, without keysets.
    *
    * @remarks
-   * Validates payload shape only, accepting proof amounts as JSON numbers or canonical decimal
-   * strings. To confirm the payment settles the request, pass the result to
-   * {@link Wallet.assertPaymentRequestSatisfied}. Caps the proof count at the receive limit but not
-   * the raw text: cap that at the transport (POST body, DM) before decoding.
+   * The pre-check: pick the wallet for `mint` and `unit`, then get the proofs from
+   * {@link Wallet.decodePaymentPayload}. Caps proof count and token length but not the raw text: cap
+   * that at the transport (POST body, DM).
    * @param json - Raw payload text (POST body or Nostr DM content).
-   * @throws {@link CTSError} If the text is not valid JSON or not payload-shaped.
+   * @throws {@link CTSError} If the text is not valid JSON, not payload-shaped, or mixes the forms.
    */
-  static decodePayload(json: string): PaymentRequestPayload {
-    let raw: unknown;
-    try {
-      raw = JSONInt.parse(json, undefined, { strict: true });
-    } catch (e) {
-      throw new CTSError('invalid payment payload: not valid JSON', { cause: e });
+  static getPayloadMetadata(json: string): TokenMetadata & { id?: string } {
+    const payload = readPaymentPayload(json);
+    const id = payload.id !== undefined ? { id: payload.id } : {};
+    if (payload.token === undefined) {
+      return { ...id, ...payloadMetadataLegacy(payload) };
     }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      throw new CTSError('invalid payment payload: expected a JSON object');
-    }
-    const { id, memo, unit, mint, proofs } = raw as Record<string, unknown>;
-    if (typeof mint !== 'string' || !mint) {
-      throw new CTSError('invalid payment payload: missing mint');
-    }
-    if (typeof unit !== 'string' || !unit) {
-      throw new CTSError('invalid payment payload: missing unit');
-    }
-    // null reads as absent: some encoders (eg cdk) write an unset optional field as null.
-    if (id != null && typeof id !== 'string') {
-      throw new CTSError('invalid payment payload: id must be a string');
-    }
-    if (memo != null && typeof memo !== 'string') {
-      throw new CTSError('invalid payment payload: memo must be a string');
-    }
-    if (!Array.isArray(proofs) || proofs.length === 0) {
-      throw new CTSError('invalid payment payload: missing proofs');
-    }
-    if (proofs.length > ABSOLUTE_MAX_ARRAY_LENGTH) {
-      throw new CTSError(
-        `invalid payment payload: too many proofs: ${proofs.length}, maximum is ${ABSOLUTE_MAX_ARRAY_LENGTH}`,
-      );
-    }
-    const normalized = proofs.map((p: unknown, i: number) => {
-      if (
-        typeof p !== 'object' ||
-        p === null ||
-        Array.isArray(p) ||
-        typeof (p as Record<string, unknown>).id !== 'string' ||
-        typeof (p as Record<string, unknown>).secret !== 'string' ||
-        typeof (p as Record<string, unknown>).C !== 'string'
-      ) {
-        throw new CTSError(`invalid payment payload: malformed proof at index ${i}`);
-      }
-      const amount = (p as Record<string, unknown>).amount;
-      // Accept canonical decimal strings: plain JSON.stringify over Amount writes them.
-      if (typeof amount !== 'number' && typeof amount !== 'bigint' && typeof amount !== 'string') {
-        throw new CTSError(`invalid payment payload: malformed proof amount at index ${i}`);
-      }
-      // Same rule as the token decoders: an incomplete DLEQ does not travel.
-      const { dleq, ...rest } = p as Omit<Proof, 'amount'>;
-      return {
-        ...dropNullProofFields(rest),
-        amount: Amount.from(amount),
-        ...(dleq?.r && dleq.s && dleq.e && { dleq }),
-      };
-    });
-    return {
-      ...(id != null && { id }),
-      ...(memo != null && { memo }),
-      unit,
-      mint,
-      proofs: normalized,
-    };
+    const meta = decodePayloadToken(payload.token, getTokenMetadata);
+    checkPayloadProofCount(meta.proofAmounts.length);
+    return { ...id, ...meta };
   }
 
   toRawRequest() {

@@ -6,13 +6,17 @@ import {
   Amount,
   CTSError,
   decodePaymentRequest,
+  getDecodedToken,
+  getEncodedToken,
   OutputData,
   PaymentRequest,
   PaymentRequestTransportType,
   type NUT10Option,
+  type PaymentRequestPayload,
   type RawPaymentRequest,
 } from '../../src/index';
-import { encodeCBOR, encodeUint8ToBase64UrlPadded } from '../../src/utils';
+import { decodePaymentPayload, readPaymentPayload } from '../../src/model/PaymentRequest';
+import { MAX_PAYLOAD_LENGTH, encodeCBOR, encodeUint8ToBase64UrlPadded } from '../../src/utils';
 import { encodeUint8ToBase64Url } from '../../src/utils/base64';
 import { encodeBech32m } from '../../src/utils/bech32m';
 import { encodeTLV } from '../../src/utils/tlv';
@@ -1051,34 +1055,38 @@ describe('NUT-18 payment payloads', () => {
     secret: 'secret-string',
     C: '02a9acc1e48c25eeeb9289b5031cc57da9fe72f3fe2861d264bdc074209b107ba2',
   });
+  const V3_ID = '02' + '5a'.repeat(32);
+  // The NUT-18 example: one v3 proof with a bearer key in its spend info.
+  const SPEC_TOKEN =
+    'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAIlRqsKLe6fYXCBpGFhCGFzeEIwMjQwYzE4NmYzZTE5ZjZmOGNkMDBkYjgxYzUyNjZkNWM3NGRkY2E0OGZmODQ4ZWZkMGUzZTEyNWIyODQ2ZjMwZDlhY1gwoz3U3ibqlQBgrlxFvcQI1yqvUbqfTM3u5KBA3wZ8qHx5mkBv7IjCoyi3WykOJ_e2YnNpoWFrWCCTDIitnchTHBR4YtTvnAmBIA_x9RDAqeHAJNtyWh1Wxg';
+
+  // The parser's legacy branch, narrowed for the proof checks below.
+  function readLegacy(json: string): PaymentRequestPayload {
+    const payload = readPaymentPayload(json);
+    if (payload.token !== undefined) throw new Error('expected a legacy payload');
+    return payload;
+  }
 
   describe('encodePayload', () => {
-    test('round-trips through decodePayload, filling id and unit from the request', () => {
+    test('round-trips through getPayloadMetadata, filling id and unit from the request', () => {
       const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
       const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi' });
-      expect(typeof body).toBe('string');
-
-      const payload = PaymentRequest.decodePayload(body);
-      expect(payload.id).toBe('inv-1');
-      expect(payload.unit).toBe('sat');
-      expect(payload.mint).toBe(MINT);
-      expect(payload.memo).toBe('hi');
+      const meta = PaymentRequest.getPayloadMetadata(body);
+      expect(meta).toMatchObject({ id: 'inv-1', unit: 'sat', mint: MINT, memo: 'hi' });
       // BigInt-safe: an amount beyond 2^53 survives exactly.
-      expect(payload.proofs[0].amount.toBigInt()).toBe(9007199254740993n);
+      expect(meta.amount.toBigInt()).toBe(9007199254740993n);
     });
 
     test('omits id and memo when absent and defaults the unit', () => {
       const pr = new PaymentRequest({});
-      const payload = PaymentRequest.decodePayload(pr.encodePayload(MINT, [makeProof(1n)]));
-      expect(payload.id).toBeUndefined();
-      expect(payload.memo).toBeUndefined();
-      expect(payload.unit).toBe('sat');
+      const meta = PaymentRequest.getPayloadMetadata(pr.encodePayload(MINT, [makeProof(1n)]));
+      expect(meta).not.toHaveProperty('id');
+      expect(meta).not.toHaveProperty('memo');
+      expect(meta.unit).toBe('sat');
 
       const usd = new PaymentRequest({});
-      const p2 = PaymentRequest.decodePayload(
-        usd.encodePayload(MINT, [makeProof(1n)], { unit: 'usd' }),
-      );
-      expect(p2.unit).toBe('usd');
+      const body = usd.encodePayload(MINT, [makeProof(1n)], { unit: 'usd' });
+      expect(PaymentRequest.getPayloadMetadata(body).unit).toBe('usd');
     });
 
     test('enforces a strict mint list but not a preferred one', () => {
@@ -1093,9 +1101,66 @@ describe('NUT-18 payment payloads', () => {
       const preferred = new PaymentRequest({ mints: ['https://other.mint'], mintsPreferred: true });
       expect(() => preferred.encodePayload(MINT, [makeProof(1n)])).not.toThrow();
     });
+
+    test('writes the token form by default', () => {
+      const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
+      const body = pr.encodePayload(MINT, [makeProof(2n)], { memo: 'hi' });
+      const wire = JSON.parse(body) as Record<string, unknown>;
+      expect(Object.keys(wire).sort()).toEqual(['id', 'token']);
+      expect(wire.token).toMatch(/^cashuB/);
+      expect(readPaymentPayload(body).token).toBe(wire.token);
+    });
+
+    test('writes the legacy form on request', () => {
+      const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
+      const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], {
+        memo: 'hi',
+        format: 'legacy',
+      });
+      expect(Object.keys(JSON.parse(body) as object).sort()).toEqual([
+        'id',
+        'memo',
+        'mint',
+        'proofs',
+        'unit',
+      ]);
+      const payload = readLegacy(body);
+      expect(payload).toMatchObject({ id: 'inv-1', unit: 'sat', mint: MINT, memo: 'hi' });
+      expect(payload).not.toHaveProperty('token');
+      expect(payload.proofs[0].amount.toBigInt()).toBe(9007199254740993n);
+    });
+
+    test('refuses the legacy form for v3 proofs', () => {
+      const pr = new PaymentRequest({});
+      const v3 = { ...makeProof(1n), id: V3_ID };
+      expect(() => pr.encodePayload(MINT, [makeProof(1n), v3], { format: 'legacy' })).toThrow(
+        'v3 proofs must be sent in the token payload format',
+      );
+      expect(() => pr.encodePayload(MINT, [v3])).not.toThrow();
+    });
+
+    test('rejects an unknown format', () => {
+      const pr = new PaymentRequest({});
+      expect(() => pr.encodePayload(MINT, [makeProof(1n)], { format: 'cbor' as 'legacy' })).toThrow(
+        'unknown payment payload format: cbor',
+      );
+    });
+
+    test('carries spend info through the token form', () => {
+      const pr = new PaymentRequest({});
+      const spend_info = { k: '93'.repeat(32) };
+      const body = pr.encodePayload(MINT, [{ ...makeProof(1n), id: V3_ID, spend_info }], {
+        memo: 'hi',
+      });
+      const payload = decodePaymentPayload(body, (t) => getDecodedToken(t, [V3_ID]));
+      expect(payload.memo).toBe('hi');
+      const [proof] = payload.proofs;
+      expect(proof.spend_info).toEqual(spend_info);
+      expect(proof.id).toBe(V3_ID);
+    });
   });
 
-  describe('decodePayload', () => {
+  describe('readPaymentPayload', () => {
     const valid = () => ({
       id: 'inv-1',
       unit: 'sat',
@@ -1103,8 +1168,12 @@ describe('NUT-18 payment payloads', () => {
       proofs: [{ id: '009a1f293253e41e', amount: 2, secret: 's', C: '02ff' }],
     });
 
+    test('keeps a 16-hex v1 keyset id, which is already full', () => {
+      expect(readLegacy(JSON.stringify(valid())).proofs[0].id).toBe('009a1f293253e41e');
+    });
+
     test('normalizes small JSON number amounts to Amount', () => {
-      const payload = PaymentRequest.decodePayload(JSON.stringify(valid()));
+      const payload = readLegacy(JSON.stringify(valid()));
       expect(payload.proofs[0].amount).toBeInstanceOf(Amount);
       expect(payload.proofs[0].amount.toBigInt()).toBe(2n);
     });
@@ -1112,21 +1181,21 @@ describe('NUT-18 payment payloads', () => {
     test('accepts quoted proof amounts from plain JSON.stringify over Amount', () => {
       const body = JSON.stringify({ ...valid(), proofs: [makeProof(2n)] });
       expect(body).toContain('"amount":"2"');
-      const payload = PaymentRequest.decodePayload(body);
+      const payload = readLegacy(body);
       expect(payload.proofs[0].amount.toBigInt()).toBe(2n);
     });
 
     test('preserves unknown proof fields (witness, dleq)', () => {
       const obj = valid();
       (obj.proofs[0] as Record<string, unknown>).witness = '{"signatures":[]}';
-      const payload = PaymentRequest.decodePayload(JSON.stringify(obj));
+      const payload = readLegacy(JSON.stringify(obj));
       expect(payload.proofs[0].witness).toBe('{"signatures":[]}');
     });
 
     test('keeps a complete DLEQ', () => {
       const dleq = { e: 'aa', s: 'bb', r: 'cc' };
       const obj = { ...valid(), proofs: [{ ...valid().proofs[0], dleq }] };
-      expect(PaymentRequest.decodePayload(JSON.stringify(obj)).proofs[0].dleq).toEqual(dleq);
+      expect(readLegacy(JSON.stringify(obj)).proofs[0].dleq).toEqual(dleq);
     });
 
     test.each([
@@ -1135,7 +1204,7 @@ describe('NUT-18 payment payloads', () => {
       ['s', { e: 'aa', r: 'cc' }],
     ])('drops a DLEQ without its %s, as the token decoders do', (_field, dleq) => {
       const obj = { ...valid(), proofs: [{ ...valid().proofs[0], dleq }] };
-      const [proof] = PaymentRequest.decodePayload(JSON.stringify(obj)).proofs;
+      const [proof] = readLegacy(JSON.stringify(obj)).proofs;
       expect(proof).not.toHaveProperty('dleq');
       expect(proof.secret).toBe('s');
     });
@@ -1143,14 +1212,14 @@ describe('NUT-18 payment payloads', () => {
     test.each(['witness', 'p2pk_e', 'spend_info'])('reads a null proof %s as absent', (field) => {
       const body = valid();
       const proofs = [{ ...body.proofs[0], [field]: null }];
-      const payload = PaymentRequest.decodePayload(JSON.stringify({ ...body, proofs }));
+      const payload = readLegacy(JSON.stringify({ ...body, proofs }));
       expect(payload.proofs[0]).not.toHaveProperty(field);
     });
 
     test.each(['id', 'memo'])('reads a null %s as absent', (field) => {
       const { id: _id, ...bare } = valid();
-      const payload = PaymentRequest.decodePayload(JSON.stringify({ ...bare, [field]: null }));
-      expect(payload).toEqual(PaymentRequest.decodePayload(JSON.stringify(bare)));
+      const payload = readLegacy(JSON.stringify({ ...bare, [field]: null }));
+      expect(payload).toEqual(readLegacy(JSON.stringify(bare)));
       expect(payload).not.toHaveProperty(field);
     });
 
@@ -1168,6 +1237,19 @@ describe('NUT-18 payment payloads', () => {
         /malformed proof at index 0/,
       ],
       [
+        'a short keyset id, which only a token may carry',
+        JSON.stringify({ ...valid(), proofs: [{ ...valid().proofs[0], id: '01abcdef12345678' }] }),
+        /short keyset id at index 0/,
+      ],
+      [
+        'a v3 proof, which only a token may carry',
+        JSON.stringify({
+          ...valid(),
+          proofs: [{ ...valid().proofs[0], id: '02' + 'ab'.repeat(32) }],
+        }),
+        /v3 proof at index 0 must be sent as a token/,
+      ],
+      [
         'a non-canonical quoted proof amount',
         JSON.stringify({ ...valid(), proofs: [{ ...valid().proofs[0], amount: '02' }] }),
         /Invalid amount string/,
@@ -1178,13 +1260,139 @@ describe('NUT-18 payment payloads', () => {
         /malformed proof amount at index 0/,
       ],
     ])('rejects %s', (_name, input, expected) => {
-      expect(() => PaymentRequest.decodePayload(input)).toThrow(expected);
+      expect(() => readPaymentPayload(input)).toThrow(expected);
+    });
+
+    test('getPayloadMetadata reads a legacy payload too', () => {
+      const meta = PaymentRequest.getPayloadMetadata(
+        JSON.stringify({ ...valid(), memo: 'hi', proofs: [valid().proofs[0], valid().proofs[0]] }),
+      );
+      expect(meta).toEqual({
+        id: 'inv-1',
+        mint: MINT,
+        unit: 'sat',
+        memo: 'hi',
+        amount: Amount.from(4),
+        proofAmounts: [Amount.from(2), Amount.from(2)],
+      });
+      expect(() => PaymentRequest.getPayloadMetadata('[]')).toThrow(/expected a JSON object/);
     });
 
     test('rejects a fractional proof amount', () => {
       const obj = valid();
       obj.proofs[0].amount = 1.5;
-      expect(() => PaymentRequest.decodePayload(JSON.stringify(obj))).toThrow();
+      expect(() => readPaymentPayload(JSON.stringify(obj))).toThrow();
+    });
+
+    describe('token form', () => {
+      test('decodes the NUT-18 example to full keyset ids, keeping the token string', () => {
+        const fullId = '022546ab0a2dee9f' + '00'.repeat(25);
+        const payload = decodePaymentPayload(
+          JSON.stringify({ id: 'a1b2c3d4', token: SPEC_TOKEN }),
+          (t) => getDecodedToken(t, [fullId]),
+        );
+        expect(payload).toMatchObject({ id: 'a1b2c3d4', mint: 'https://mint.test', unit: 'sat' });
+        expect(payload).not.toHaveProperty('memo');
+        expect(payload.token).toBe(SPEC_TOKEN);
+        expect(payload.proofs).toHaveLength(1);
+        expect(payload.proofs[0]).toMatchObject({
+          id: fullId,
+          spend_info: { k: '930c88ad9dc8531c147862d4ef9c0981200ff1f510c0a9e1c024db725a1d56c6' },
+        });
+        expect(payload.proofs[0].amount.toBigInt()).toBe(8n);
+      });
+
+      test('reads a null id as absent', () => {
+        const payload = readPaymentPayload(JSON.stringify({ id: null, token: SPEC_TOKEN }));
+        expect(payload).not.toHaveProperty('id');
+      });
+
+      test.each(['memo', 'unit', 'mint', 'proofs'])('rejects a token mixed with %s', (field) => {
+        const body = JSON.stringify({ token: SPEC_TOKEN, [field]: field === 'proofs' ? [] : 'x' });
+        expect(() => readPaymentPayload(body)).toThrow(
+          'invalid payment payload: token cannot be combined with legacy fields',
+        );
+      });
+
+      test('reads a null legacy field beside a token as absent', () => {
+        const body = JSON.stringify({ token: SPEC_TOKEN, memo: null, proofs: null });
+        expect(readPaymentPayload(body).token).toBe(SPEC_TOKEN);
+      });
+
+      test.each([
+        ['a non-string token', 42, /token must be a string/],
+        [
+          'a V3 token',
+          'cashuAeyJ0b2tlbiI6W119',
+          /token must be a bare V4 \(cashuB\) or newer token/,
+        ],
+        [
+          'a URI-prefixed token',
+          'cashu:' + SPEC_TOKEN,
+          /token must be a bare V4 \(cashuB\) or newer token/,
+        ],
+        [
+          'a token without its prefix',
+          SPEC_TOKEN.slice('cashu'.length),
+          /token must be a bare V4 \(cashuB\) or newer token/,
+        ],
+        ['an empty token', '', /token must be a bare V4 \(cashuB\) or newer token/],
+        [
+          'an oversize token',
+          'cashuB' + 'A'.repeat(MAX_PAYLOAD_LENGTH),
+          /token exceeds 1048576 characters/,
+        ],
+      ])('rejects %s before decoding', (_name, token, expected) => {
+        expect(() => readPaymentPayload(JSON.stringify({ token }))).toThrow(expected);
+      });
+
+      test.each([
+        [
+          'an unknown token version',
+          'cashuZ' + SPEC_TOKEN.slice(6),
+          /Token version is not supported/,
+        ],
+        ['a truncated token', SPEC_TOKEN.slice(0, 40), /invalid payment payload/],
+        ['a token without proofs', getEncodedToken({ mint: MINT, proofs: [] }), /missing proofs/],
+      ])('rejects %s on decoding', (_name, token, expected) => {
+        const body = JSON.stringify({ token });
+        expect(() => PaymentRequest.getPayloadMetadata(body)).toThrow(expected);
+        expect(() => decodePaymentPayload(body, (t) => getDecodedToken(t, []))).toThrow(expected);
+      });
+
+      test('getPayloadMetadata reads amounts without keysets', () => {
+        const meta = PaymentRequest.getPayloadMetadata(
+          JSON.stringify({ id: 'a1b2c3d4', token: SPEC_TOKEN }),
+        );
+        expect(meta).toEqual({
+          id: 'a1b2c3d4',
+          mint: 'https://mint.test',
+          unit: 'sat',
+          amount: Amount.from(8),
+          proofAmounts: [Amount.from(8)],
+        });
+        expect(meta).not.toHaveProperty('proofs');
+      });
+
+      test('wraps decoder failures in CTSError, keeping the cause', () => {
+        const body = JSON.stringify({ token: SPEC_TOKEN });
+        let caught: unknown;
+        try {
+          decodePaymentPayload(body, (t) => getDecodedToken(t, []));
+        } catch (e) {
+          caught = e;
+        }
+        expect(caught).toBeInstanceOf(CTSError);
+        expect((caught as CTSError).message).toMatch(
+          /^invalid payment payload: Short keyset ID 022546ab0a2dee9f cannot be resolved/,
+        );
+        expect((caught as CTSError).cause).toBeInstanceOf(CTSError);
+        expect(() =>
+          decodePaymentPayload(body, () => {
+            throw 'nope'; // eslint-disable-line @typescript-eslint/only-throw-error
+          }),
+        ).toThrow('invalid payment payload: nope');
+      });
     });
   });
 });

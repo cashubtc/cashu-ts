@@ -42,7 +42,7 @@ It returns the normal send builder, so further options (deterministic outputs, k
 
 ### 3. Deliver the payload
 
-`encodePayload` packages the proofs into the default NUT-18 `PaymentRequestPayload`, serialized as JSON with proof amounts as numbers, ready for the wire. Don't use plain `JSON.stringify`: it writes each `Amount` as a quoted string, which `decodePayload` tolerates but other NUT-18 payees may reject. It fills `id` and `unit` from the request and rejects a mint outside the request's strict mint list:
+`encodePayload` packages the proofs into the default NUT-18 payment payload, ready for the wire: the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. It fills `id` and `unit` from the request and rejects a mint outside the request's strict mint list. A token cannot carry proofs from a pre-v1 keyset (a base64 keyset id): swap those at the mint first.
 
 ```typescript
 const { keep, send } = await wallet.ops.sendToRequest(pr, proofs).run();
@@ -56,6 +56,12 @@ await fetch(post.target, {
   headers: { 'Content-Type': 'application/json' },
   body,
 });
+```
+
+Payees that predate the token form read only the legacy payload, which lists `mint`, `unit` and `proofs` as JSON. Pass `{ format: 'legacy' }` to write it. It refuses v3 proofs, which travel only in a token. Build it with `encodePayload` rather than plain `JSON.stringify`, which writes each `Amount` as a quoted string that other payees may reject:
+
+```typescript
+const legacyBody = pr.encodePayload(wallet.mint.mintUrl, proofsToSend, { format: 'legacy' });
 ```
 
 > [!IMPORTANT]
@@ -123,23 +129,24 @@ const request = new PaymentRequest({
 
 ### Receive the payload
 
-Payloads arrive as raw text from the payer's wallet, so parse with `decodePayload` rather than `JSON.parse` (which silently corrupts amounts above 2^53). It validates the shape and normalizes proof amounts to `Amount`, so the returned proofs are ready to use; matching the payload to your request is your job:
+Payloads arrive as raw text from the payer's wallet. Read them in two steps. `PaymentRequest.getPayloadMetadata` needs no keysets and returns the id, mint, unit, memo and amounts: enough to match the payload to your request and pick the wallet for its mint and unit. Once that wallet is loaded, its `decodePaymentPayload` returns the proofs with full keyset ids, resolving the short ids a token carries against that wallet's keysets, and rejects a payload for another mint or unit. Both read the token and legacy forms, reject a payload that mixes them, and keep large amounts exact, which `JSON.parse` does not. `payload.token` keeps the payer's token string when there was one:
 
 ```typescript
 import { PaymentRequest, type PaymentRequestPayload } from '@cashu/cashu-ts';
 
 let payload: PaymentRequestPayload;
 try {
-  payload = PaymentRequest.decodePayload(body); // POST body or Nostr DM content
+  const meta = PaymentRequest.getPayloadMetadata(body); // POST body or Nostr DM content
+  if (meta.id !== request.id) return; // not for this request
+  // Accept only mints you chose: with a mint list on the request that is
+  // `request.includesMint(meta.mint)`; without one, check against your own
+  // accepted set. Never dial an unknown mint URL taken from a payload.
+  if (!request.includesMint(meta.mint)) return;
+  // `wallet` is your wallet for meta.mint and meta.unit, loaded with loadMint().
+  payload = wallet.decodePaymentPayload(body);
 } catch {
-  return; // malformed: ignore or 400
+  return; // malformed, or ids this wallet cannot resolve: ignore or 400
 }
-
-if (payload.id !== request.id) return; // not for this request
-// Accept only mints you chose: with a mint list on the request that is
-// `request.includesMint(payload.mint)`; without one, check against your own
-// accepted set. Never dial an unknown mint URL taken from a payload.
-if (!request.includesMint(payload.mint)) return;
 ```
 
 ### Validate a payment

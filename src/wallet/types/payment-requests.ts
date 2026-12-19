@@ -1,5 +1,5 @@
 import type { Amount } from '../../model/Amount';
-import { type Proof } from '../../model/types/proof';
+import type { Token } from '../../model/types/token';
 
 export type RawTransport = {
   t: PaymentRequestTransportType; // type
@@ -76,12 +76,15 @@ export enum PaymentRequestTransportType {
   NOSTR = 'nostr',
 }
 
-export type PaymentRequestPayload = {
+/**
+ * A NUT-18 payment payload, as `Wallet.decodePaymentPayload` returns it from either wire form.
+ */
+export type PaymentRequestPayload = Token & {
   id?: string;
-  memo?: string;
-  unit: string;
-  mint: string;
-  proofs: Proof[];
+  /**
+   * The payer's token string, when the payload was sent in token form.
+   */
+  token?: string;
 };
 
 /**

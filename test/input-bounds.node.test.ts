@@ -10,6 +10,7 @@ import {
   PaymentRequest,
   deriveKeysetId,
   deserializeSwapPreview,
+  getEncodedToken,
   type Keys,
   type MintKeys,
   type Secret,
@@ -28,6 +29,7 @@ import {
   DEFAULT_MAX_RESPONSE_BYTES,
   MAX_KEYSET_DENOMINATIONS,
   MAX_P2PK_PUBKEYS,
+  MAX_PAYLOAD_LENGTH,
   MAX_SECRET_LENGTH,
   MAX_WITNESS_LENGTH,
   decodeCBOR,
@@ -60,6 +62,25 @@ function paymentPayloadWithProofs(count: number): string {
     unit: 'sat',
     proofs: Array(count).fill(proof),
   });
+}
+
+function tokenOf(proofCount: number, memo?: string): string {
+  const proof = { id: '00bd033559de27d0', amount: 1, secret: 's', C: '02'.padEnd(66, '0') };
+  return getEncodedToken({
+    mint: 'http://localhost:3338',
+    unit: 'sat',
+    memo,
+    proofs: Array(proofCount).fill(proof),
+  });
+}
+
+// Pads the memo so the token is exactly `length` characters.
+function tokenPayloadOfLength(length: number): string {
+  let pad = Math.floor(((length - tokenOf(1).length) * 3) / 4) - 8;
+  while (tokenOf(1, 'm'.repeat(pad)).length < length) pad++;
+  const token = tokenOf(1, 'm'.repeat(pad));
+  expect(token.length).toBe(length);
+  return JSON.stringify({ token });
 }
 
 // Pads a tag so the created secret is exactly `length` bytes.
@@ -157,10 +178,29 @@ const bounds: Bound[] = [
   {
     name: 'the proofs in a payment payload',
     atLimit: () =>
-      PaymentRequest.decodePayload(paymentPayloadWithProofs(ABSOLUTE_MAX_ARRAY_LENGTH)),
+      PaymentRequest.getPayloadMetadata(paymentPayloadWithProofs(ABSOLUTE_MAX_ARRAY_LENGTH)),
     overLimit: () =>
-      PaymentRequest.decodePayload(paymentPayloadWithProofs(ABSOLUTE_MAX_ARRAY_LENGTH + 1)),
+      PaymentRequest.getPayloadMetadata(paymentPayloadWithProofs(ABSOLUTE_MAX_ARRAY_LENGTH + 1)),
     error: /too many proofs/,
+  },
+  {
+    name: 'the proofs in a token payment payload',
+    atLimit: () =>
+      PaymentRequest.getPayloadMetadata(
+        JSON.stringify({ token: tokenOf(ABSOLUTE_MAX_ARRAY_LENGTH) }),
+      ),
+    overLimit: () =>
+      PaymentRequest.getPayloadMetadata(
+        JSON.stringify({ token: tokenOf(ABSOLUTE_MAX_ARRAY_LENGTH + 1) }),
+      ),
+    error: /too many proofs/,
+  },
+  {
+    name: 'the token in a payment payload',
+    atLimit: () => PaymentRequest.getPayloadMetadata(tokenPayloadOfLength(MAX_PAYLOAD_LENGTH)),
+    overLimit: () =>
+      PaymentRequest.getPayloadMetadata(tokenPayloadOfLength(MAX_PAYLOAD_LENGTH + 1)),
+    error: /token exceeds/,
   },
   {
     name: 'the inputs of a saved swap preview',

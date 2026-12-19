@@ -64,7 +64,10 @@ describe('proof identity', () => {
     expect(new TextEncoder().encode(first)).toEqual(new TextEncoder().encode(second));
 
     const w = wallet();
-    const payload = PaymentRequest.decodePayload(request.encodePayload(mintUrl, proofs));
+    // Only the legacy JSON form can carry ill-formed UTF-16; CBOR refuses to encode it.
+    const payload = w.decodePaymentPayload(
+      request.encodePayload(mintUrl, proofs, { format: 'legacy' }),
+    );
     for (const received of [proofs, payload.proofs]) {
       expect(() => w.assertPaymentRequestSatisfied(request, received)).toThrow(error);
       await expect(w.prepareSwapToReceive(received, { requireDleq: true })).rejects.toThrow(error);

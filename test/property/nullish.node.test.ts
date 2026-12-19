@@ -6,10 +6,12 @@ import {
   PaymentRequest,
   getDecodedToken,
   getEncodedTokenBinary,
+  isBlsProof,
   parseSecret,
   verifyReceivedProofs,
   type Proof,
 } from '../../src';
+import { readPaymentPayload } from '../../src/model/PaymentRequest';
 import { decodeCBOR, encodeCBOR, encodeUint8ToBase64Url } from '../../src/utils';
 import { DUMMY_TEST_KEYS, DUMMY_TEST_KEYSET } from '../consts';
 import { mintUrl } from '../wallet/_setup';
@@ -71,12 +73,13 @@ describe('null means absent', () => {
       [['proofs', '*'], proofFields],
     ],
     fc.tuple(
-      token.filter((t) => t.token.proofs.length > 0),
+      // The legacy payload form carries pre-v3 proofs only (NUT-18).
+      token.filter((t) => t.token.proofs.length > 0 && !t.token.proofs.some(isBlsProof)),
       text,
     ),
     ([{ token }, id]) => ({
       tree: { id, mint: token.mint, unit: token.unit, proofs: wireProofs(token.proofs) },
-      decode: (v) => PaymentRequest.decodePayload(JSON.stringify(v)),
+      decode: (v) => readPaymentPayload(JSON.stringify(v)),
     }),
   );
 

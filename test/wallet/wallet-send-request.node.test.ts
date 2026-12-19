@@ -11,6 +11,7 @@ import {
   createDLEQProof,
   createHTLCHash,
   createNewMintKeys,
+  getEncodedToken,
   getPubKeyFromPrivKey,
   hexToBytes,
   isP2PKSpendAuthorised,
@@ -18,6 +19,7 @@ import {
   serializeMintKeys,
   verifyHTLCSpendingConditions,
   verifyReceivedProofs,
+  type Proof,
   type SerializedBlindedMessage,
 } from '../../src';
 
@@ -106,5 +108,91 @@ describe('sendToRequest with legacy inputs', () => {
     expect(send).toEqual([input]);
     expect(keep).toEqual([locked]);
     expect(swap).not.toHaveBeenCalled();
+  });
+});
+
+describe('payee flow over a token payload', () => {
+  const v2Keys = createNewMintKeys(2, new Uint8Array(32).fill(6), { versionByte: 1, unit });
+  const v2Id = v2Keys.keysetId;
+  const v2Pub = serializeMintKeys(v2Keys.pubKeys);
+
+  function payee() {
+    const wallet = new Wallet(mintUrl, { unit });
+    wallet.loadMintFromCache(mintInfoResp, {
+      mintUrl,
+      savedAt: Date.now(),
+      keysets: [{ id: v2Id, unit, active: true, input_fee_ppk: 0, keys: v2Pub }],
+    });
+    return wallet;
+  }
+
+  function v2Proof() {
+    const output = OutputData.createRandomData(1, { id: v2Id, keys: v2Pub })[0];
+    const B_ = pointFromHex(output.blindedMessage.B_);
+    const C_ = createBlindSignature(B_, v2Keys.privKeys['1'], v2Id).C_.toHex(true);
+    return output.toProof(
+      { id: v2Id, amount: output.blindedMessage.amount, C_ },
+      { id: v2Id, keys: v2Pub },
+    );
+  }
+
+  function payload(proofs: Proof[], opts?: { mint?: string; unit?: string }) {
+    const token = getEncodedToken({
+      mint: opts?.mint ?? mintUrl,
+      unit: opts?.unit ?? unit,
+      proofs,
+    });
+    return JSON.stringify({ id: 'inv-1', token });
+  }
+
+  test('decodes a token payload to full keyset ids', async () => {
+    const body = payload([v2Proof()]);
+    const wallet = payee();
+    const decoded = wallet.decodePaymentPayload(body);
+    expect(decoded).toMatchObject({ id: 'inv-1', mint: mintUrl, unit });
+    expect(decoded.proofs.map((p) => p.id)).toEqual([v2Id]);
+    expect(PaymentRequest.getPayloadMetadata(body).amount).toEqual(Amount.from(1));
+
+    expect(() => wallet.assertPaymentRequestSatisfied(request, decoded.proofs)).not.toThrow();
+    const preview = await wallet.prepareSwapToReceive(decoded.proofs);
+    expect(preview.inputs.map((p) => p.id)).toEqual([v2Id]);
+  });
+
+  test('refuses a payload for another mint or unit', () => {
+    const wallet = payee();
+    expect(() =>
+      wallet.decodePaymentPayload(payload([v2Proof()], { mint: 'https://other.mint' })),
+    ).toThrow('Payment payload belongs to a different mint');
+    expect(() => wallet.decodePaymentPayload(payload([v2Proof()], { unit: 'usd' }))).toThrow(
+      'Payment payload is not in wallet unit',
+    );
+  });
+
+  test('rejects a short keyset id this mint does not know', () => {
+    const body = payload([{ ...v2Proof(), id: '01' + 'ff'.repeat(32) }]);
+    expect(() => payee().decodePaymentPayload(body)).toThrow(/Couldn't map short keyset ID/);
+  });
+
+  test('rejects an ambiguous short keyset id', () => {
+    const wallet = new Wallet(mintUrl, { unit });
+    const twin = v2Id.slice(0, 16) + 'f'.repeat(50);
+    wallet.loadMintFromCache(mintInfoResp, {
+      mintUrl,
+      savedAt: Date.now(),
+      keysets: [v2Id, twin].map((id) => ({
+        id,
+        unit,
+        active: true,
+        input_fee_ppk: 0,
+        keys: v2Pub,
+      })),
+    });
+    expect(() => wallet.decodePaymentPayload(payload([v2Proof()]))).toThrow(/ambiguous/);
+  });
+
+  test('passes a legacy payload through', () => {
+    const proof = v2Proof();
+    const body = request.encodePayload(mintUrl, [proof], { format: 'legacy' });
+    expect(payee().decodePaymentPayload(body).proofs).toEqual([proof]);
   });
 });
