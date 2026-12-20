@@ -326,7 +326,9 @@ class Wallet {
    * Splitting, `denominationTarget` guides proof splits, default is 3. Override coin selection with
    * `selectProofs` if needed. Logging defaults to a null logger.
    *
-   * @param mint Mint instance or URL.
+   * @param mint Mint instance or URL. `authProvider`, `customRequest`, `requestFetch`, `limiter`
+   *   and `wsKeepaliveMs` configure the Mint built from a URL, so passing one with a Mint instance
+   *   throws.
    * @param options Optional settings.
    * @param options.unit Wallet unit, default 'sat'.
    * @param options.keysetId Bind to this keyset id, else bind on `loadMint`.
@@ -409,6 +411,21 @@ class Wallet {
       );
     }
     this._hashToCurve = options?.hashToCurve ?? hashToCurveHexForKeyset;
+    if (typeof mint !== 'string') {
+      // These configure the Mint the wallet builds, so a Mint instance would drop them unseen.
+      for (const key of [
+        'authProvider',
+        'customRequest',
+        'requestFetch',
+        'limiter',
+        'wsKeepaliveMs',
+      ] as const) {
+        this.failIf(
+          options?.[key] !== undefined,
+          `${key} needs a mint URL; set it on the Mint instance instead`,
+        );
+      }
+    }
     this.mint =
       typeof mint === 'string'
         ? new Mint(mint, {

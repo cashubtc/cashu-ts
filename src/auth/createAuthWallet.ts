@@ -74,8 +74,8 @@ export async function createAuthWallet(
   // 4. Attach OIDCAuth back into AuthManager: its listener installs the CAT and refresh state.
   auth.attachOIDC(oidc);
 
-  // 5. Hydrate wallet using the same mint and auth provider
-  const wallet = new Wallet(mint, { authProvider: auth, logger: options?.logger });
+  // 5. Hydrate wallet using the same mint, which carries the auth provider
+  const wallet = new Wallet(mint, { logger: options?.logger });
   await wallet.loadMint();
 
   return { mint, auth, oidc, wallet };
