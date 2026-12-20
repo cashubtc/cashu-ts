@@ -84,7 +84,7 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 
 ### Keeping under a mint's request limit
 
-Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer, passing that answer's `ResponseMeta` (`undefined` when there was none). Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
 
 ```typescript
 import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
@@ -105,7 +105,7 @@ const wallet = new Wallet('http://localhost:3338', {
 });
 ```
 
-`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or kept across restarts, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
+`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. After a 429 it refuses that host's requests with `RateLimitError` until `Retry-After` passes, or for `perMs` without one, rather than holding them. For anything more, such as counts shared across tabs or kept across restarts, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`, which gets the answer's `ResponseMeta`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
 
 ### Transport policy
 

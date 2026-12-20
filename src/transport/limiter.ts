@@ -1,4 +1,4 @@
-import { CallerAbortError, CTSError } from '../model/Errors';
+import { CallerAbortError, CTSError, RateLimitError } from '../model/Errors';
 import { MAX_TIMER_DELAY_MS } from '../utils/limits';
 
 import { type RequestLimiter } from './request';
@@ -23,6 +23,8 @@ type HostState = {
   slots: number[];
   // Waiters to wake on a release, so they can recheck and time the new expiry.
   waiters: Set<() => void>;
+  // Monotonic time until which the host's last 429 holds requests back.
+  pausedUntil: number;
 };
 
 /**
@@ -31,7 +33,8 @@ type HostState = {
  * @remarks
  * Counts each request from before it is sent until `perMs` after its answer. A caller takes a free
  * slot, or sleeps until a release, an expiry or an abort, then checks again. Per process: one entry
- * per host for the limiter's life, at most `max` records each.
+ * per host for the limiter's life, at most `max` records each. After a 429 it refuses that host's
+ * requests with {@link RateLimitError} until `Retry-After` passes, or `perMs` without one.
  * @throws If `max` is not a positive integer, or `perMs` is not positive or exceeds the platform
  *   timer limit (about 24.8 days).
  */
@@ -52,7 +55,7 @@ export function createRequestLimiter({ max, perMs }: RequestLimiterOptions): Req
   };
 
   return async ({ host, signal }) => {
-    const state = hosts.get(host) ?? { slots: [], waiters: new Set() };
+    const state = hosts.get(host) ?? { slots: [], waiters: new Set(), pausedUntil: 0 };
     hosts.set(host, state);
     // Never spins: each pass takes a slot, throws on abort, or sleeps until something changes.
     for (;;) {
@@ -60,15 +63,23 @@ export function createRequestLimiter({ max, perMs }: RequestLimiterOptions): Req
         throw new CallerAbortError('Request aborted by caller');
       }
       const now = performance.now(); // monotonic: a clock change cannot open or stall the window
+      // Refused rather than held, so a paused mint shows as an error instead of a hang.
+      if (now < state.pausedUntil) {
+        throw new RateLimitError('429 Too Many Requests', Math.ceil(state.pausedUntil - now));
+      }
       // Drop requests answered over `perMs` ago; in-flight entries (Infinity) always stay.
       state.slots = state.slots.filter((at) => now - at < perMs);
       if (state.slots.length < max) {
         // Take the slot, counted as in flight until the caller releases it.
         state.slots.push(Infinity);
         let released = false;
-        return () => {
+        return (meta) => {
           if (released) return;
           released = true;
+          if (meta?.status === 429) {
+            const until = performance.now() + (meta.retryAfterMs ?? perMs);
+            state.pausedUntil = Math.max(state.pausedUntil, until);
+          }
           // Answered: the slot now expires `perMs` from here. In-flight markers are
           // interchangeable, and this pass's is still there, so stamp any one.
           state.slots[state.slots.indexOf(Infinity)] = performance.now();
