@@ -129,6 +129,10 @@ export type SwapMethod = {
     description?: boolean;
     amountless?: boolean;
     confirmations?: number;
+    /**
+     * Largest `expiry_seconds` the mint accepts on a mint quote request. Absent means unknown.
+     */
+    max_expiry_seconds?: number;
   };
 };
 
