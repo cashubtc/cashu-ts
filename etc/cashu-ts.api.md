@@ -354,6 +354,9 @@ export type CheckStateResponse = {
 };
 
 // @public
+export function classifyMintError(error: unknown): 'refused' | 'unavailable' | undefined;
+
+// @public
 export function classifyNutrootSpendInfo(proof: Pick<Proof, 'spend_info'>): NutrootSpendInfoShape;
 
 // @public (undocumented)
