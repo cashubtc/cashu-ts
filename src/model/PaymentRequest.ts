@@ -524,14 +524,15 @@ export class PaymentRequest {
    * Serializes the default NUT-18 payment payload for this request.
    *
    * @remarks
-   * Writes the token form (`{ id, token }`, a V4 token) unless `format: 'legacy'` asks for the
-   * legacy proofs form, for pre-v3 payees that cannot read tokens. Proofs must come from `mint` and
-   * net the request after fees: `wallet.ops.sendToRequest` produces both, this only packages.
+   * By default v3 proofs travel in the token form (`{ id, token }`, a V4 token) and pre-v3 proofs
+   * in the legacy proofs form, which payees on older releases still need. The default will move to
+   * the token form for all proofs in a later release; `format` picks one now. Proofs must come from
+   * `mint` and net the request after fees: `wallet.ops.sendToRequest` produces both.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
-   * @param opts.format - `'token'` (default) or `'legacy'`.
+   * @param opts.format - `'token'` or `'legacy'`, overriding the default.
    * @throws If the request has a strict mint list and `mint` is not in it, `proofs` is empty or
    *   over the cap, or `'legacy'` is asked for with v3 proofs or short keyset ids.
    */
@@ -540,14 +541,16 @@ export class PaymentRequest {
     proofs: Proof[],
     opts?: { memo?: string; unit?: string; format?: 'token' | 'legacy' },
   ): string {
-    const format = opts?.format ?? 'token';
-    if (format !== 'token' && format !== 'legacy') {
-      throw new CTSError(`unknown payment payload format: ${String(format)}`);
+    if (opts?.format !== undefined && opts.format !== 'token' && opts.format !== 'legacy') {
+      throw new CTSError(`unknown payment payload format: ${String(opts.format)}`);
     }
     if (this.isMintListStrict && !this.includesMint(mint)) {
       throw new CTSError("mint is not in the request's strict mint list");
     }
     checkPayloadProofCount(proofs.length);
+    // Payees on older releases read only the legacy form, so use it wherever it can carry the proofs.
+    const needsToken = proofs.some((p) => isBlsProof(p) || isShortKeysetId(p.id));
+    const format = opts?.format ?? (needsToken ? 'token' : 'legacy');
     const unit = this.unit ?? opts?.unit ?? 'sat';
     if (format === 'legacy') {
       return encodePayloadLegacy(this.id, mint, unit, proofs, opts?.memo);

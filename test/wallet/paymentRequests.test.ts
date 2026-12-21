@@ -1068,26 +1068,32 @@ describe('NUT-18 payment payloads', () => {
   }
 
   describe('encodePayload', () => {
-    test('round-trips through getPayloadMetadata, filling id and unit from the request', () => {
-      const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
-      const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi' });
-      const meta = PaymentRequest.getPayloadMetadata(body);
-      expect(meta).toMatchObject({ id: 'inv-1', unit: 'sat', mint: MINT, memo: 'hi' });
-      // BigInt-safe: an amount beyond 2^53 survives exactly.
-      expect(meta.amount.toBigInt()).toBe(9007199254740993n);
-    });
+    test.each(['token', 'legacy'] as const)(
+      'round-trips the %s form through getPayloadMetadata, filling id and unit from the request',
+      (format) => {
+        const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
+        const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi', format });
+        const meta = PaymentRequest.getPayloadMetadata(body);
+        expect(meta).toMatchObject({ id: 'inv-1', unit: 'sat', mint: MINT, memo: 'hi' });
+        // BigInt-safe: an amount beyond 2^53 survives exactly.
+        expect(meta.amount.toBigInt()).toBe(9007199254740993n);
+      },
+    );
 
-    test('omits id and memo when absent and defaults the unit', () => {
-      const pr = new PaymentRequest({});
-      const meta = PaymentRequest.getPayloadMetadata(pr.encodePayload(MINT, [makeProof(1n)]));
-      expect(meta).not.toHaveProperty('id');
-      expect(meta).not.toHaveProperty('memo');
-      expect(meta.unit).toBe('sat');
+    test.each(['token', 'legacy'] as const)(
+      'omits id and memo when absent and defaults the unit in the %s form',
+      (format) => {
+        const pr = new PaymentRequest({});
+        const body = pr.encodePayload(MINT, [makeProof(1n)], { format });
+        const meta = PaymentRequest.getPayloadMetadata(body);
+        expect(meta).not.toHaveProperty('id');
+        expect(meta).not.toHaveProperty('memo');
+        expect(meta.unit).toBe('sat');
 
-      const usd = new PaymentRequest({});
-      const body = usd.encodePayload(MINT, [makeProof(1n)], { unit: 'usd' });
-      expect(PaymentRequest.getPayloadMetadata(body).unit).toBe('usd');
-    });
+        const usd = pr.encodePayload(MINT, [makeProof(1n)], { unit: 'usd', format });
+        expect(PaymentRequest.getPayloadMetadata(usd).unit).toBe('usd');
+      },
+    );
 
     test('enforces a strict mint list but not a preferred one', () => {
       const strict = new PaymentRequest({ mints: ['https://other.mint'] });
@@ -1102,13 +1108,30 @@ describe('NUT-18 payment payloads', () => {
       expect(() => preferred.encodePayload(MINT, [makeProof(1n)])).not.toThrow();
     });
 
-    test('writes the token form by default', () => {
+    test('writes the token form on request', () => {
       const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
-      const body = pr.encodePayload(MINT, [makeProof(2n)], { memo: 'hi' });
+      const body = pr.encodePayload(MINT, [makeProof(2n)], { memo: 'hi', format: 'token' });
       const wire = JSON.parse(body) as Record<string, unknown>;
       expect(Object.keys(wire).sort()).toEqual(['id', 'token']);
       expect(wire.token).toMatch(/^cashuB/);
       expect(readPaymentPayload(body).token).toBe(wire.token);
+    });
+
+    test('defaults to the legacy form for pre-v3 proofs with full keyset ids', () => {
+      const pr = new PaymentRequest({});
+      const v2 = { ...makeProof(1n), id: '01' + 'ab'.repeat(32) };
+      const body = pr.encodePayload(MINT, [makeProof(1n), v2]);
+      expect(readPaymentPayload(body).token).toBeUndefined();
+      expect(readLegacy(body).proofs.map((p) => p.id)).toEqual([makeProof(1n).id, v2.id]);
+    });
+
+    test.each([
+      ['a v3 proof', V3_ID],
+      ['a short keyset id', '012345678901abcd'],
+    ])('defaults to the token form when the proofs include %s', (_name, id) => {
+      const pr = new PaymentRequest({});
+      const body = pr.encodePayload(MINT, [makeProof(1n), { ...makeProof(1n), id }]);
+      expect(readPaymentPayload(body).token).toMatch(/^cashuB/);
     });
 
     test('writes the legacy form on request', () => {
@@ -1178,7 +1201,9 @@ describe('NUT-18 payment payloads', () => {
     });
 
     test('defaults the unit when the token decoder leaves it unset', () => {
-      const body = new PaymentRequest({}).encodePayload(MINT, [makeProof(1n)]);
+      const body = new PaymentRequest({}).encodePayload(MINT, [makeProof(1n)], {
+        format: 'token',
+      });
       const payload = decodePaymentPayload(body, (t) => {
         const { unit: _unit, ...rest } = getDecodedToken(t, []);
         void _unit;
