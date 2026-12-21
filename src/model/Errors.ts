@@ -49,8 +49,11 @@ export class NetworkError extends CTSError {
 
 /**
  * Thrown when the caller's `AbortSignal` fires; never retried.
+ *
+ * @remarks
+ * Not a {@link NetworkError}: the caller cancelled, so nothing is known about the mint.
  */
-export class CallerAbortError extends NetworkError {
+export class CallerAbortError extends CTSError {
   constructor(message: string) {
     super(message);
     this.name = 'CallerAbortError';
@@ -388,7 +391,6 @@ export function markUnusableResponse<T extends HttpResponseError>(e: T): T {
  * caller's abort, a local error, or an error from another copy of cashu-ts.
  */
 export function classifyMintError(error: unknown): 'refused' | 'unavailable' | undefined {
-  if (error instanceof CallerAbortError) return undefined;
   if (error instanceof NetworkError) return 'unavailable';
   if (!(error instanceof HttpResponseError)) return undefined;
   if (unusableResponses.has(error) || error.status === 429 || error.status >= 500) {

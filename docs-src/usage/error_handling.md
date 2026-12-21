@@ -4,6 +4,7 @@
 
 ```ts
 import {
+  CallerAbortError,
   CTSError,
   isMintOperationError,
   isPendingError,
@@ -29,6 +30,8 @@ try {
   } else if (e instanceof RateLimitError) {
     // 429: the mint turned the request away before acting on it. cashu-ts does
     // not retry, so try again after e.retryAfterMs, if the mint sent one.
+  } else if (e instanceof CallerAbortError) {
+    // your own signal fired: nothing is known about the mint
   } else if (e instanceof NetworkError) {
     // no usable response: retry or surface it
   } else if (e instanceof CTSError) {
