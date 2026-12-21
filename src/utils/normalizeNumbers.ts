@@ -1,6 +1,13 @@
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
-import { MintQuoteState, type MintKeys, type MintKeyset } from '../model/types';
+import {
+  MintQuoteState,
+  type MintKeys,
+  type MintKeyset,
+  type MintQuoteBaseResponse,
+} from '../model/types';
+
+import { isRecord } from './core';
 
 /**
  * Normalize metadata-like numeric fields that must remain safe JS numbers, such as timestamps,
@@ -83,4 +90,38 @@ export function deriveMintQuoteAccounting(data: Record<string, unknown>): [Amoun
     return null;
   }
   return data.state === MintQuoteState.PAID ? [amount, Amount.from(0)] : [amount, amount];
+}
+
+/**
+ * Normalizes a raw NUT-17 mint quote update to the amounts and accounting a quote check returns.
+ *
+ * @remarks
+ * Fills an absent `method`, makes amounts `Amount`, and derives `amount_paid`/`amount_issued` from
+ * a legacy `state` when absent. Other fields are as the mint sent them, whatever their declared
+ * type.
+ * @throws If `payload` is not an object, `quote` is not a string, or an amount is invalid or
+ *   underivable.
+ */
+export function normalizeMintQuoteUpdate<T extends MintQuoteBaseResponse = MintQuoteBaseResponse>(
+  payload: unknown,
+  method: string,
+): T {
+  if (!isRecord(payload) || typeof payload.quote !== 'string') {
+    throw new CTSError('Invalid mint quote update');
+  }
+  const data: Record<string, unknown> = { ...payload };
+  if (data.method === undefined) data.method = method;
+  if (data.amount != null) data.amount = Amount.from(data.amount as AmountLike);
+  const accounting =
+    data.amount_paid != null && data.amount_issued != null
+      ? [Amount.from(data.amount_paid as AmountLike), Amount.from(data.amount_issued as AmountLike)]
+      : deriveMintQuoteAccounting(data);
+  if (!accounting) throw new CTSError('Invalid mint quote update');
+  [data.amount_paid, data.amount_issued] = accounting;
+  data.updated_at = normalizeSafeIntegerMetadata(
+    data.updated_at as number | undefined,
+    'mintQuote.updated_at',
+    null,
+  );
+  return data as T;
 }

@@ -287,6 +287,7 @@ export {
   getEncodedTokenBinary,
   getDecodedTokenBinary,
 } from './utils/core';
+export { normalizeMintQuoteUpdate } from './utils/normalizeNumbers';
 export * from './utils/verifyProofs';
 export { JSONInt, type JSONIntApi } from './utils/JSONInt';
 // Public byte conversion is intentionally limited to strict hex codecs.

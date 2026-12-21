@@ -1,5 +1,5 @@
 import { type Logger, safeCallback } from '../logger';
-import { Amount, type AmountLike } from '../model/Amount';
+import { Amount } from '../model/Amount';
 import { CTSError, HttpResponseError } from '../model/Errors';
 import { MintQuoteState, MeltQuoteState } from '../model/types';
 import type {
@@ -16,8 +16,8 @@ import type { KeyChainCache } from '../model/types/keyset';
 import {
   ABSOLUTE_MAX_BATCH_SIZE,
   MAX_TIMER_DELAY_MS,
-  deriveMintQuoteAccounting,
   normalizeMeltPreimage,
+  normalizeMintQuoteUpdate,
   normalizeSafeIntegerMetadata,
 } from '../utils';
 import { mapInChunks } from '../utils/chunked';
@@ -103,26 +103,6 @@ function safeStringify(obj: unknown): string {
   } catch {
     return Object.prototype.toString.call(obj);
   }
-}
-
-// NUT-17 frames are raw JSON and mints leave out the NUT-04 base fields, so fill them the way
-// the HTTP path does; an underivable frame is dropped through `guarded`.
-function normalizeMintQuoteUpdate<T extends MintQuoteBaseResponse>(p: T, method: string): T {
-  const data: Record<string, unknown> = { ...p };
-  if (data.method === undefined) data.method = method;
-  if (data.amount != null) data.amount = Amount.from(data.amount as AmountLike);
-  const accounting =
-    data.amount_paid != null && data.amount_issued != null
-      ? [Amount.from(data.amount_paid as AmountLike), Amount.from(data.amount_issued as AmountLike)]
-      : deriveMintQuoteAccounting(data);
-  if (!accounting) throw new CTSError('Invalid mint quote update');
-  [data.amount_paid, data.amount_issued] = accounting;
-  data.updated_at = normalizeSafeIntegerMetadata(
-    data.updated_at as number | undefined,
-    'mintQuote.updated_at',
-    null,
-  );
-  return data as T;
 }
 
 // NUT-17 frames are raw JSON; give callbacks the shape and checks the HTTP melt responses get
