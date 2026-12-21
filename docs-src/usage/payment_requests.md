@@ -42,7 +42,7 @@ It returns the normal send builder, so further options (deterministic outputs, k
 
 ### 3. Deliver the payload
 
-`encodePayload` packages the proofs into the default NUT-18 payment payload, ready for the wire: the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. It fills `id` and `unit` from the request and rejects a mint outside the request's strict mint list. A token cannot carry proofs from a pre-v1 keyset (a base64 keyset id): swap those at the mint first.
+`encodePayload` packages the proofs into the default NUT-18 payment payload, ready for the wire. It fills `id` and `unit` from the request and rejects a mint outside the request's strict mint list.
 
 ```typescript
 const { keep, send } = await wallet.ops.sendToRequest(pr, proofs).run();
@@ -58,11 +58,15 @@ await fetch(post.target, {
 });
 ```
 
-Payees that predate the token form read only the legacy payload, which lists `mint`, `unit` and `proofs` as JSON. Pass `{ format: 'legacy' }` to write it. It refuses v3 proofs, which travel only in a token. Build it with `encodePayload` rather than plain `JSON.stringify`, which writes each `Amount` as a quoted string that other payees may reject:
+NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read. A request cannot say which forms its payee reads, so for now `encodePayload` writes the legacy form for pre-v3 proofs and the token form for v3 proofs, which travel only in a token. The default will move to the token form for all proofs in a later release.
+
+Pass `format` to choose. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
 
 ```typescript
-const legacyBody = pr.encodePayload(wallet.mint.mintUrl, proofsToSend, { format: 'legacy' });
+const tokenBody = pr.encodePayload(wallet.mint.mintUrl, proofsToSend, { format: 'token' });
 ```
+
+Build either form with `encodePayload` rather than plain `JSON.stringify`, which writes each `Amount` as a quoted string that other payees may reject.
 
 > [!IMPORTANT]
 > The payee validates the incoming proofs themselves (DLEQ, and that any timelock is long enough) before accepting. Building a payload does not settle the payment.
