@@ -41,6 +41,8 @@ try {
 
 To stay under a mint's limit in the first place, see [Keeping under a mint's request limit](create_wallet.md#keeping-under-a-mints-request-limit).
 
+To tell whether the mint answered at all, use `classifyMintError(e)`. It returns `'refused'` when the mint answered with an error (its code or status says why), `'unavailable'` when there was no usable answer (network failure, timeout, 429, 5xx, unreadable body), so try later, and `undefined` for anything else, such as your own abort.
+
 `MintErrorCode` provides a named constant for every code in the canonical [NUT error registry](https://github.com/cashubtc/nuts/blob/main/error_codes.md). The predicates below check code sets through `isMintOperationError`, which also accepts errors from another copy of cashu-ts or a custom request layer by name and code. They never inspect the message.
 
 | Predicate                   | Codes                                    |

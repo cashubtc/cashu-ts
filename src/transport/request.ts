@@ -3,6 +3,7 @@ import {
   CallerAbortError,
   CTSError,
   HttpResponseError,
+  markUnusableResponse,
   NetworkError,
   MintOperationError,
   RateLimitError,
@@ -901,7 +902,10 @@ async function sendAttempt(options: RequestOptions): Promise<unknown> {
         httpErrorMessage = errorData.detail;
       }
 
-      throw new HttpResponseError(httpErrorMessage, response.status, { cause: errorDataCause });
+      const httpError = new HttpResponseError(httpErrorMessage, response.status, {
+        cause: errorDataCause,
+      });
+      throw errorDataCause === undefined ? httpError : markUnusableResponse(httpError);
     }
 
     let responseText: string;
@@ -916,7 +920,7 @@ async function sendAttempt(options: RequestOptions): Promise<unknown> {
       // Surface our own reason (eg the size cap), but keep a foreign transport error behind the
       // stable "bad response" message rather than exposing it.
       const message = err instanceof CTSError ? err.message : 'bad response';
-      throw new HttpResponseError(message, response.status, { cause: err });
+      throw markUnusableResponse(new HttpResponseError(message, response.status, { cause: err }));
     }
 
     try {
@@ -926,7 +930,9 @@ async function sendAttempt(options: RequestOptions): Promise<unknown> {
       return JSONInt.parse(responseText, undefined, { strict: true });
     } catch (err) {
       activeLogger.error('Failed to parse HTTP response', { err });
-      throw new HttpResponseError('bad response', response.status, { cause: err });
+      throw markUnusableResponse(
+        new HttpResponseError('bad response', response.status, { cause: err }),
+      );
     }
   } finally {
     clearTimeout(timeoutId);

@@ -364,3 +364,35 @@ export function isAuthError(e: unknown): e is MintOperationError & {
     MintErrorCode.BAT_MINT_RATE_LIMIT_EXCEEDED,
   ]);
 }
+
+// Responses whose body could not be read or parsed, so the mint gave no usable answer.
+const unusableResponses = new WeakSet<HttpResponseError>();
+
+/**
+ * Marks an error as a response with no usable body, for {@link classifyMintError}.
+ *
+ * @internal
+ */
+export function markUnusableResponse<T extends HttpResponseError>(e: T): T {
+  unusableResponses.add(e);
+  return e;
+}
+
+/**
+ * Says whether a failed mint request was answered by the mint or found it unavailable.
+ *
+ * @remarks
+ * `'refused'`: the mint answered with an error, eg a NUT error code or a 404; the code says why.
+ * `'unavailable'`: no usable answer (network failure, timeout, 429, 5xx, or an unusable body, which
+ * only cashu-ts's own request pipeline can mark); try later. `undefined` for anything else, eg a
+ * caller's abort, a local error, or an error from another copy of cashu-ts.
+ */
+export function classifyMintError(error: unknown): 'refused' | 'unavailable' | undefined {
+  if (error instanceof CallerAbortError) return undefined;
+  if (error instanceof NetworkError) return 'unavailable';
+  if (!(error instanceof HttpResponseError)) return undefined;
+  if (unusableResponses.has(error) || error.status === 429 || error.status >= 500) {
+    return 'unavailable';
+  }
+  return 'refused';
+}

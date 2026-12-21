@@ -322,6 +322,7 @@ export {
   CallerAbortError,
   CTSError,
   hasMintErrorCode,
+  classifyMintError,
   isAlreadyIssuedError,
   isAuthError,
   isMintOperationError,
