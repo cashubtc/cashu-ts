@@ -289,7 +289,7 @@ export function buildP2PKSigAllMessageV0(inputs: Array<Pick<Proof, 'secret' | 'C
 export function bytesToHex(bytes: Uint8Array): string;
 
 // @public
-export class CallerAbortError extends NetworkError {
+export class CallerAbortError extends CTSError {
     constructor(message: string);
 }
 

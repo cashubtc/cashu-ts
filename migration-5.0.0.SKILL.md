@@ -72,6 +72,7 @@ These compile unchanged. Read each section in `migration-5.0.0.md` and check the
 - `sendOffline` throws when no offline selection matches (it returned an empty `send`). Wrap direct calls; `send()` already falls back to a swap.
 - `proofStatesStream` throws on a socket or RPC error instead of ending the loop quietly.
 - Keyset rejections throw `StaleKeysetError`, and NUT-08 change failures throw `MeltChangeError` (which carries what is needed to rebuild the change).
+- `CallerAbortError` no longer extends `NetworkError`: an `instanceof NetworkError` check stops catching aborts. Handle `CallerAbortError` separately where an abort must not count as a network failure, or use `classifyMintError`.
 - New quote checks at creation, melt inputs checked against the snapshot, and a melt refuses a hashlock spend (swap the proof first).
 - `PaymentRequest.encodePayload` writes the NUT-18 token form for v3 proofs and the legacy form for pre-v3 proofs. `{ format: 'token' }` sends pre-v3 proofs as a token to a payee that reads it.
 

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, test, describe, expect, afterAll, afterEach, vi 
 
 import {
   Wallet,
+  CallerAbortError,
   HttpResponseError,
   NetworkError,
   MintOperationError,
@@ -933,7 +934,7 @@ describe('requests', { timeout: 7500 }, () => {
         thrown = err;
       }
 
-      expect(thrown).toBeInstanceOf(NetworkError);
+      expect(thrown).toBeInstanceOf(CallerAbortError);
       expect((thrown as Error).message).not.toContain('Request timed out');
       expect(Date.now() - startedAt).toBeLessThan(250);
     });
@@ -963,7 +964,7 @@ describe('requests', { timeout: 7500 }, () => {
         thrown = err;
       }
 
-      expect(thrown).toBeInstanceOf(NetworkError);
+      expect(thrown).toBeInstanceOf(CallerAbortError);
       expect((thrown as Error).name).toBe('CallerAbortError');
       expect((thrown as Error).message).not.toContain('Request timed out');
       expect(Date.now() - startedAt).toBeLessThan(250);
@@ -990,7 +991,7 @@ describe('requests', { timeout: 7500 }, () => {
         thrown = err;
       }
 
-      expect(thrown).toBeInstanceOf(NetworkError);
+      expect(thrown).toBeInstanceOf(CallerAbortError);
       expect((thrown as Error).message).not.toContain('Request timed out');
     });
 
@@ -1015,7 +1016,7 @@ describe('requests', { timeout: 7500 }, () => {
 
       await expect(
         request({ endpoint, signal: ac.signal, requestTimeout: 1000, ...retryPolicy }),
-      ).rejects.toThrow(NetworkError);
+      ).rejects.toThrow(CallerAbortError);
 
       expect(requestCount).toBe(1);
     }, 5000);
@@ -1046,7 +1047,7 @@ describe('requests', { timeout: 7500 }, () => {
         thrown = err;
       }
 
-      expect(thrown).toBeInstanceOf(NetworkError);
+      expect(thrown).toBeInstanceOf(CallerAbortError);
       expect((thrown as Error).name).toBe('CallerAbortError');
       expect(Date.now() - startedAt).toBeLessThan(90);
       expect(requestCount).toBe(1);
@@ -1161,7 +1162,7 @@ describe('requests', { timeout: 7500 }, () => {
         thrown = err;
       }
 
-      expect(thrown).toBeInstanceOf(NetworkError);
+      expect(thrown).toBeInstanceOf(CallerAbortError);
       expect((thrown as Error).name).toBe('CallerAbortError');
       expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -1611,7 +1612,7 @@ describe('response body size cap', () => {
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 25);
     const thrown = await request({ endpoint, signal: ac.signal }).catch((e) => e);
-    expect(thrown).toBeInstanceOf(NetworkError);
+    expect(thrown).toBeInstanceOf(CallerAbortError);
     expect((thrown as Error).name).toBe('CallerAbortError');
   });
 
@@ -1702,7 +1703,7 @@ describe('response body size cap', () => {
       signal: ac.signal,
       onResponseMeta: () => ac.abort(),
     }).catch((e) => e);
-    expect(thrown).toBeInstanceOf(NetworkError);
+    expect(thrown).toBeInstanceOf(CallerAbortError);
     expect((thrown as Error).name).toBe('CallerAbortError');
     expect(textCalls).toBe(0);
   });
@@ -1736,7 +1737,7 @@ describe('response body size cap', () => {
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 25);
     const thrown = await request({ endpoint, signal: ac.signal }).catch((e) => e);
-    expect(thrown).toBeInstanceOf(NetworkError);
+    expect(thrown).toBeInstanceOf(CallerAbortError);
     expect((thrown as Error).name).toBe('CallerAbortError');
   }, 2000);
 

@@ -6,6 +6,7 @@ import {
   CTSError,
   HttpResponseError,
   MintOperationError,
+  NetworkError,
   RateLimitError,
   StaleKeysetError,
   type RequestFetch,
@@ -62,6 +63,7 @@ describe('classifyMintError', () => {
     ac.abort();
     const e = await failure(answer('{}', 200), { signal: ac.signal });
     expect(e).toBeInstanceOf(CallerAbortError);
+    expect(e).not.toBeInstanceOf(NetworkError);
     expect(classifyMintError(e)).toBeUndefined();
   });
 

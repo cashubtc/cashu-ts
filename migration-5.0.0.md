@@ -549,6 +549,16 @@ If you were already passing full `Proof` objects (the normal case — `wallet.ch
 
 ---
 
+## `CallerAbortError` is no longer a `NetworkError`
+
+An aborted `signal` still rejects with `CallerAbortError`, but it now extends `CTSError` directly. In v4 it extended `NetworkError`, so a handler for network failures (marking a mint offline, retrying) also caught the caller's own cancel.
+
+### Migration
+
+If you relied on `instanceof NetworkError` to catch aborts, test for `CallerAbortError` as well. To ask whether the mint answered at all, use `classifyMintError`, which returns `undefined` for an abort.
+
+---
+
 ## `isPaymentRequestSatisfied` is now `assertPaymentRequestSatisfied`, and requires `secret` on every proof
 
 The check returned `false` only for an amount shortfall and threw for every other mismatch (wrong lock, a proof the payee cannot spend, a mint outside a strict list). It now throws for a shortfall too and returns nothing, under a name that says so. Replace `if (!wallet.isPaymentRequestSatisfied(...))` with a `try`/`catch` around `wallet.assertPaymentRequestSatisfied(...)`; the error says why.
