@@ -1753,7 +1753,7 @@ export type Nip07SignedHash = {
 };
 
 // @public
-export function normalizeMintQuoteUpdate<T extends MintQuoteBaseResponse = MintQuoteBaseResponse>(payload: unknown, method: string): T;
+export function normalizeMintQuoteUpdate<T extends MintQuoteBaseResponse = MintQuoteBaseResponse>(payload: unknown, method: string, logger?: Logger): T;
 
 // @public
 export function normalizeMintUrl(url: string): string;

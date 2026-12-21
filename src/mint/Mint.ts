@@ -53,6 +53,7 @@ import request, {
 import {
   bolt11AmountMsat,
   deriveMintQuoteAccounting,
+  lenientSafeIntegerMetadata,
   isObj,
   isRecord,
   joinUrls,
@@ -1612,12 +1613,12 @@ class Mint {
       }
       [data.amount_paid, data.amount_issued] = derived;
     }
-    data.updated_at = normalizeSafeIntegerMetadata(
-      data.updated_at as number | undefined,
+    data.updated_at = lenientSafeIntegerMetadata(
+      data.updated_at,
       'mintQuote.updated_at',
-      null,
+      this._logger,
     );
-    data.expiry = normalizeSafeIntegerMetadata(data.expiry as number, 'mintQuote.expiry', null);
+    data.expiry = lenientSafeIntegerMetadata(data.expiry, 'mintQuote.expiry', this._logger);
     if (
       typeof data.quote !== 'string' ||
       typeof data.request !== 'string' ||

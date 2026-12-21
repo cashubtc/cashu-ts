@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { Amount, CTSError, MintQuoteState, normalizeMintQuoteUpdate } from '../../src';
+import { NULL_LOGGER } from '../../src/logger';
 
 const frame = { quote: 'q1', request: 'lnbc1', unit: 'sat', expiry: 1700000000 };
 
@@ -32,6 +33,22 @@ describe('normalizeMintQuoteUpdate', () => {
       'bolt11',
     );
     expect(update.method).toBe('bolt12');
+  });
+
+  test.each(['x', 1.5, -1.5, 2 ** 60])('nulls an unusable updated_at or expiry (%s)', (bad) => {
+    const warn = vi.fn();
+    const update = normalizeMintQuoteUpdate(
+      { ...frame, amount_paid: 21, amount_issued: 0, updated_at: bad, expiry: bad },
+      'bolt11',
+      { ...NULL_LOGGER, warn },
+    );
+    expect(update.amount_paid).toEqual(Amount.from(21));
+    expect(update.updated_at).toBeNull();
+    expect(update.expiry).toBeNull();
+    expect(warn.mock.calls).toEqual([
+      ['Ignoring invalid metadata from mint', { field: 'mintQuote.updated_at' }],
+      ['Ignoring invalid metadata from mint', { field: 'mintQuote.expiry' }],
+    ]);
   });
 
   test.each([

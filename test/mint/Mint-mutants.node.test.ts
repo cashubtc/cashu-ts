@@ -13,6 +13,7 @@ import {
   type MintQuoteOnchainRequest,
   type RequestFn,
 } from '../../src';
+import { NULL_LOGGER } from '../../src/logger';
 
 type ReqArgs = {
   endpoint: string;
@@ -459,20 +460,43 @@ describe('Mint mutation coverage', () => {
       });
     });
 
-    it('reports the mint quote expiry field when a bolt11 expiry is out of range', async () => {
+    it('drops an unusable mint quote updated_at instead of failing the quote', async () => {
+      const warn = vi.fn();
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest({ ...mintQuoteBolt11Resp, expiry: 9007199254740993n }),
+        customRequest: makeRequest({ ...mintQuoteBolt11Resp, updated_at: 'x' }),
+        logger: { ...NULL_LOGGER, warn },
       });
 
-      await expect(mint.checkMintQuoteBolt11('q1')).rejects.toThrow('mintQuote.expiry');
+      await expect(mint.checkMintQuoteBolt11('q1')).resolves.toMatchObject({ updated_at: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.updated_at',
+      });
     });
 
-    it('reports the mint quote expiry field when an onchain expiry is out of range', async () => {
+    it('drops an out-of-range bolt11 mint quote expiry and reports the field', async () => {
+      const warn = vi.fn();
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest({ ...mintQuoteOnchainResp, expiry: 9007199254740993n }),
+        customRequest: makeRequest({ ...mintQuoteBolt11Resp, expiry: 9007199254740993n }),
+        logger: { ...NULL_LOGGER, warn },
       });
 
-      await expect(mint.checkMintQuoteOnchain('q1')).rejects.toThrow('mintQuote.expiry');
+      await expect(mint.checkMintQuoteBolt11('q1')).resolves.toMatchObject({ expiry: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.expiry',
+      });
+    });
+
+    it('drops an out-of-range onchain mint quote expiry and reports the field', async () => {
+      const warn = vi.fn();
+      const mint = new Mint(mintUrl, {
+        customRequest: makeRequest({ ...mintQuoteOnchainResp, expiry: 9007199254740993n }),
+        logger: { ...NULL_LOGGER, warn },
+      });
+
+      await expect(mint.checkMintQuoteOnchain('q1')).resolves.toMatchObject({ expiry: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.expiry',
+      });
     });
   });
 
