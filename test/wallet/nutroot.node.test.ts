@@ -4,10 +4,10 @@ import { utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
-import { hashToCurveHex } from '../../src/crypto/curves';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import {
   buildNutrootSecret,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   keyTrialCache,
   nutrootScriptDigest,
   nutrootTweakPubkey,
@@ -85,7 +85,7 @@ function transactionInputsOf(inputs: Proof[], meltQuote?: { quoteId: string; amo
     proofInputs: inputs.map((p) => ({
       amount: Amount.from(p.amount).toBigInt(),
       keysetId: p.id,
-      Y: hashToCurveHex(p.secret, p.id),
+      Y: hashToCurveHexForKeyset(p.secret, p.id),
       C: p.C,
     })),
     blindedOutputs: [{ amount: OUTPUT.amount.toBigInt(), keysetId: OUTPUT.id, B_: OUTPUT.B_ }],
@@ -155,9 +155,9 @@ describe('collectSpendInfoKeys', () => {
   });
 
   test('receiver-keyed E: trial-match recovers the key for bare and tweaked secrets', () => {
-    const bare = deriveReceiverKeyedSecret({ receiverKey: PUB_A });
+    const bare = deriveReceiverKeyedNutrootSecret({ receiverKey: PUB_A });
     const bareProof = v3Proof(bare.secret, { E: bare.spendInfo.E });
-    const locked = deriveReceiverKeyedSecret({
+    const locked = deriveReceiverKeyedNutrootSecret({
       receiverKey: PUB_A,
       leaves: [{ type: 'threshold', n: 1, keys: [PUB_B] }],
     });
@@ -239,7 +239,7 @@ describe('prepareScriptPathSpends', () => {
   });
 
   test('recovers the internal key and leaf keys from a receiver-keyed proof', () => {
-    const keyed = deriveReceiverKeyedSecret({ receiverKey: PUB_A, leaves });
+    const keyed = deriveReceiverKeyedNutrootSecret({ receiverKey: PUB_A, leaves });
     const proof = v3Proof(keyed.secret, {
       E: keyed.spendInfo.E,
       tree: keyed.spendInfo.tree,
@@ -627,7 +627,7 @@ describe('attachTransactionWitnesses', () => {
     );
     const message = bytesToHex(seen!.transactionMessage);
     expect(message).not.toContain(bytesToHex(utf8ToBytes(companion.secret)));
-    expect(message).toContain(hashToCurveHex(companion.secret, companion.id));
+    expect(message).toContain(hashToCurveHexForKeyset(companion.secret, companion.id));
     expect(message).not.toContain(locked.secret);
     expect(locked.witness).toBeDefined();
   });

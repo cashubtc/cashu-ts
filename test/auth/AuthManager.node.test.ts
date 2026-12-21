@@ -271,8 +271,8 @@ describe('AuthManager: CAT lifecycle', () => {
     provider.fire({ access_token: 'login-cat', refresh_token: 'login-r', expires_in: 300 });
     finishRefresh({ access_token: 'new-cat', refresh_token: 'new-r', expires_in: 300 });
 
-    // The sign-in stands; the refresh that started before the logout is discarded.
-    expect(await pending).toBe('login-cat');
+    // The sign-in stands, but a caller from before the logout does not receive its token.
+    expect(await pending).toBeUndefined();
     expect(am.getCAT()).toBe('login-cat');
     expect(am['tokens'].refreshToken).toBe('login-r');
   });
@@ -294,7 +294,9 @@ describe('AuthManager: CAT lifecycle', () => {
     provider.fire({ access_token: 'login-cat', refresh_token: 'login-r', expires_in: 300 });
     finishRefresh({ access_token: 'refreshed-cat', refresh_token: 'refreshed-r', expires_in: 300 });
 
-    expect(await pending).toBe('login-cat');
+    // The caller waited under the previous sign-in, so it is not handed the new one.
+    expect(await pending).toBeUndefined();
+    expect(am.getCAT()).toBe('login-cat');
     expect(am['tokens'].refreshToken).toBe('login-r');
   });
 

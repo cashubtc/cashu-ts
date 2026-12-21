@@ -7,7 +7,7 @@ import { CTSError } from '../model/Errors';
 import { bytesToHex, hexToBytes, isValidHex, JSONInt } from '../utils';
 
 import { taggedHash } from './core';
-import { hashToCurveHex, isBlsKeyset } from './curves';
+import { hashToCurveHexForKeyset, isBlsKeyset } from './curves';
 import { minimalBE, readTlvRecords, tlvRecord } from './nutroot';
 
 /**
@@ -102,7 +102,7 @@ export function proofInputY(input: { id: string } & ProofInputName): string {
   if (input.secret.length === 0) {
     throw new CTSError('Transcript proof input needs a secret or its Y');
   }
-  return hashToCurveHex(input.secret, input.id);
+  return hashToCurveHexForKeyset(input.secret, input.id);
 }
 
 function amountRecord(amount: bigint): Uint8Array {

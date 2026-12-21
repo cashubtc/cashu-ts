@@ -2396,6 +2396,55 @@ describe('request limiter', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  test('release gets the answer metadata, or undefined when there was no answer', async () => {
+    const release = vi.fn();
+    const onResponseMeta = vi.fn();
+    const limited = (async () =>
+      new Response('slow down', {
+        status: 429,
+        headers: { 'Retry-After': '2' },
+      })) as unknown as RequestFetch;
+    await expect(
+      request({ endpoint, fetch: limited, limiter: () => release, onResponseMeta }),
+    ).rejects.toBeInstanceOf(RateLimitError);
+    expect(release).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint, status: 429, retryAfterMs: 2000 }),
+    );
+    expect(onResponseMeta).toHaveBeenCalledTimes(1);
+
+    release.mockClear();
+    const down = (async () => {
+      throw new TypeError('socket hang up');
+    }) as unknown as RequestFetch;
+    await expect(
+      request({ endpoint, fetch: down, limiter: () => release, idempotent: false }),
+    ).rejects.toBeInstanceOf(NetworkError);
+    expect(release).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  test('an async onResponseMeta rejection is still contained', async () => {
+    const warnSpy = vi.fn();
+    setRequestLogger({ ...NULL_LOGGER, warn: warnSpy });
+    try {
+      await request({
+        endpoint,
+        fetch: async () => ok(),
+        limiter: () => () => undefined,
+        // eslint-disable-next-line @typescript-eslint/no-misused-promises -- async-callback tolerance is what's under test
+        onResponseMeta: async () => {
+          throw new Error('async boom');
+        },
+      });
+      await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      setRequestLogger(NULL_LOGGER);
+    }
+    expect(warnSpy).toHaveBeenCalledExactlyOnceWith(
+      'callback failed',
+      expect.objectContaining({ op: 'request.onResponseMeta' }),
+    );
+  });
+
   test('a global limiter applies to every request, and a per-call limiter wins', async () => {
     const fetchImpl = (async () => ok()) as unknown as RequestFetch;
     const globalLimiter = vi.fn();

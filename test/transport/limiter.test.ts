@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { CallerAbortError, createRequestLimiter } from '../../src';
+import { CallerAbortError, RateLimitError, createRequestLimiter } from '../../src';
 
 const info = (host: string, signal?: AbortSignal) => ({
   host,
@@ -62,6 +62,34 @@ describe('createRequestLimiter', () => {
     ac.abort();
     await vi.advanceTimersByTimeAsync(0);
     expect(await settled).toBeInstanceOf(CallerAbortError);
+  });
+
+  test('a 429 refuses that host until Retry-After passes', async () => {
+    const limiter = createRequestLimiter({ max: 5, perMs: 1000 });
+    const r1 = (await limiter(info('a')))!;
+    r1({ endpoint: 'https://a/v1/info', status: 429, retryAfterMs: 3000, headers: new Headers() });
+
+    const refused = await Promise.resolve(limiter(info('a'))).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(RateLimitError);
+    expect((refused as RateLimitError).retryAfterMs).toBe(3000);
+    // Another host is unaffected
+    await expect(Promise.resolve(limiter(info('b')))).resolves.toBeTypeOf('function');
+
+    await vi.advanceTimersByTimeAsync(3000);
+    await expect(Promise.resolve(limiter(info('a')))).resolves.toBeTypeOf('function');
+  });
+
+  test('a 429 without Retry-After refuses for perMs, waiters included', async () => {
+    const limiter = createRequestLimiter({ max: 1, perMs: 1000 });
+    const r1 = (await limiter(info('a')))!;
+    const waiting = Promise.resolve(limiter(info('a'))).catch((e: unknown) => e);
+    r1({ endpoint: 'https://a/v1/info', status: 429, headers: new Headers() });
+    expect(await waiting).toBeInstanceOf(RateLimitError);
+
+    await vi.advanceTimersByTimeAsync(999);
+    await expect(Promise.resolve(limiter(info('a')))).rejects.toBeInstanceOf(RateLimitError);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(Promise.resolve(limiter(info('a')))).resolves.toBeTypeOf('function');
   });
 
   test('refuses bad options', () => {

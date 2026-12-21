@@ -15,7 +15,11 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/
 
 import { deriveSecretAndBlindingFactor } from '../src/crypto';
 import { getPubKeyFromPrivKey } from '../src/crypto/curve_secp';
-import { deriveLeafKey, deriveNumsOffset, deriveQuoteLockKey } from '../src/crypto/NUT13';
+import {
+  deriveNutrootLeafKey,
+  deriveNutrootNumsOffset,
+  deriveQuoteLockKey,
+} from '../src/crypto/NUT13';
 import {
   BLS_FR_ORDER,
   blindMessageBls,
@@ -25,7 +29,7 @@ import {
   pointFromHexG2,
   verifyUnblindedSignatureBls,
 } from '../src/crypto/curve_bls';
-import { hashToCurveHex } from '../src/crypto/curves';
+import { hashToCurveHexForKeyset } from '../src/crypto/curves';
 import {
   buildTransactionTranscript,
   inputDigest,
@@ -98,10 +102,10 @@ for (const o of d.nut13_v3.outputs) {
 // The other derivation types over the same counters, so a mismatch in the framed message shows up
 // as a type that disagrees rather than one that is simply absent.
 for (const o of d.nut13_v3.outputs) {
-  o.nums_offset = bytesToHex(deriveNumsOffset(seed, KEYSET_ID, o.counter));
+  o.nums_offset = bytesToHex(deriveNutrootNumsOffset(seed, KEYSET_ID, o.counter));
 }
 d.nut13_v3.leaf_keys = [0, 1, 2].map((index) => {
-  const privkey = deriveLeafKey(seed, KEYSET_ID, d.nut13_v3.outputs[0].counter, index);
+  const privkey = deriveNutrootLeafKey(seed, KEYSET_ID, d.nut13_v3.outputs[0].counter, index);
   return {
     counter: d.nut13_v3.outputs[0].counter,
     index,
@@ -185,7 +189,7 @@ function fromVectorTx(tx: any): TransactionShape {
     proofInputs: tx.proof_inputs?.map((p: any) => ({
       amount: BigInt(p.amount),
       keysetId: p.keyset_id,
-      Y: hashToCurveHex(p.secret, p.keyset_id),
+      Y: hashToCurveHexForKeyset(p.secret, p.keyset_id),
       C: p.C,
     })),
     mintQuoteInputs: tx.mint_quote_inputs?.map((q: any) => ({
@@ -612,7 +616,7 @@ d.transcript.comment =
     inputs: containers.map((container, index) => {
       const p = txVector.proof_inputs[index];
       const entry: Record<string, string> = {
-        Y: hashToCurveHex(p.secret, p.keyset_id),
+        Y: hashToCurveHexForKeyset(p.secret, p.keyset_id),
         container: bytesToHex(container),
         input_id: bytesToHex(sha256(container)),
       };

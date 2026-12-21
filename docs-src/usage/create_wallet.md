@@ -84,7 +84,7 @@ const { wallet, oidc } = await createAuthWallet('http://localhost:3338', {
 
 ### Keeping under a mint's request limit
 
-Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer. Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
+Some mints run behind servers with strict request limits. cashu-ts surfaces a 429 as `RateLimitError`, but a server may block an address without sending one first. Set a `limiter` to count requests before they go: cashu-ts awaits it before every mint HTTP attempt (retries included), and calls the `release` it returns once the attempt has its answer, passing that answer's `ResponseMeta` (`undefined` when there was none). Waiting at the limiter does not count against `requestTimeout`, but it does count against a NUT-19 `ttl`. An error it throws reaches the caller unchanged and is never retried. NUT-17 socket opens are not limited: a wallet opens about one per mint, and a `customRequest` replaces the pipeline, limiter included.
 
 ```typescript
 import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
@@ -94,7 +94,18 @@ import { createRequestLimiter, setGlobalRequestOptions } from '@cashu/cashu-ts';
 setGlobalRequestOptions({ limiter: createRequestLimiter({ max: 24, perMs: 60_000 }) });
 ```
 
-`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. For anything more, such as counts shared across tabs or a different policy per mint, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
+To limit one mint alone, pass `limiter` to its `Mint`, `Wallet` or `createAuthWallet` instead. It is used in place of any global limiter for that instance's requests.
+
+```typescript
+import { Wallet, createRequestLimiter } from '@cashu/cashu-ts';
+
+const wallet = new Wallet('http://localhost:3338', {
+  unit: 'sat',
+  limiter: createRequestLimiter({ max: 10, perMs: 60_000 }),
+});
+```
+
+`createRequestLimiter` counts each request from before it is sent until `perMs` after its answer, a margin past when the server saw it, and honours `signal`. Its counts live in memory, one entry per host: per process, reset on restart. A request counts until cashu-ts releases it, which it always does once the attempt ends. After a 429 it refuses that host's requests with `RateLimitError` until `Retry-After` passes, or for `perMs` without one, rather than holding them. For anything more, such as counts shared across tabs or kept across restarts, write your own `RequestLimiter`: it receives `{ host, endpoint, method, signal }` and may return a `release`, which gets the answer's `ResponseMeta`. A limiter that refuses by throwing rather than waiting can hide that a retried request was already sent once, and nothing times out a limiter, so honour `signal`.
 
 ### Transport policy
 
@@ -122,7 +133,7 @@ const { wallet } = await createAuthWallet(mintUrl, { oidc: { fetch: policyFetch 
 
 `createAuthWallet` connects one `AuthManager` and `OIDCAuth` to a mint and wallet. The manager owns the CAT record and BAT pool; your app owns account selection, login flow lifetime, and persistence. Keep separate managers and persisted BAT pools for separate application accounts.
 
-Use the attached OIDC client for sign-in or call `oidc.refresh(savedRefreshToken)` to restore a session. Its listener installs the complete token state. `auth.setCAT(cat)` is manual replacement: it clears the previous refresh token and expiry. A provider refresh keeps the token used for that request if the response omits a replacement; a new sign-in does not inherit it. Attaching a different OIDC instance clears the CAT and refresh state; initial attachment and reattaching the same instance preserve them.
+Use the attached OIDC client for sign-in or call `oidc.refresh(savedRefreshToken)` to restore a session. Its listener installs the complete token state. `auth.setCAT(cat)` is manual replacement: it clears the previous refresh token and expiry. A provider refresh keeps the token used for that request if the response omits a replacement; a new sign-in does not inherit it. Attaching a different OIDC instance clears the CAT and refresh state; initial attachment and reattaching the same instance preserve them. An `ensureCAT()` call still waiting on a refresh when a sign-in, `setCAT` or `attachOIDC` changes the session resolves `undefined`, not the new session's token.
 
 When ending an application session, cancel any device flow with its `cancel()` helper and clear the CAT with `auth.setCAT(undefined)`. Existing BATs remain available; use `auth.importPool([], 'replace')` if they should also be discarded. Clearing the CAT does not cancel an independently started sign-in.
 
@@ -134,7 +145,7 @@ Pass `outputDataCreator` when you need to replace the default output generation 
 
 `OutputDataCreator` is the injectable strategy interface used by `Wallet`. The canonical default creation surface remains `OutputData.create*()`, so custom creators can delegate back to it for the standard random and locked behavior.
 
-A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
+A creator that builds locked outputs itself should encode the lock through `lockToNutrootOptions` (v3) or `lockToP2PKOptions` (pre-v3) rather than reading its fields, so it keeps the same encoding as the default when the lock type gains a field. On a v3 keyset, `deriveReceiverKeyedNutrootSecret(options)` turns those options into one output's `secret` and `spendInfo`: call it once per output, blind the secret, and set the spend info on the output.
 
 > [!CAUTION]
 > The only officially supported and maintained `OutputDataCreator` is the default Noble Curves based implementation exposed by `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, but their compatibility and maintenance are the integrator's responsibility.
@@ -175,13 +186,13 @@ const wallet = new Wallet('http://localhost:3338', {
 await wallet.loadMint();
 ```
 
-The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)`, used by `checkProofsStates` and NUT-17 subscriptions. A restore scan hashes every counter it visits, and on BLS keysets the pure JS hash dominates that cost, so a WASM or native implementation is worth plugging in there. The keyset id selects the curve: v3 (`02...`) ids are BLS12-381 G1, all others secp256k1. Hash the secret string as UTF-8 and return the compressed point as hex; `hashToCurveHex` is the default and can serve the curve you are not replacing.
+The `hashToCurve` option is the same escape hatch for `Y = hash_to_curve(secret)`, used by `checkProofsStates` and NUT-17 subscriptions. A restore scan hashes every counter it visits, and on BLS keysets the pure JS hash dominates that cost, so a WASM or native implementation is worth plugging in there. The keyset id selects the curve: v3 (`02...`) ids are BLS12-381 G1, all others secp256k1. Hash the secret string as UTF-8 and return the compressed point as hex; `hashToCurveHexForKeyset` is the default and can serve the curve you are not replacing.
 
 ```typescript
 const wallet = new Wallet('http://localhost:3338', {
   hashToCurve: (secret, keysetId) =>
     isBlsKeyset(keysetId)
       ? fastBlsHashToCurveHex(hexToBytes(secret)) // a v3 secret is a point: hash its 33 bytes
-      : hashToCurveHex(secret, keysetId),
+      : hashToCurveHexForKeyset(secret, keysetId),
 });
 ```

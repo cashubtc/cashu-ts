@@ -1,5 +1,5 @@
 import { type Logger, safeCallback } from '../logger';
-import { Amount, type AmountLike } from '../model/Amount';
+import { Amount } from '../model/Amount';
 import { CTSError, HttpResponseError } from '../model/Errors';
 import { MintQuoteState, MeltQuoteState } from '../model/types';
 import type {
@@ -16,8 +16,8 @@ import type { KeyChainCache } from '../model/types/keyset';
 import {
   ABSOLUTE_MAX_BATCH_SIZE,
   MAX_TIMER_DELAY_MS,
-  deriveMintQuoteAccounting,
   normalizeMeltPreimage,
+  normalizeMintQuoteUpdate,
   normalizeSafeIntegerMetadata,
 } from '../utils';
 import { mapInChunks } from '../utils/chunked';
@@ -103,26 +103,6 @@ function safeStringify(obj: unknown): string {
   } catch {
     return Object.prototype.toString.call(obj);
   }
-}
-
-// NUT-17 frames are raw JSON and mints leave out the NUT-04 base fields, so fill them the way
-// the HTTP path does; an underivable frame is dropped through `guarded`.
-function normalizeMintQuoteUpdate<T extends MintQuoteBaseResponse>(p: T, method: string): T {
-  const data: Record<string, unknown> = { ...p };
-  if (data.method === undefined) data.method = method;
-  if (data.amount != null) data.amount = Amount.from(data.amount as AmountLike);
-  const accounting =
-    data.amount_paid != null && data.amount_issued != null
-      ? [Amount.from(data.amount_paid as AmountLike), Amount.from(data.amount_issued as AmountLike)]
-      : deriveMintQuoteAccounting(data);
-  if (!accounting) throw new CTSError('Invalid mint quote update');
-  [data.amount_paid, data.amount_issued] = accounting;
-  data.updated_at = normalizeSafeIntegerMetadata(
-    data.updated_at as number | undefined,
-    'mintQuote.updated_at',
-    null,
-  );
-  return data as T;
 }
 
 // NUT-17 frames are raw JSON; give callbacks the shape and checks the HTTP melt responses get
@@ -228,12 +208,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-// PAID as NUT-04 now defines it, paid beyond what is issued; a response still carrying the legacy
-// `state` says so itself
+// PAID as NUT-04 now defines it, paid beyond what is issued; the deprecated `state` decides only
+// when a response carries no accounting
 function isMintQuotePaid(q: MintQuoteBaseResponse): boolean {
-  const state = (q as { state?: string }).state;
-  if (state !== undefined) return state === MintQuoteState.PAID;
-  return q.amount_paid.greaterThan(q.amount_issued);
+  const { amount_paid, amount_issued, state } = q as Partial<MintQuoteBaseResponse> & {
+    state?: string;
+  };
+  if (amount_paid != null && amount_issued != null) return amount_paid.greaterThan(amount_issued);
+  return state === MintQuoteState.PAID;
 }
 
 // Everything a mint quote poll may see move, tolerant of a mint leaving fields out
@@ -614,7 +596,8 @@ export class WalletEvents {
    * to the mint's `max_batch_size` quotes each, dropping to one request per quote only on a mint
    * without the batch endpoint; see {@link WatchOpts}.
    * @param ids List of mint quote IDs that should be subscribed to.
-   * @param cb Callback function that will be called whenever a mint quote state changes.
+   * @param cb Called whenever a mint quote state changes; an update with an older `updated_at` than
+   *   one already delivered for that quote is skipped.
    * @param err Called when the subscription fails, or when polling keeps failing.
    * @param opts Abort signal, payment method and polling fallback.
    * @returns A function that cancels the subscription.
@@ -651,14 +634,30 @@ export class WalletEvents {
         signal,
       );
     };
+    // NUT-04: never replace a quote with an older `updated_at`. Shared by socket and polling so it
+    // survives a fallback; an equal timestamp still delivers, as the field counts whole seconds.
+    const newest = new Map<string, number>();
+    const inOrder = (p: TRes) => {
+      if (p.updated_at != null) {
+        const last = newest.get(p.quote);
+        if (last !== undefined && p.updated_at < last) return;
+        newest.set(p.quote, p.updated_at);
+      }
+      // Returned so safeCallback still contains an async callback's rejection
+      return cb(p);
+    };
     return this._watch<TRes>(
       {
         kind: `${method}_mint_quote`,
         filters: uniq,
-        decode: guarded<TRes>((p) => normalizeMintQuoteUpdate(p, method), err, this.wallet.logger),
+        decode: guarded<TRes>(
+          (p) => normalizeMintQuoteUpdate(p, method, this.wallet.logger),
+          err,
+          this.wallet.logger,
+        ),
       },
       { fetch, key: (q) => q.quote, state: mintQuoteState },
-      cb,
+      inOrder,
       err,
       opts,
     );

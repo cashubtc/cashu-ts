@@ -7,7 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { taggedHash } from '../../src/crypto/core';
 import {
   buildNutrootSecret,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   parseNutrootLeaf,
   serializeNutrootLeaf,
   serializeNutrootLeafHex,
@@ -76,7 +76,7 @@ function fixture() {
     { type: 'threshold', n: 1, keys: [pub(3)] },
     { type: 'threshold', n: 1, keys: [pub(2)] },
   ];
-  const locked = deriveReceiverKeyedSecret(
+  const locked = deriveReceiverKeyedNutrootSecret(
     { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
     sk(5),
   );
@@ -132,7 +132,7 @@ describe('ScriptPath signing packages', () => {
       { type: 'threshold', n: 1, keys: [pub(2)] },
       { type: 'commit', hash: '77'.repeat(32) },
     ];
-    const locked = deriveReceiverKeyedSecret(
+    const locked = deriveReceiverKeyedNutrootSecret(
       { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
       sk(5),
     );
@@ -188,7 +188,7 @@ describe('ScriptPath signing packages', () => {
 
   test('refuses a spend whose secret is not the input it names', () => {
     const { alice, leaves, preview, proof } = fixture();
-    const otherLocked = deriveReceiverKeyedSecret(
+    const otherLocked = deriveReceiverKeyedNutrootSecret(
       { receiverKey: pub(4), leaves, blindKeys: [pub(2)] },
       sk(6),
     );
@@ -302,7 +302,7 @@ describe('ScriptPath signing packages', () => {
 
   test('signs a verbatim leaf key written with the opposite parity', () => {
     const opposite = bytesToHex(secp256k1.Point.fromHex(pub(3)).negate().toBytes(true));
-    const built = deriveReceiverKeyedSecret(
+    const built = deriveReceiverKeyedNutrootSecret(
       { receiverKey: pub(4), leaves: [{ type: 'threshold', n: 1, keys: [opposite] }] },
       sk(5),
     );

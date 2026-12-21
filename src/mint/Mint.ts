@@ -46,11 +46,14 @@ import request, {
   setRequestLogger,
   type RequestFn,
   type RequestFetch,
+  type RequestLimiter,
   type RequestOptions,
   type ResponseMeta,
 } from '../transport';
 import {
+  bolt11AmountMsat,
   deriveMintQuoteAccounting,
+  lenientSafeIntegerMetadata,
   isObj,
   isRecord,
   joinUrls,
@@ -147,6 +150,8 @@ class Mint {
    *   must follow the {@link RequestFn} error contract.
    * @param requestFetch Optional fetch-compatible transport for the default mint request pipeline.
    *   Ignored when `customRequest` is supplied.
+   * @param limiter Optional {@link RequestLimiter} for this mint's requests, used in place of any
+   *   global one. Ignored when `customRequest` is supplied.
    * @param authTokenGetter Optional. Function to obtain a NUT-22 BlindedAuthToken (e.g. from a
    *   database or localstorage)
    * @param wsKeepaliveMs Optional. Probes the NUT-17 socket at this interval and drops it as an
@@ -157,6 +162,7 @@ class Mint {
     options?: {
       customRequest?: RequestFn;
       requestFetch?: RequestFetch;
+      limiter?: RequestLimiter;
       authProvider?: AuthProvider;
       logger?: Logger;
       wsKeepaliveMs?: number;
@@ -166,10 +172,10 @@ class Mint {
     this._wsKeepaliveMs = options?.wsKeepaliveMs;
     if (options?.customRequest) {
       this._request = options.customRequest;
-    } else if (options?.requestFetch) {
-      const requestFetch = options.requestFetch;
+    } else if (options?.requestFetch || options?.limiter) {
+      const { requestFetch, limiter } = options;
       this._request = <T>(args: RequestOptions): Promise<T> =>
-        request<T>({ ...args, fetch: requestFetch });
+        request<T>({ ...args, fetch: requestFetch, limiter });
     } else {
       this._request = request;
     }
@@ -286,7 +292,7 @@ class Mint {
    * Uses `/v1/mint/quote/{method}` and validates method format. Base normalization is applied
    * automatically. For first-class methods (bolt11/bolt12), method-specific normalization is
    * stacked on top. Custom methods can supply an optional `normalize` callback for their own
-   * fields.
+   * fields. A string `payload.pubkey` (NUT-20) must come back as the quote's lock key.
    * @param method The payment method (e.g., 'bolt11', 'bolt12', or custom method name).
    * @param payload The request body to POST (method-specific fields).
    * @param options.customRequest Optional override for the request function.
@@ -307,7 +313,11 @@ class Mint {
       { requestBody: payload },
       options,
     );
-    return this.normalizeMintQuoteResponse(method, response, options?.normalize);
+    const quote = this.normalizeMintQuoteResponse(method, response, options?.normalize);
+    if (typeof payload.pubkey === 'string') {
+      this.assertLockedTo(quote, payload.pubkey);
+    }
+    return quote;
   }
 
   /**
@@ -352,9 +362,7 @@ class Mint {
     if (mintQuotePayload.amount !== undefined) {
       body.amount = Amount.from(mintQuotePayload.amount).toBigInt();
     }
-    const response = await this.createMintQuote<MintQuoteBolt12Response>('bolt12', body, opts);
-    this.assertLockedTo(response, mintQuotePayload.pubkey);
-    return response;
+    return this.createMintQuote<MintQuoteBolt12Response>('bolt12', body, opts);
   }
 
   /**
@@ -372,13 +380,7 @@ class Mint {
     opts?: MintCallOptions,
   ): Promise<MintQuoteOnchainResponse> {
     this.requireQuoteLockKey(mintQuotePayload, 'createMintQuoteOnchain');
-    const response = await this.createMintQuote<MintQuoteOnchainResponse>(
-      'onchain',
-      mintQuotePayload,
-      opts,
-    );
-    this.assertLockedTo(response, mintQuotePayload.pubkey);
-    return response;
+    return this.createMintQuote<MintQuoteOnchainResponse>('onchain', mintQuotePayload, opts);
   }
 
   /**
@@ -393,8 +395,8 @@ class Mint {
   }
 
   /**
-   * Fails unless a quote is locked to the requested key: NUT-25 and NUT-30 make the lock mandatory,
-   * and a quote locked to another key cannot be redeemed by the caller.
+   * Fails unless a quote is locked to the requested key (NUT-20), compared without case: a quote
+   * locked to another key, or not at all, is not redeemable by the caller alone.
    */
   private assertLockedTo(response: { pubkey?: unknown }, requested: string): void {
     failIf(typeof response.pubkey !== 'string', 'Mint returned unlocked mint quote', this._logger);
@@ -772,6 +774,8 @@ class Mint {
    * @param options.requestTimeout Per-attempt timeout in milliseconds, overriding any global value.
    * @param options.normalize Optional callback to normalize method-specific response fields.
    * @returns The melt quote response.
+   * @throws For an amountless bolt11 invoice without `options.amountless.amount_msat` or
+   *   `options.mpp.amount`.
    */
   async createMeltQuote<TRes extends MeltQuoteBaseResponse = MeltQuoteGenericResponse>(
     method: string,
@@ -779,6 +783,7 @@ class Mint {
     options?: MintCallOptions & { normalize?: (raw: Record<string, unknown>) => TRes },
   ): Promise<TRes> {
     failIf(!this.isValidMethodString(method), `Invalid melt quote method: ${method}`, this._logger);
+    if (method === 'bolt11') this.requireBolt11MeltAmount(payload);
     const response = await this.requestWithAuth<TRes>(
       'POST',
       `/v1/melt/quote/${method}`,
@@ -1439,6 +1444,30 @@ class Mint {
     return { ...payload, options: opts };
   }
 
+  /**
+   * Refuses an amountless bolt11 invoice sent without an amount, which would leave the amount to
+   * the mint.
+   *
+   * @remarks
+   * An unreadable invoice passes through: the mint validates it.
+   */
+  private requireBolt11MeltAmount(payload: Record<string, unknown>): void {
+    let invoiceMsat: bigint | null;
+    try {
+      invoiceMsat = bolt11AmountMsat(payload.request as string);
+    } catch {
+      return;
+    }
+    const options = isRecord(payload.options) ? payload.options : {};
+    const amountlessMsat = isRecord(options.amountless) ? options.amountless.amount_msat : null;
+    const mppMsat = isRecord(options.mpp) ? options.mpp.amount : null;
+    failIf(
+      invoiceMsat === null && amountlessMsat == null && mppMsat == null,
+      'Amountless bolt11 invoice needs an amount (Wallet: amountMsat; Mint: options.amountless.amount_msat)',
+      this._logger,
+    );
+  }
+
   private isValidMethodString(method: unknown): boolean {
     // Is a string at least one character long, containing only 0-9, a-z, _ or -
     if (typeof method === 'string' && /^[a-z0-9_-]+$/.test(method)) {
@@ -1584,12 +1613,12 @@ class Mint {
       }
       [data.amount_paid, data.amount_issued] = derived;
     }
-    data.updated_at = normalizeSafeIntegerMetadata(
-      data.updated_at as number | undefined,
+    data.updated_at = lenientSafeIntegerMetadata(
+      data.updated_at,
       'mintQuote.updated_at',
-      null,
+      this._logger,
     );
-    data.expiry = normalizeSafeIntegerMetadata(data.expiry as number, 'mintQuote.expiry', null);
+    data.expiry = lenientSafeIntegerMetadata(data.expiry, 'mintQuote.expiry', this._logger);
     if (
       typeof data.quote !== 'string' ||
       typeof data.request !== 'string' ||

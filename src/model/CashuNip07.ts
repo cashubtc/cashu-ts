@@ -14,7 +14,7 @@ import {
   parseWitnessData,
 } from '../crypto/NUT11';
 import {
-  isConditionLeaf,
+  isNutrootConditionLeaf,
   nutrootScriptDigest,
   parseNutrootLeafHex,
   serializeNutrootLeafHex,
@@ -343,7 +343,7 @@ export const CashuNip07: CashuNip07Api = {
         } catch {
           throw new CTSError('Refusing to sign: not a nutroot leaf');
         }
-        if (!isConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
+        if (!isNutrootConditionLeaf(leaf) || !leaf.keys.some((k) => xOnly(k) === pubkey)) {
           throw new CTSError('Refusing to sign: the leaf does not list this key');
         }
         // NUT-10: script-path signatures sign the script digest, which binds the revealed leaf.

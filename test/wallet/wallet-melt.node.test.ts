@@ -2101,15 +2101,51 @@ describe('bolt11 melt quote amount validation', () => {
     );
   });
 
+  test('createMeltQuoteBolt11 requires amountMsat for an amountless invoice', async () => {
+    const quoteRequest = vi.fn(() => HttpResponse.json(meltQuoteJson(100_000, 'lnbc1pfake')));
+    server.use(http.post(mintUrl + '/v1/melt/quote/bolt11', quoteRequest));
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+
+    await expect(wallet.createMeltQuoteBolt11('lnbc1pfake')).rejects.toThrow(
+      /Amountless bolt11 invoice needs an amount/,
+    );
+    await expect(wallet.createMeltQuote('bolt11', { request: 'lnbc1pfake' })).rejects.toThrow(
+      /Amountless bolt11 invoice needs an amount/,
+    );
+    expect(quoteRequest).not.toHaveBeenCalled();
+  });
+
+  test('createMeltQuoteBolt11 refuses amountMsat when the mint offers no amountless melts', async () => {
+    const quoteRequest = vi.fn(() => HttpResponse.json(meltQuoteJson(5, 'lnbc1pfake')));
+    server.use(http.post(mintUrl + '/v1/melt/quote/bolt11', quoteRequest));
+    const wallet = new Wallet(mint, { unit });
+    await wallet.loadMint();
+
+    await expect(wallet.createMeltQuoteBolt11('lnbc1pfake', { amountMsat: 5000 })).rejects.toThrow(
+      "Mint does not support amountless bolt11 melts for unit 'sat'",
+    );
+    expect(quoteRequest).not.toHaveBeenCalled();
+  });
+
   test('createMeltQuoteBolt11 bounds an amountless invoice by the caller millisat amount', async () => {
     const amountless = 'lnbc1pfake';
     server.use(
+      http.get(mintUrl + '/v1/info', () =>
+        HttpResponse.json({
+          ...mintInfoResp,
+          nuts: {
+            ...mintInfoResp.nuts,
+            5: { methods: [{ method: 'bolt11', unit, options: { amountless: true } }] },
+          },
+        }),
+      ),
       http.post(
         mintUrl + '/v1/melt/quote/bolt11',
         () => HttpResponse.json(meltQuoteJson(6, amountless)), // caller authorized 5,000 msat = 5 sat
       ),
     );
-    const wallet = new Wallet(mint, { unit });
+    const wallet = new Wallet(mintUrl, { unit });
     await wallet.loadMint();
 
     await expect(wallet.createMeltQuoteBolt11(amountless, { amountMsat: 5000 })).rejects.toThrow(

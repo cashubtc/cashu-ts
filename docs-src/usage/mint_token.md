@@ -8,7 +8,7 @@
 Pass a full quote response instead to avoid that extra request.
 
 ```ts
-import { Wallet, MintQuoteState } from '@cashu/cashu-ts';
+import { Wallet } from '@cashu/cashu-ts';
 
 const mintUrl = 'http://localhost:3338';
 const wallet = new Wallet(mintUrl);
@@ -19,7 +19,7 @@ const { pubkey, privkey } = await wallet.createQuoteLockKey();
 const mintQuote = await wallet.createMintQuoteBolt11(64, pubkey);
 // pay the invoice here before you continue...
 const mintQuoteChecked = await wallet.checkMintQuoteBolt11(mintQuote.quote);
-if (mintQuoteChecked.state === MintQuoteState.PAID) {
+if (mintQuoteChecked.amount_paid.greaterThan(mintQuoteChecked.amount_issued)) {
   const proofs = await wallet.mintProofsBolt11(64, mintQuote.quote, { privkey });
 }
 // store proofs in your app ..
@@ -31,7 +31,7 @@ The two-step process gives you a chance to persist the preview before calling th
 well with NUT-19 transport retries and lets you recover safely if your app restarts between steps.
 
 ```ts
-import { Wallet, MintQuoteState } from '@cashu/cashu-ts';
+import { Wallet } from '@cashu/cashu-ts';
 
 const wallet = new Wallet('http://localhost:3338');
 await wallet.loadMint();
@@ -41,7 +41,7 @@ const mintQuote = await wallet.createMintQuoteBolt11(64, pubkey);
 // pay the invoice here before continuing...
 
 const mintQuoteChecked = await wallet.checkMintQuoteBolt11(mintQuote.quote);
-if (mintQuoteChecked.state !== MintQuoteState.PAID) {
+if (!mintQuoteChecked.amount_paid.greaterThan(mintQuoteChecked.amount_issued)) {
   throw new Error('Mint quote is not paid yet');
 }
 
@@ -154,7 +154,7 @@ Mints that support NUT-29 can check and mint multiple quotes in single requests.
 const checked = await wallet.checkMintQuoteBatchBolt11(['quote-1', 'quote-2']);
 
 // an unpaid quote cannot be minted, so batch the paid ones only
-const paid = checked.filter((quote) => quote.state === MintQuoteState.PAID);
+const paid = checked.filter((quote) => quote.amount_paid.greaterThan(quote.amount_issued));
 
 const preview = await wallet.prepareBatchMint(
   'bolt11',

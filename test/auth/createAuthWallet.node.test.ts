@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { beforeAll, beforeEach, afterEach, afterAll, test, describe, expect, vi } from 'vitest';
 
-import type { RequestFetch, RequestFn } from '../../src';
+import type { RequestFetch, RequestFn, RequestLimiter } from '../../src';
 import { createAuthWallet } from '../../src/auth/createAuthWallet';
 import { OIDCAuth } from '../../src/auth/OIDCAuth';
 import { ConsoleLogger } from '../../src/logger';
@@ -191,6 +191,28 @@ describe('createAuthWallet wiring', () => {
     ]);
   });
 
+  test('wires limiter through mint, wallet hydration and auth manager', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+    const payloads: Record<string, unknown> = {
+      '/v1/info': infoResp,
+      '/v1/keysets': dummyKeysetResp,
+      '/v1/keys': dummyKeysResp,
+      '/v1/auth/blind/keysets': { keysets: [] },
+    };
+    const requestFetch: RequestFetch = async (input) =>
+      Response.json(payloads[new URL(String(input)).pathname]);
+
+    const { auth } = await createAuthWallet(mintUrl, { requestFetch, limiter });
+    await auth['req']({ endpoint: `${mintUrl}/v1/auth/blind/keysets`, method: 'GET' });
+
+    expect(limiter.mock.calls.map(([info]) => info.endpoint)).toEqual([
+      `${mintUrl}/v1/info`,
+      `${mintUrl}/v1/keysets`,
+      `${mintUrl}/v1/keys`,
+      `${mintUrl}/v1/auth/blind/keysets`,
+    ]);
+  });
+
   test('authPool sets both desiredPoolSize and maxPerMint', async () => {
     const { auth } = await createAuthWallet(mintUrl, { authPool: 25 });
     expect(auth.poolTarget).toBe(25);
@@ -359,7 +381,13 @@ describe('createAuthWallet wiring', () => {
       await ready;
       await oidc.passwordGrant('new', 'pass');
       release();
-      await pending;
+      // The manager's caller waited through the sign-in, so gets nothing; the provider returns its own
+      // refresh result.
+      expect(await pending).toEqual(
+        driver === 'manager'
+          ? undefined
+          : expect.objectContaining({ access_token: 'old-refreshed' }),
+      );
       expect(auth.getCAT()).toBe('new');
       expect(auth['tokens'].refreshToken).toBe('new-r');
     },

@@ -1,5 +1,5 @@
 import dns from 'node:dns';
-import { Wallet, MintQuoteState, MintQuoteBolt12Response, Proof, sumProofs, Amount } from '../src';
+import { Wallet, MintQuoteBolt12Response, Proof, sumProofs, Amount } from '../src';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 
@@ -88,9 +88,9 @@ const waitForMintQuote = async (
   while (true) {
     const quote = await wallet.checkMintQuoteBolt11(quoteId);
 
-    if (quote.state === MintQuoteState.PAID) {
+    if (quote.amount_paid.greaterThan(quote.amount_issued)) {
       return await wallet.mintProofsBolt11(INITIAL_MINT_AMOUNT, quote, { privkey });
-    } else if (quote.state === MintQuoteState.ISSUED) {
+    } else if (quote.amount_issued.greaterThan(0)) {
       throw new Error('Quote has already been issued');
     }
 

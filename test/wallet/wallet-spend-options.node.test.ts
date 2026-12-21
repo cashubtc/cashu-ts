@@ -14,8 +14,8 @@ import { deriveP2BKBlindedPubkeys } from '../../src/crypto/NUT28';
 import {
   buildNutrootSecret,
   numsOffsetKey,
-  deriveReceiverKeyedSecret,
-  isConditionLeaf,
+  deriveReceiverKeyedNutrootSecret,
+  isNutrootConditionLeaf,
   nutrootLeafHash,
   nutrootMerkleRoot,
   nutrootTweakPubkey,
@@ -108,7 +108,7 @@ describe('wallet.spendOptions: the key path', () => {
   });
 
   test('trial-matches a receiver-keyed proof against the keys supplied', async () => {
-    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(BOB) });
     const proof = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(proof, { privkey: priv(BOB) }).canSpendKeyPath).toBe(true);
     expect(spendOptions(proof, { privkey: priv(STRANGER) }).canSpendKeyPath).toBe(false);
@@ -244,7 +244,7 @@ describe('wallet.spendOptions: the script path', () => {
   });
 
   test('a blinded leaf key is found at its slot and reported as blinded', async () => {
-    const out = deriveReceiverKeyedSecret({
+    const out = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(BOB),
       leaves: [threshold([pub(ALICE)])],
       blindKeys: [pub(ALICE)],
@@ -262,13 +262,13 @@ describe('wallet.spendOptions: the script path', () => {
 
   test('keyed proofs in one call report as each would alone', async () => {
     const blindLeaf = (seed: number) => {
-      const out = deriveReceiverKeyedSecret(
+      const out = deriveReceiverKeyedNutrootSecret(
         { receiverKey: pub(BOB), leaves: [threshold([pub(ALICE)])], blindKeys: [pub(ALICE)] },
         new Uint8Array(32).fill(seed),
       );
       return v3Proof(out.secret, { E: out.spendInfo.E, tree: out.spendInfo.tree });
     };
-    const keyed = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const keyed = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(BOB) });
     const proofs = [
       blindLeaf(5),
       blindLeaf(6),
@@ -325,7 +325,7 @@ describe('wallet.spendOptions: the script path', () => {
       },
     ]);
     // The guard narrows what spendOptions returns: an unknown leaf has no keys to read.
-    expect(report.script.map((o) => o.leaf).filter(isConditionLeaf)).toEqual([]);
+    expect(report.script.map((o) => o.leaf).filter(isNutrootConditionLeaf)).toEqual([]);
   });
 
   test('a malformed known leaf still throws', async () => {
@@ -354,7 +354,7 @@ describe('wallet.spendOptions: the verdict', () => {
 
   test('a proof keyed to someone else is not-keyed-to-you, whatever its tree says', async () => {
     // The payer-clawback shape: derived to the payer's own key, presented as a payment.
-    const out = deriveReceiverKeyedSecret({ receiverKey: pub(STRANGER) });
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(STRANGER) });
     const theirs = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(theirs, { privkey: priv(ALICE) })).toMatchObject({
       spendable: false,
@@ -596,7 +596,7 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a receiver-keyed proof is held by this wallet alone', async () => {
-    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(BOB) });
     const proof = v3Proof(out.secret, { E: out.spendInfo.E });
     expect(spendOptions(proof, mine).keyPathHeldBy).toBe('you');
     // Without the receiver's key the ephemeral proves nothing: the key is someone else's.
@@ -665,7 +665,7 @@ describe('wallet.spendOptions: who else can spend', () => {
   });
 
   test('a key path of this wallet still reports a leaf open to others', async () => {
-    const out = deriveReceiverKeyedSecret({ receiverKey: pub(BOB) });
+    const out = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(BOB) });
     const {
       secret,
       spendInfo: { tree },

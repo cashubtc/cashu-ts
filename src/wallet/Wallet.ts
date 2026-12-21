@@ -11,7 +11,7 @@ import {
   schnorrVerifyDigest,
   findSigningKey,
   signP2PKProofs as cryptoSignP2PKProofs,
-  hashToCurveHex,
+  hashToCurveHexForKeyset,
   assertSpendableVersion,
   isBlsKeyset,
   MAX_SUPPORTED_KEYSET_VERSION_BYTE,
@@ -51,7 +51,12 @@ import {
   UnknownKeysetError,
   isMintOperationError,
 } from '../model/Errors';
-import { lockOptionsOf, lockToNutrootOptions, type CashuLockOptions } from '../model/lock';
+import {
+  lockOptionsOf,
+  lockToNutrootOptions,
+  p2pkToLockOptions,
+  type CashuLockOptions,
+} from '../model/lock';
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
@@ -83,7 +88,7 @@ import { type BatchMintRequest, type Nut29Info } from '../model/types/NUT29';
 import type { Proof, ProofLike } from '../model/types/proof';
 import type { Token } from '../model/types/token';
 import { BATCH_POOL_SIZE, runPool } from '../transport';
-import type { RequestFetch, RequestFn } from '../transport';
+import type { RequestFetch, RequestFn, RequestLimiter } from '../transport';
 import {
   ABSOLUTE_MAX_BATCH_SIZE,
   ABSOLUTE_MAX_ARRAY_LENGTH,
@@ -132,7 +137,6 @@ import { type Keyset } from './Keyset';
 import { type LockBuilder, lockEncodeIssue } from './LockBuilder';
 import {
   type NutrootWalletState,
-  assertQuoteLockedTo,
   attachTransactionWitnesses,
   collectSpendInfoKeys,
   createQuoteLockKeyPair,
@@ -323,7 +327,9 @@ class Wallet {
    * Splitting, `denominationTarget` guides proof splits, default is 3. Override coin selection with
    * `selectProofs` if needed. Logging defaults to a null logger.
    *
-   * @param mint Mint instance or URL.
+   * @param mint Mint instance or URL. `authProvider`, `customRequest`, `requestFetch`, `limiter`
+   *   and `wsKeepaliveMs` configure the Mint built from a URL, so passing one with a Mint instance
+   *   throws.
    * @param options Optional settings.
    * @param options.unit Wallet unit, default 'sat'.
    * @param options.keysetId Bind to this keyset id, else bind on `loadMint`.
@@ -340,9 +346,9 @@ class Wallet {
    *   `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, and
    *   compatibility and maintenance are the integrator's responsibility.
    * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
-   *   `hashToCurveHex` does: hash the secret string as UTF-8, except a v3 secret, which is a point
-   *   in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids are
-   *   BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
+   *   `hashToCurveHexForKeyset` does: hash the secret string as UTF-8, except a v3 secret, which is
+   *   a point in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids
+   *   are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
    *   restore scan hashes every counter it visits, and the pure JS BLS hash dominates that cost.
    *   Same support terms as `outputDataCreator`.
    * @param options.requireSigDleq Fail mint/swap/melt responses when the mint advertises NUT-12
@@ -358,6 +364,8 @@ class Wallet {
    * @param options.requestFetch Custom fetch-compatible transport for mint HTTP requests. Use this
    *   for per-wallet OHTTP, Tor, native HTTP clients, or proxies while preserving the default
    *   request pipeline. Ignored when `customRequest` is supplied.
+   * @param options.limiter {@link RequestLimiter} for this wallet's mint requests, used in place of
+   *   any global one. Ignored when `customRequest` is supplied.
    * @param options.logger Logger instance, default null logger.
    */
   constructor(
@@ -378,6 +386,7 @@ class Wallet {
       strictCachedKeysets?: boolean;
       customRequest?: RequestFn;
       requestFetch?: RequestFetch;
+      limiter?: RequestLimiter;
       logger?: Logger;
       /**
        * Probes the NUT-17 socket at this interval and drops it as an abnormal close when the mint
@@ -402,13 +411,29 @@ class Wallet {
         `outputDataCreator must implement ${method}; see the v5 migration guide`,
       );
     }
-    this._hashToCurve = options?.hashToCurve ?? hashToCurveHex;
+    this._hashToCurve = options?.hashToCurve ?? hashToCurveHexForKeyset;
+    if (typeof mint !== 'string') {
+      // These configure the Mint the wallet builds, so a Mint instance would drop them unseen.
+      for (const key of [
+        'authProvider',
+        'customRequest',
+        'requestFetch',
+        'limiter',
+        'wsKeepaliveMs',
+      ] as const) {
+        this.failIf(
+          options?.[key] !== undefined,
+          `${key} needs a mint URL; set it on the Mint instance instead`,
+        );
+      }
+    }
     this.mint =
       typeof mint === 'string'
         ? new Mint(mint, {
             authProvider: options?.authProvider,
             customRequest: options?.customRequest,
             requestFetch: options?.requestFetch,
+            limiter: options?.limiter,
             logger: this._logger,
             wsKeepaliveMs: options?.wsKeepaliveMs,
           })
@@ -2259,7 +2284,8 @@ class Wallet {
    * @param options.expectedAmount - For an amountless request; ignored when the request sets `a`.
    * @param options.privkey - The payee's key(s). Required when the request keys anything to them.
    * @throws If the proofs fall short of the amount, the request is invalid, this mint cannot settle
-   *   it, or a proof does not carry the requested lock or cannot be spent by the payee.
+   *   it or enforce its lock, or a proof does not carry the requested lock or cannot be spent by
+   *   the payee.
    */
   assertPaymentRequestSatisfied(
     pr: PaymentRequest,
@@ -2316,6 +2342,9 @@ class Wallet {
         }
         this.failIfNullish(nut10Lock, 'legacy proof: the request is for v3 proofs only');
         assertSecretIsLock(nut10Lock, p.secret, 'nut10 request', this._logger);
+        // The payee holds the lock only if this mint enforces its kind (NUT-11; HTLC also NUT-14).
+        const [refusal] = this.lockMintRefusals(p2pkToLockOptions(nut10Lock), p.id);
+        this.failIf(refusal !== undefined, refusal);
       }
     } else {
       // An unlocked request asks only for value the payee can spend: proofs locked to the payer sum
@@ -3206,9 +3235,6 @@ class Wallet {
       signal: options?.signal,
     });
     assertQuoteUnit(res, this.unit, this._logger);
-    if (normPubkey) {
-      assertQuoteLockedTo(res, normPubkey, this._logger);
-    }
     return res;
   }
 
@@ -3248,7 +3274,7 @@ class Wallet {
    * Every new quote is locked: {@link Wallet.createQuoteLockKey | createQuoteLockKey} makes a
    * keypair, and a seeded wallet can re-derive a lost one
    * ({@link Wallet.recoverQuoteLockKey | recoverQuoteLockKey}). A mint that cannot lock (no NUT-20)
-   * fails the echo check below, before the quote id is returned, so nothing is payable. For an
+   * fails the lock echo check before the quote id is returned, so nothing is payable. For an
    * unlocked legacy quote, drop to the generic `createMintQuote()`.
    * @param amount Amount requesting for mint.
    * @param pubkey Public key to lock the quote to.
@@ -3290,7 +3316,6 @@ class Wallet {
     const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, options);
     assertQuoteUnit(res, this.unit, this._logger);
     this.assertBolt11MintQuoteAmount(res, mintAmount);
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 
@@ -3460,7 +3485,6 @@ class Wallet {
       expected: amount?.toString() ?? null,
       quoted: res.amount?.toString() ?? null,
     });
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 
@@ -3486,7 +3510,6 @@ class Wallet {
       options,
     );
     assertQuoteUnit(res, this.unit, this._logger);
-    assertQuoteLockedTo(res, normPubkey, this._logger);
     return res;
   }
 
@@ -4432,8 +4455,8 @@ class Wallet {
    * to pay a Lightning invoice.
    *
    * @param invoice LN invoice that needs to get a fee estimate.
-   * @param options.amountMsat Amount in millisatoshis for an amountless invoice. Must be omitted
-   *   for an invoice that already encodes an amount.
+   * @param options.amountMsat Amount in millisatoshis. Required for an amountless invoice, which
+   *   needs a mint that supports amountless melts. Omit it for an invoice that encodes an amount.
    * @param options.signal Aborts the request.
    * @returns The mint will create and return a melt quote for the invoice with an amount and fee
    *   reserve.
@@ -4456,12 +4479,16 @@ class Wallet {
     }
 
     const supportsAmountless = this._mintInfo?.supportsAmountless?.('bolt11', this._unit) ?? false;
+    this.failIf(
+      normalizedAmountMsat !== undefined && !supportsAmountless,
+      `Mint does not support amountless bolt11 melts for unit '${this._unit}'`,
+    );
 
     const meltQuotePayload: MeltQuoteBolt11Request = {
       unit: this._unit,
       request: invoice,
 
-      ...(supportsAmountless && normalizedAmountMsat !== undefined
+      ...(normalizedAmountMsat !== undefined
         ? {
             options: {
               amountless: {

@@ -5,7 +5,7 @@ import { getTag, getTagInt, getTagScalar } from '../crypto/NUT10';
 import type { P2PKOptions, P2PKTag } from '../crypto/NUT11';
 import { isP2PKKnownTagKey, p2pkOptionsToPRNut10, parseP2PKSecret } from '../crypto/NUT11';
 import {
-  isConditionLeaf,
+  isNutrootConditionLeaf,
   parseNutrootLeaf,
   serializeNutrootLeaf,
   serializeNutrootLeafHex,
@@ -753,7 +753,7 @@ export class PaymentRequest {
     });
     // Every blind-me key must be a leaf key, so the tree's own key count (at most
     // NUTROOT_MAX_SLOTS) bounds the list before any EC decompression.
-    const treeKeys = new Set(leaves.filter(isConditionLeaf).flatMap((leaf) => leaf.keys));
+    const treeKeys = new Set(leaves.filter(isNutrootConditionLeaf).flatMap((leaf) => leaf.keys));
     // NUT-18: a payer MUST refuse a NUMS request without a spendable leaf.
     if (receiverKey === NUTROOT_NUMS_KEY && treeKeys.size === 0) {
       throw new CTSError('malformed request: a NUMS receiver key requires a spendable leaf');
@@ -1185,7 +1185,7 @@ function checkedNutrootRequest(option: NutrootRequestOption): NutrootRequestOpti
   const treeKeys = new Set(
     (nutroot.leaves ?? [])
       .map((hex) => parseNutrootLeaf(hexToBytes(hex)))
-      .filter(isConditionLeaf)
+      .filter(isNutrootConditionLeaf)
       .flatMap((leaf) => leaf.keys),
   );
   for (const key of nutroot.blindKeys ?? []) {

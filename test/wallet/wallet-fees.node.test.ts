@@ -9,14 +9,14 @@ import { verifyHTLCSpendingConditions } from '../../src/crypto/NUT14';
 import { deriveP2BKBlindedPubkeys } from '../../src/crypto/NUT28';
 import {
   NUTROOT_NUMS_KEY,
-  deriveReceiverKeyedSecret,
+  deriveReceiverKeyedNutrootSecret,
   serializeNutrootLeafHex,
   type NutrootLeaf,
 } from '../../src/crypto/nutroot';
 import { deriveKeysetId } from '../../src/utils';
 import { PUBKEYS } from '../consts';
 
-import { mint, unit, mintUrl, useTestServer, dummyKeysetResp } from './_setup';
+import { mint, unit, mintUrl, mintInfoResp, useTestServer, dummyKeysetResp } from './_setup';
 
 // Full power-of-two denomination set, a realistic set for fee convergence. A v0 keyset id hashes
 // only the pubkeys (not the fee), so one id is valid for any advertised fee.
@@ -342,6 +342,47 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
     expect(verifyHTLCSpendingConditions(proof).success).toBe(true);
   });
 
+  test('a nut10 request settles only on a mint that supports its lock kind', async () => {
+    const carol = pub(1);
+    const hash = 'ec4916dd28fc4c10d78e287ca5d9cc51ee1ae73cbfde08c6b37324cbfaac8bc5';
+    const p2pk = new PaymentRequest({
+      id: 'p2pk',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'P2PK', data: carol },
+    });
+    const htlc = new PaymentRequest({
+      id: 'htlc',
+      amount: 100,
+      unit: 'sat',
+      nut10: { kind: 'HTLC', data: hash },
+    });
+    const p2pkProofs = lockedProofs([100], createP2PKsecret(carol));
+    const htlcProofs = lockedProofs([100], JSON.stringify(['HTLC', { nonce: 'ab', data: hash }]));
+    const walletWith = async (nuts: Record<string, unknown>) => {
+      server.use(
+        http.get(mintUrl + '/v1/info', () =>
+          HttpResponse.json({ ...mintInfoResp, nuts: { ...mintInfoResp.nuts, ...nuts } }),
+        ),
+      );
+      // A fresh Mint: the shared fixture caches its info.
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+      return wallet;
+    };
+
+    const no11 = await walletWith({ '11': { supported: false } });
+    expect(() => no11.assertPaymentRequestSatisfied(p2pk, p2pkProofs)).toThrow(/NUT-11/);
+    expect(() => no11.assertPaymentRequestSatisfied(htlc, htlcProofs)).toThrow(/NUT-11/);
+
+    const no14 = await walletWith({ '14': { supported: false } });
+    expect(() => no14.assertPaymentRequestSatisfied(p2pk, p2pkProofs)).not.toThrow();
+    expect(() => no14.assertPaymentRequestSatisfied(htlc, htlcProofs)).toThrow(/NUT-14/);
+
+    const both = await walletWith({});
+    expect(() => both.assertPaymentRequestSatisfied(htlc, htlcProofs)).not.toThrow();
+  });
+
   test('enforces the net-of-input-fees formula (NUT-18)', async () => {
     // Keyset charges 1 sat per proof (1000 ppk), the spec's dust-protection scenario.
     server.use(
@@ -618,7 +659,7 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
 
     // The v3 twins: a bearer proof hands over its key, a keyed one spends only for its receiver.
     const keyedTo = (seed: number) => [
-      v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: pub(seed) })),
+      v3Proof(100, deriveReceiverKeyedNutrootSecret({ receiverKey: pub(seed) })),
     ];
     expect(() =>
       wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, { secret: pub(4), k: priv(4) })]),
@@ -651,8 +692,8 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { receiverKey: pub(1) },
     });
-    const payee = deriveReceiverKeyedSecret({ receiverKey: pub(1) });
-    const payer = deriveReceiverKeyedSecret({ receiverKey: pub(9) });
+    const payee = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(1) });
+    const payer = deriveReceiverKeyedNutrootSecret({ receiverKey: pub(9) });
 
     // Without the receiver key there is nothing to bind the proofs to, so the check refuses.
     expect(() => wallet.assertPaymentRequestSatisfied(pr, [v3Proof(100, payee)])).toThrow(
@@ -724,7 +765,7 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
     expect(() =>
       wallet.assertPaymentRequestSatisfied(
         flippedPr,
-        [v3Proof(100, deriveReceiverKeyedSecret({ receiverKey: flipped }))],
+        [v3Proof(100, deriveReceiverKeyedNutrootSecret({ receiverKey: flipped }))],
         { expectedAmount: 100, privkey: [priv(9), priv(1)] },
       ),
     ).not.toThrow();
@@ -778,13 +819,13 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       blindKeys: [pub(1)],
     };
     const pr = new PaymentRequest({ id: 'blind', amount: 100, unit: 'sat', nutroot });
-    const honest = deriveReceiverKeyedSecret({
+    const honest = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
     // Same leaf shape, but the blinded key is the payer's: a leaf only they can spend.
-    const swapped = deriveReceiverKeyedSecret({
+    const swapped = deriveReceiverKeyedNutrootSecret({
       receiverKey: pub(1),
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],
@@ -810,12 +851,12 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
       unit: 'sat',
       nutroot: { ...nutroot, receiverKey: NUTROOT_NUMS_KEY },
     });
-    const numsHonest = deriveReceiverKeyedSecret({
+    const numsHonest = deriveReceiverKeyedNutrootSecret({
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [leaf],
       blindKeys: [pub(1)],
     });
-    const numsSwapped = deriveReceiverKeyedSecret({
+    const numsSwapped = deriveReceiverKeyedNutrootSecret({
       receiverKey: NUTROOT_NUMS_KEY,
       leaves: [{ ...leaf, keys: [pub(9)] }],
       blindKeys: [pub(9)],

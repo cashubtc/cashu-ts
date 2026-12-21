@@ -159,8 +159,9 @@ try {
 } catch (e) {
   // The error says why: underpaid (sum(proofs) - inputFees < amount + mf),
   // this mint cannot settle the request (wrong unit, outside a strict mint
-  // list, or no melt method the request accepts), a proof does not carry
-  // the requested lock, or you cannot spend it. Ignore or refund.
+  // list, no melt method the request accepts, or no support for its nut10
+  // lock), a proof does not carry the requested lock, or you cannot spend
+  // it. Ignore or refund.
 }
 ```
 
@@ -174,9 +175,9 @@ wallet.assertPaymentRequestSatisfied(pr, payload.proofs, { privkey: myPrivkey })
 
 What the check covers:
 
-- **Amount**: `sum(proofs) - inputFees >= amount + mf`, with input fees from this wallet's keysets and `mf` priced from this mint's NUT-05 melt methods for the wallet unit. Underpaid returns `false`; everything below throws, as does an amountless request checked without an expected amount, or a proof on a keyset this wallet does not know.
+- **Amount**: `sum(proofs) - inputFees >= amount + mf`, with input fees from this wallet's keysets and `mf` priced from this mint's NUT-05 melt methods for the wallet unit. Underpaying throws, as does everything below, an amountless request checked without an expected amount, or a proof on a keyset this wallet does not know.
 - **Mint**: it must be inside a strict mint list, and able to melt the request unit via a method the request accepts.
-- **Requested lock**: each proof carries exactly the requested tree for a nutroot request, and exactly the requested condition for a `nut10` one.
+- **Requested lock**: each proof carries exactly the requested tree for a nutroot request, and exactly the requested condition for a `nut10` one. A `nut10` lock also needs this mint to support its kind (NUT-11, plus NUT-14 for HTLC): without that support the mint treats the proof as bearer, which the payer could still spend.
 - **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkey`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.
 - **Unlocked requests**: only proofs you can spend count, bearer or locked to a key you pass as `privkey`, so a payer cannot settle with proofs locked to themselves.
 

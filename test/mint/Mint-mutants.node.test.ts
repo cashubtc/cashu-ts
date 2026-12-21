@@ -13,6 +13,7 @@ import {
   type MintQuoteOnchainRequest,
   type RequestFn,
 } from '../../src';
+import { NULL_LOGGER } from '../../src/logger';
 
 type ReqArgs = {
   endpoint: string;
@@ -62,7 +63,7 @@ const meltBaseResp = {
   expiry: 3,
 };
 
-const meltBoltResp = { ...meltBaseResp, request: 'lnbc1...', fee_reserve: 1 };
+const meltBoltResp = { ...meltBaseResp, request: 'lnbc10n1...', fee_reserve: 1 };
 
 const meltOnchainResp = {
   ...meltBaseResp,
@@ -249,7 +250,7 @@ describe('Mint mutation coverage', () => {
         name: 'createMeltQuoteBolt11',
         response: meltBoltResp,
         invoke: (m: Mint, cr: RequestFn) =>
-          m.createMeltQuoteBolt11({ request: 'lnbc1...', unit: 'sat' }, { customRequest: cr }),
+          m.createMeltQuoteBolt11({ request: 'lnbc10n1...', unit: 'sat' }, { customRequest: cr }),
       },
       {
         name: 'createMeltQuoteBolt12',
@@ -340,7 +341,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { amountless: { amount_msat: '1000' }, custom_hint: 'keep-me' } as any,
       });
@@ -357,7 +358,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { mpp: { amount: '5000' } },
       });
@@ -374,7 +375,7 @@ describe('Mint mutation coverage', () => {
       const mint = new Mint(mintUrl, { customRequest: requestSpy });
 
       const res = await mint.createMeltQuoteBolt11({
-        request: 'lnbc1...',
+        request: 'lnbc10n1...',
         unit: 'sat',
         options: { mpp: undefined },
       });
@@ -459,20 +460,43 @@ describe('Mint mutation coverage', () => {
       });
     });
 
-    it('reports the mint quote expiry field when a bolt11 expiry is out of range', async () => {
+    it('drops an unusable mint quote updated_at instead of failing the quote', async () => {
+      const warn = vi.fn();
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest({ ...mintQuoteBolt11Resp, expiry: 9007199254740993n }),
+        customRequest: makeRequest({ ...mintQuoteBolt11Resp, updated_at: 'x' }),
+        logger: { ...NULL_LOGGER, warn },
       });
 
-      await expect(mint.checkMintQuoteBolt11('q1')).rejects.toThrow('mintQuote.expiry');
+      await expect(mint.checkMintQuoteBolt11('q1')).resolves.toMatchObject({ updated_at: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.updated_at',
+      });
     });
 
-    it('reports the mint quote expiry field when an onchain expiry is out of range', async () => {
+    it('drops an out-of-range bolt11 mint quote expiry and reports the field', async () => {
+      const warn = vi.fn();
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest({ ...mintQuoteOnchainResp, expiry: 9007199254740993n }),
+        customRequest: makeRequest({ ...mintQuoteBolt11Resp, expiry: 9007199254740993n }),
+        logger: { ...NULL_LOGGER, warn },
       });
 
-      await expect(mint.checkMintQuoteOnchain('q1')).rejects.toThrow('mintQuote.expiry');
+      await expect(mint.checkMintQuoteBolt11('q1')).resolves.toMatchObject({ expiry: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.expiry',
+      });
+    });
+
+    it('drops an out-of-range onchain mint quote expiry and reports the field', async () => {
+      const warn = vi.fn();
+      const mint = new Mint(mintUrl, {
+        customRequest: makeRequest({ ...mintQuoteOnchainResp, expiry: 9007199254740993n }),
+        logger: { ...NULL_LOGGER, warn },
+      });
+
+      await expect(mint.checkMintQuoteOnchain('q1')).resolves.toMatchObject({ expiry: null });
+      expect(warn).toHaveBeenCalledWith('Ignoring invalid metadata from mint', {
+        field: 'mintQuote.expiry',
+      });
     });
   });
 
@@ -652,6 +676,38 @@ describe('quote responses answer the request', () => {
     await expect(
       call(mintWith({ ...mintQuoteOnchainResp, pubkey: '02ABCD' })),
     ).resolves.toBeDefined();
+  });
+
+  it.each([
+    [
+      'createMintQuoteBolt11',
+      (m: Mint) => m.createMintQuoteBolt11({ unit: 'sat', amount: 1, pubkey: '02abcd' }),
+    ],
+    [
+      'createMintQuote bolt11',
+      (m: Mint) => m.createMintQuote('bolt11', { unit: 'sat', amount: 1, pubkey: '02abcd' }),
+    ],
+    ['createMintQuote custom', (m: Mint) => m.createMintQuote('bank', { pubkey: '02abcd' })],
+  ])('%s rejects a quote not locked to the requested key', async (_name, call) => {
+    for (const pubkey of [undefined, null]) {
+      await expect(call(mintWith({ ...mintQuoteBolt11Resp, pubkey }))).rejects.toThrow(
+        'Mint returned unlocked mint quote',
+      );
+    }
+    for (const pubkey of ['', '02ffff']) {
+      await expect(call(mintWith({ ...mintQuoteBolt11Resp, pubkey }))).rejects.toThrow(
+        'not locked to the requested pubkey',
+      );
+    }
+    await expect(
+      call(mintWith({ ...mintQuoteBolt11Resp, pubkey: '02ABCD' })),
+    ).resolves.toBeDefined();
+  });
+
+  it('accepts an unlocked quote when no lock key was requested', async () => {
+    const mint = mintWith(mintQuoteBolt11Resp);
+    await expect(mint.createMintQuoteBolt11({ unit: 'sat', amount: 1 })).resolves.toBeDefined();
+    await expect(mint.createMintQuote('bank', { unit: 'sat' })).resolves.toBeDefined();
   });
 });
 

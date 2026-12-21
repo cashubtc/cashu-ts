@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { describe, test, expect } from 'vitest';
 
-import { hashToCurveHex } from '../../src/crypto/curves';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import { recoverNutrootSecretKeys } from '../../src/crypto/NUT13';
 import {
   buildRequestTranscript,
@@ -51,7 +51,7 @@ function fromVectorTx(tx: {
     proofInputs: tx.proof_inputs?.map((p) => ({
       amount: BigInt(p.amount),
       keysetId: p.keyset_id,
-      Y: hashToCurveHex(p.secret, p.keyset_id),
+      Y: hashToCurveHexForKeyset(p.secret, p.keyset_id),
       C: p.C,
     })),
     mintQuoteInputs: tx.mint_quote_inputs?.map((q) => ({
@@ -442,11 +442,11 @@ describe('transaction transcript (vectors)', () => {
     const legacy = {
       ...swap.proofInputs![0],
       keysetId: `01${'11'.repeat(32)}`,
-      Y: hashToCurveHex(legacySecret, `01${'11'.repeat(32)}`),
+      Y: hashToCurveHexForKeyset(legacySecret, `01${'11'.repeat(32)}`),
     };
     const hay = bytesToHex(buildTransactionTranscript({ ...swap, proofInputs: [legacy] }));
     expect(hay).not.toContain(bytesToHex(new TextEncoder().encode(legacySecret)));
-    const Y = hashToCurveHex(legacySecret, legacy.keysetId);
+    const Y = hashToCurveHexForKeyset(legacySecret, legacy.keysetId);
     expect(Y).toHaveLength(66);
     expect(hay).toContain(`030021${Y}`);
   });
@@ -457,11 +457,11 @@ describe('transaction transcript (vectors)', () => {
     const legacy = {
       ...swap.proofInputs![0],
       keysetId: `01${'11'.repeat(32)}`,
-      Y: hashToCurveHex(legacySecret, `01${'11'.repeat(32)}`),
+      Y: hashToCurveHexForKeyset(legacySecret, `01${'11'.repeat(32)}`),
     };
     const hay = bytesToHex(buildTransactionTranscript({ ...swap, proofInputs: [legacy] }));
     expect(hay).not.toContain(`030021${legacySecret}`);
-    expect(hay).toContain(`030021${hashToCurveHex(legacySecret, legacy.keysetId)}`);
+    expect(hay).toContain(`030021${hashToCurveHexForKeyset(legacySecret, legacy.keysetId)}`);
   });
 
   test('the same secret text is distinct across legacy and v3 inputs', () => {
@@ -542,7 +542,7 @@ describe('keyset ids in the transcript', () => {
   const v3Input = {
     amount: 1n,
     keysetId: '0088553333aabbcc',
-    Y: hashToCurveHex(
+    Y: hashToCurveHexForKeyset(
       '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
       '0088553333aabbcc',
     ),
@@ -556,7 +556,7 @@ describe('keyset ids in the transcript', () => {
     const legacy = {
       amount: 1n,
       keysetId: 'I2yN+iRYfkzT',
-      Y: hashToCurveHex('legacy-plain-secret', 'I2yN+iRYfkzT'),
+      Y: hashToCurveHexForKeyset('legacy-plain-secret', 'I2yN+iRYfkzT'),
       C: 'ab'.repeat(33),
     };
     expect(

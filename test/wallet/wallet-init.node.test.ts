@@ -14,6 +14,8 @@ import {
   setGlobalRequestOptions,
   type RequestFetch,
   type RequestFn,
+  type RequestLimiter,
+  type AuthProvider,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { MINTCACHE, PUBKEYS } from '../consts';
@@ -205,6 +207,31 @@ describe('test wallet init', () => {
       `${mintUrl}/v1/keysets`,
       `${mintUrl}/v1/keys`,
     ]);
+  });
+
+  test('should pass limiter from wallet URL options to the mint', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+
+    const wallet = new Wallet(mintUrl, { unit, limiter });
+    await wallet.loadMint();
+
+    expect(limiter.mock.calls.map(([info]) => info.endpoint)).toEqual([
+      `${mintUrl}/v1/info`,
+      `${mintUrl}/v1/keysets`,
+      `${mintUrl}/v1/keys`,
+    ]);
+  });
+
+  test.each<[string, ConstructorParameters<typeof Wallet>[1]]>([
+    ['authProvider', { authProvider: {} as AuthProvider }],
+    ['customRequest', { customRequest: vi.fn() as unknown as RequestFn }],
+    ['requestFetch', { requestFetch: vi.fn() as unknown as RequestFetch }],
+    ['limiter', { limiter: vi.fn<RequestLimiter>() }],
+    ['wsKeepaliveMs', { wsKeepaliveMs: 1000 }],
+  ])('should refuse %s alongside a mint instance', (key, options) => {
+    expect(() => new Wallet(mint, { unit, ...options })).toThrow(
+      `${key} needs a mint URL; set it on the Mint instance instead`,
+    );
   });
 
   test('should resolve NUT-19 support lazily from mint info when unsupported', async () => {

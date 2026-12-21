@@ -17,6 +17,7 @@ import {
   Amount,
   CTSError,
   JSONInt,
+  setGlobalRequestOptions,
 } from '../../src';
 import type {
   AuthProvider,
@@ -25,6 +26,7 @@ import type {
   MintQuoteBaseResponse,
   Proof,
   RequestFn,
+  RequestLimiter,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
 import { setRequestLogger } from '../../src/transport/request';
@@ -1629,20 +1631,20 @@ describe('Mint normalization', () => {
 
     it('throws when the quote names a different invoice', async () => {
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest(quoteResponse('lnbc1other')),
+        customRequest: makeRequest(quoteResponse('lnbc10n1other')),
       });
 
       await expect(
-        mint.createMeltQuoteBolt11({ request: 'lnbc1mine', unit: 'sat' }),
+        mint.createMeltQuoteBolt11({ request: 'lnbc10n1mine', unit: 'sat' }),
       ).rejects.toThrow('Melt quote is for a different payment request');
     });
 
     it('accepts a quote that echoes the invoice in a different case', async () => {
       const mint = new Mint(mintUrl, {
-        customRequest: makeRequest(quoteResponse('LNBC1MINE')),
+        customRequest: makeRequest(quoteResponse('LNBC10N1MINE')),
       });
 
-      const response = await mint.createMeltQuoteBolt11({ request: 'lnbc1mine', unit: 'sat' });
+      const response = await mint.createMeltQuoteBolt11({ request: 'lnbc10n1mine', unit: 'sat' });
 
       expect(response.quote).toBe('q1');
     });
@@ -1651,7 +1653,7 @@ describe('Mint normalization', () => {
       const mint = new Mint(mintUrl, { customRequest: makeRequest(null) });
 
       await expect(
-        mint.createMeltQuoteBolt11({ request: 'lnbc1mine', unit: 'sat' }),
+        mint.createMeltQuoteBolt11({ request: 'lnbc10n1mine', unit: 'sat' }),
       ).rejects.toThrow('Invalid response from mint');
     });
 
@@ -1660,8 +1662,60 @@ describe('Mint normalization', () => {
 
       // NUT-05 puts `request` on the quote response; only an execution response may omit it.
       await expect(
-        mint.createMeltQuoteBolt11({ request: 'lnbc1mine', unit: 'sat' }),
+        mint.createMeltQuoteBolt11({ request: 'lnbc10n1mine', unit: 'sat' }),
       ).rejects.toThrow(/Invalid response from mint/i);
+    });
+  });
+
+  describe('bolt11 melt quote for an amountless invoice', () => {
+    const amountless = 'lnbc1pfake';
+    const quoteRequest = () =>
+      vi.fn(async () => ({
+        quote: 'q1',
+        amount: 5,
+        unit: 'sat',
+        state: MeltQuoteState.UNPAID,
+        expiry: 123,
+        request: amountless,
+        fee_reserve: 1,
+        payment_preimage: null,
+      })) as RequestFn;
+
+    it('throws before sending when no amount is given', async () => {
+      const requestSpy = quoteRequest();
+      const mint = new Mint(mintUrl, { customRequest: requestSpy });
+
+      await expect(
+        mint.createMeltQuoteBolt11({ request: amountless, unit: 'sat' }),
+      ).rejects.toThrow('Amountless bolt11 invoice needs an amount');
+      await expect(
+        mint.createMeltQuote('bolt11', { request: amountless, unit: 'sat', options: {} }),
+      ).rejects.toThrow('Amountless bolt11 invoice needs an amount');
+      expect(requestSpy).not.toHaveBeenCalled();
+    });
+
+    it('sends the quote request with an amountless amount', async () => {
+      const requestSpy = quoteRequest();
+      const mint = new Mint(mintUrl, { customRequest: requestSpy });
+
+      await mint.createMeltQuoteBolt11({
+        request: amountless,
+        unit: 'sat',
+        options: { amountless: { amount_msat: 5000 } },
+      });
+      expect(requestSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends the quote request with a multi-path amount', async () => {
+      const requestSpy = quoteRequest();
+      const mint = new Mint(mintUrl, { customRequest: requestSpy });
+
+      await mint.createMeltQuoteBolt11({
+        request: amountless,
+        unit: 'sat',
+        options: { mpp: { amount: 5000 } },
+      });
+      expect(requestSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -2627,6 +2681,75 @@ describe('Mint per-call cancellation through the default transport', () => {
       }
     },
   );
+});
+
+describe('Mint limiter option', () => {
+  const keysets = () => Response.json({ keysets: [] });
+
+  it('runs the limiter before each request and releases it after', async () => {
+    const events: string[] = [];
+    const limiter = vi.fn<RequestLimiter>(() => {
+      events.push('take');
+      return () => events.push('release');
+    });
+    const requestFetch = vi.fn<typeof fetch>(async () => {
+      events.push('fetch');
+      return keysets();
+    });
+    const mint = new Mint(mintUrl, { requestFetch, limiter });
+
+    await mint.getKeySets();
+
+    expect(events).toEqual(['take', 'fetch', 'release']);
+    expect(limiter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'localhost:3338',
+        endpoint: `${mintUrl}/v1/keysets`,
+        method: 'GET',
+      }),
+    );
+  });
+
+  it('passes an error the limiter throws to the caller unchanged', async () => {
+    const refusal = new Error('busy');
+    const requestFetch = vi.fn<typeof fetch>(async () => keysets());
+    const mint = new Mint(mintUrl, {
+      requestFetch,
+      limiter: () => {
+        throw refusal;
+      },
+    });
+
+    await expect(mint.getKeySets()).rejects.toBe(refusal);
+    expect(requestFetch).not.toHaveBeenCalled();
+  });
+
+  it('is used in place of a global limiter', async () => {
+    const global = vi.fn<RequestLimiter>();
+    const limiter = vi.fn<RequestLimiter>();
+    setGlobalRequestOptions({ limiter: global });
+    try {
+      const mint = new Mint(mintUrl, { requestFetch: async () => keysets(), limiter });
+      await mint.getKeySets();
+      expect(limiter).toHaveBeenCalledTimes(1);
+      expect(global).not.toHaveBeenCalled();
+    } finally {
+      setGlobalRequestOptions({});
+    }
+  });
+
+  it('leaves the global options in force when given alone', async () => {
+    const limiter = vi.fn<RequestLimiter>();
+    const fetchSpy = vi.fn<typeof fetch>(async () => keysets());
+    setGlobalRequestOptions({ fetch: fetchSpy });
+    try {
+      await new Mint(mintUrl, { limiter }).getKeySets();
+      expect(limiter).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      setGlobalRequestOptions({});
+    }
+  });
 });
 
 describe('NUT-19 cached endpoint entries', () => {
