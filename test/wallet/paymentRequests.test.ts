@@ -1320,9 +1320,29 @@ describe('NUT-18 payment payloads', () => {
         );
       });
 
-      test('reads a null legacy field beside a token as absent', () => {
-        const body = JSON.stringify({ token: SPEC_TOKEN, memo: null, proofs: null });
-        expect(readPaymentPayload(body).token).toBe(SPEC_TOKEN);
+      test.each(['memo', 'unit', 'mint', 'proofs'])('rejects a null %s beside a token', (field) => {
+        const body = JSON.stringify({ token: SPEC_TOKEN, [field]: null });
+        expect(() => readPaymentPayload(body)).toThrow(
+          'invalid payment payload: token cannot be combined with legacy fields',
+        );
+      });
+
+      test('rejects a null token beside legacy fields', () => {
+        const body = JSON.stringify({
+          token: null,
+          mint: 'https://mint.test',
+          unit: 'sat',
+          proofs: [],
+        });
+        expect(() => readPaymentPayload(body)).toThrow(
+          'invalid payment payload: token cannot be combined with legacy fields',
+        );
+      });
+
+      test('rejects a null token alone', () => {
+        expect(() => readPaymentPayload(JSON.stringify({ token: null }))).toThrow(
+          'invalid payment payload: token must be a string',
+        );
       });
 
       test.each([

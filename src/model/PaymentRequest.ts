@@ -202,8 +202,10 @@ export function readPaymentPayload(
   if (id != null && typeof id !== 'string') {
     throw new CTSError('invalid payment payload: id must be a string');
   }
-  if (token != null) {
-    if (memo != null || unit != null || mint != null || proofs != null) {
+  // NUT-18 picks the form by key, so a legacy key beside `token` is a mix even when null.
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(raw, key);
+  if (has('token')) {
+    if (['memo', 'unit', 'mint', 'proofs'].some(has)) {
       throw new CTSError('invalid payment payload: token cannot be combined with legacy fields');
     }
     return { ...(id != null && { id }), token: checkPayloadToken(token) };
