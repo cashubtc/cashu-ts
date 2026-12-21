@@ -146,7 +146,7 @@ describe('Mint (BOLT12) – instance methods via customRequest', () => {
     expect(res.amount_issued).toEqual(Amount.from(response.amount_issued));
   });
 
-  it('rejects out-of-range bigint mint quote expiry', async () => {
+  it('drops an out-of-range bigint mint quote expiry', async () => {
     const response = {
       quote: 'q123',
       request: 'lno1offer...',
@@ -166,7 +166,7 @@ describe('Mint (BOLT12) – instance methods via customRequest', () => {
         unit: 'sat',
         pubkey: '02abcd',
       }),
-    ).rejects.toThrow('mintQuote.expiry');
+    ).resolves.toMatchObject({ quote: 'q123', expiry: null });
   });
 
   it('checkMintQuoteBolt12 requests /v1/mint/quote/bolt12/{quote}', async () => {

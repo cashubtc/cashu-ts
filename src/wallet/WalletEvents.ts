@@ -650,7 +650,11 @@ export class WalletEvents {
       {
         kind: `${method}_mint_quote`,
         filters: uniq,
-        decode: guarded<TRes>((p) => normalizeMintQuoteUpdate(p, method), err, this.wallet.logger),
+        decode: guarded<TRes>(
+          (p) => normalizeMintQuoteUpdate(p, method, this.wallet.logger),
+          err,
+          this.wallet.logger,
+        ),
       },
       { fetch, key: (q) => q.quote, state: mintQuoteState },
       inOrder,
