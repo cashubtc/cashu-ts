@@ -73,6 +73,7 @@ These compile unchanged. Read each section in `migration-5.0.0.md` and check the
 - `proofStatesStream` throws on a socket or RPC error instead of ending the loop quietly.
 - Keyset rejections throw `StaleKeysetError`, and NUT-08 change failures throw `MeltChangeError` (which carries what is needed to rebuild the change).
 - New quote checks at creation, melt inputs checked against the snapshot, and a melt refuses a hashlock spend (swap the proof first).
+- `PaymentRequest.encodePayload` writes the NUT-18 token form. A payee that reads only the legacy form needs `{ format: 'legacy' }`.
 
 ---
 

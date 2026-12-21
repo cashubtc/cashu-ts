@@ -60,7 +60,7 @@ import {
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
-import { type PaymentRequest } from '../model/PaymentRequest';
+import { type PaymentRequest, decodePaymentPayload } from '../model/PaymentRequest';
 import type {
   GetInfoResponse,
   MeltRequest,
@@ -181,6 +181,7 @@ import {
   type SwapPreview,
   type MintPreview,
   type BatchMintPreview,
+  type PaymentRequestPayload,
 } from './types';
 import { WalletCounters } from './WalletCounters';
 import { WalletEvents } from './WalletEvents';
@@ -2800,6 +2801,31 @@ class Wallet {
     return typeof token === 'string'
       ? getDecodedToken(token, keysetIds)
       : getDecodedTokenBinary(token, keysetIds);
+  }
+
+  /**
+   * Decodes a NUT-18 payment payload paid at this wallet's mint and unit, with full keyset ids.
+   *
+   * @remarks
+   * Reads the token and legacy forms. Pick the wallet with `PaymentRequest.getPayloadMetadata`
+   * first; it must be loaded (`loadMint`), as short keyset ids resolve against its keysets.
+   * @param json - Raw payload text (POST body or Nostr DM content).
+   * @throws If the payload is malformed, its mint or unit is not this wallet's, or a short keyset
+   *   id is unknown or ambiguous.
+   */
+  decodePaymentPayload(json: string): PaymentRequestPayload {
+    // NUT-00: decodeToken resolves short keyset ids before the proofs are used.
+    const payload = decodePaymentPayload(json, (token) => this.decodeToken(token));
+    const mint = normalizeMintUrl(payload.mint);
+    this.failIf(mint !== this.mint.mintUrl, 'Payment payload belongs to a different mint', {
+      payload: mint,
+      wallet: this.mint.mintUrl,
+    });
+    this.failIf(payload.unit !== this._unit, 'Payment payload is not in wallet unit', {
+      payload: payload.unit,
+      wallet: this._unit,
+    });
+    return payload;
   }
 
   // -----------------------------------------------------------------

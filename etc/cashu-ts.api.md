@@ -2099,17 +2099,20 @@ class PaymentRequest_2 {
     amount?: Amount;
     amountToSend(mint: string, meltMethods?: string[]): Amount;
     static builder(): PaymentRequestBuilder;
-    static decodePayload(json: string): PaymentRequestPayload;
     // (undocumented)
     description?: string;
     encodePayload(mint: string, proofs: Proof[], opts?: {
         memo?: string;
         unit?: string;
+        format?: 'token' | 'legacy';
     }): string;
     feesFor(mint: string, meltMethods?: string[]): Amount;
     // (undocumented)
     static fromEncodedRequest(encodedRequest: string): PaymentRequest_2;
     static fromRawRequest(rawPaymentRequest: RawPaymentRequest): PaymentRequest_2;
+    static getPayloadMetadata(json: string): TokenMetadata & {
+        id?: string;
+    };
     // (undocumented)
     getTransport(type: PaymentRequestTransportType): PaymentRequestTransport | undefined;
     // (undocumented)
@@ -2183,13 +2186,11 @@ export type PaymentRequestOptions = {
     nutroot?: NutrootRequestOption;
 };
 
-// @public (undocumented)
-export type PaymentRequestPayload = {
+// @public
+export type PaymentRequestPayload = Token & {
     id?: string;
-    memo?: string;
     unit: string;
-    mint: string;
-    proofs: Proof[];
+    token?: string;
 };
 
 // @public (undocumented)
@@ -3090,6 +3091,7 @@ export class Wallet {
         pubkey: string;
         privkey: string;
     }>;
+    decodePaymentPayload(json: string): PaymentRequestPayload;
     decodeToken(token: string | Uint8Array): Token;
     defaultOutputType(): OutputType;
     ensureOperableKeysets(ids: Array<string | undefined>): Promise<void>;
