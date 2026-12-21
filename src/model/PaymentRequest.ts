@@ -187,7 +187,7 @@ function decodePayloadToken<T>(token: string, decode: (token: string) => T): T {
  */
 export function readPaymentPayload(
   json: string,
-): { id?: string; token: string } | (PaymentRequestPayload & { unit: string; token?: undefined }) {
+): { id?: string; token: string } | (PaymentRequestPayload & { token?: undefined }) {
   let raw: unknown;
   try {
     raw = JSONInt.parse(json, undefined, { strict: true });
@@ -219,7 +219,7 @@ export function readPaymentPayload(
 function readPayloadLegacy(
   { mint, unit, memo, proofs }: Record<'mint' | 'unit' | 'memo' | 'proofs', unknown>,
   id: string | undefined,
-): PaymentRequestPayload & { unit: string; token?: undefined } {
+): PaymentRequestPayload & { token?: undefined } {
   if (typeof mint !== 'string' || !mint) {
     throw new CTSError('invalid payment payload: missing mint');
   }
@@ -284,12 +284,7 @@ function isShortKeysetId(id: string): boolean {
 /**
  * Reads a legacy payload's metadata from its already-checked proofs.
  */
-function payloadMetadataLegacy({
-  mint,
-  unit,
-  memo,
-  proofs,
-}: PaymentRequestPayload & { unit: string }): TokenMetadata {
+function payloadMetadataLegacy({ mint, unit, memo, proofs }: PaymentRequestPayload): TokenMetadata {
   return {
     mint,
     unit,
@@ -311,6 +306,10 @@ function encodePayloadLegacy(
 ): string {
   if (proofs.some(isBlsProof)) {
     throw new CTSError('v3 proofs must be sent in the token payload format');
+  }
+  const short = proofs.findIndex((p) => isShortKeysetId(p.id));
+  if (short !== -1) {
+    throw new CTSError(`invalid payment payload: short keyset id at index ${short}`);
   }
   const payload = {
     ...(id !== undefined && { id }),
@@ -339,6 +338,8 @@ export function decodePaymentPayload(
   return {
     ...(payload.id !== undefined && { id: payload.id }),
     ...decoded,
+    // Same default as the token decoders, which already fill it.
+    unit: decoded.unit ?? 'sat',
     token: payload.token,
   };
 }
@@ -531,8 +532,8 @@ export class PaymentRequest {
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
    * @param opts.format - `'token'` (default) or `'legacy'`.
-   * @throws If the request has a strict mint list and `mint` is not in it, or `'legacy'` is asked
-   *   for with v3 proofs.
+   * @throws If the request has a strict mint list and `mint` is not in it, `proofs` is empty or
+   *   over the cap, or `'legacy'` is asked for with v3 proofs or short keyset ids.
    */
   encodePayload(
     mint: string,
@@ -546,6 +547,7 @@ export class PaymentRequest {
     if (this.isMintListStrict && !this.includesMint(mint)) {
       throw new CTSError("mint is not in the request's strict mint list");
     }
+    checkPayloadProofCount(proofs.length);
     const unit = this.unit ?? opts?.unit ?? 'sat';
     if (format === 'legacy') {
       return encodePayloadLegacy(this.id, mint, unit, proofs, opts?.memo);

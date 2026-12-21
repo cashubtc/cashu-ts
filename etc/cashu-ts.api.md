@@ -2184,6 +2184,7 @@ export type PaymentRequestOptions = {
 // @public
 export type PaymentRequestPayload = Token & {
     id?: string;
+    unit: string;
     token?: string;
 };
 

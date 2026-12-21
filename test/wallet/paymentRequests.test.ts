@@ -1139,6 +1139,24 @@ describe('NUT-18 payment payloads', () => {
       expect(() => pr.encodePayload(MINT, [v3])).not.toThrow();
     });
 
+    test.each(['token', 'legacy'] as const)(
+      'refuses an empty proof list in the %s form',
+      (format) => {
+        const pr = new PaymentRequest({});
+        expect(() => pr.encodePayload(MINT, [], { format })).toThrow(
+          'invalid payment payload: missing proofs',
+        );
+      },
+    );
+
+    test('refuses short keyset ids in the legacy form', () => {
+      const pr = new PaymentRequest({});
+      const short = { ...makeProof(1n), id: '012345678901abcd' };
+      expect(() => pr.encodePayload(MINT, [makeProof(1n), short], { format: 'legacy' })).toThrow(
+        'invalid payment payload: short keyset id at index 1',
+      );
+    });
+
     test('rejects an unknown format', () => {
       const pr = new PaymentRequest({});
       expect(() => pr.encodePayload(MINT, [makeProof(1n)], { format: 'cbor' as 'legacy' })).toThrow(
@@ -1157,6 +1175,16 @@ describe('NUT-18 payment payloads', () => {
       const [proof] = payload.proofs;
       expect(proof.spend_info).toEqual(spend_info);
       expect(proof.id).toBe(V3_ID);
+    });
+
+    test('defaults the unit when the token decoder leaves it unset', () => {
+      const body = new PaymentRequest({}).encodePayload(MINT, [makeProof(1n)]);
+      const payload = decodePaymentPayload(body, (t) => {
+        const { unit: _unit, ...rest } = getDecodedToken(t, []);
+        void _unit;
+        return rest;
+      });
+      expect(payload.unit).toBe('sat');
     });
   });
 

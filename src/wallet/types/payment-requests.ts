@@ -81,6 +81,7 @@ export enum PaymentRequestTransportType {
  */
 export type PaymentRequestPayload = Token & {
   id?: string;
+  unit: string;
   /**
    * The payer's token string, when the payload was sent in token form.
    */
