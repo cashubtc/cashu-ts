@@ -390,6 +390,9 @@ export class PaymentRequest {
   public nut10?: NUT10Option;
   public mintsPreferred?: boolean;
   public supportedMethods?: SupportedMethod[];
+  /**
+   * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
+   */
   public nutroot?: NutrootRequestOption;
 
   constructor(options: PaymentRequestOptions = {}) {
@@ -525,9 +528,9 @@ export class PaymentRequest {
    *
    * @remarks
    * By default v3 proofs travel in the token form (`{ id, token }`, a V4 token) and pre-v3 proofs
-   * in the legacy proofs form, which payees on older releases still need. The default will move to
-   * the token form for all proofs in a later release; `format` picks one now. Proofs must come from
-   * `mint` and net the request after fees: `wallet.ops.sendToRequest` produces both.
+   * in the legacy proofs form, which payees on older releases still need. The default may change in
+   * a later release; `format` picks one now. Proofs must come from `mint` and net the request after
+   * fees: `wallet.ops.sendToRequest` produces both.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
@@ -722,6 +725,7 @@ export class PaymentRequest {
    * different secret, so it refuses rather than paying to something the payee did not ask for.
    * @throws If the receiver key is not a valid point, or a requested leaf is unparsable or would
    *   not re-serialize to the bytes the payee sent.
+   * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
    */
   toNutrootOptions(): NutrootOptions | undefined {
     const nutroot = this.nutroot;
@@ -1042,6 +1046,7 @@ export class PaymentRequestBuilder {
    * @remarks
    * Writes both options: `nutroot` (v3 keysets) and `nut10` (pre-v3). `only: 'nutroot'` writes
    * `nutroot` alone, `only: 'p2pk'` writes `nut10` alone. Wire `P2PKOptions` write `nut10` alone.
+   * The `nutroot` option is experimental (see {@link PaymentRequestBuilder.nutroot}).
    * @throws If an option cannot express the lock.
    */
   lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: { only?: LockFamily }): this {
@@ -1104,6 +1109,7 @@ export class PaymentRequestBuilder {
    * blind.
    * @throws If the receiver key is not a valid point, a leaf is unparsable, or a blind-me key is
    *   not one of the leaves' keys.
+   * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
    */
   nutroot(lock: NutrootRequestOption | CashuLockOptions | LockBuilder): this {
     const semantic = asLockOptions(lock);

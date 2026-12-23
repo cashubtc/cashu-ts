@@ -595,7 +595,7 @@ wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey:
 
 ## NUT-18 payment payloads gain the token form
 
-NUT-18 payloads can now be `{ id, token }`, where `token` is a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. `encodePayload` writes it for v3 proofs, which travel only in a token, and keeps the legacy form for pre-v3 proofs, as payees on older releases cannot read a token. That default will move to the token form for all proofs in a later release. `{ format: 'token' }` or `{ format: 'legacy' }` picks one now: the token form refuses proofs from a pre-v1 keyset (a base64 keyset id), and the legacy form refuses v3 proofs.
+NUT-18 payloads can now be `{ id, token }`, where `token` is a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. `encodePayload` writes it for v3 proofs, which travel only in a token, and keeps the legacy form for pre-v3 proofs, as payees on older releases cannot read a token. That default may change in a later release. `{ format: 'token' }` or `{ format: 'legacy' }` picks one now: the token form refuses proofs from a pre-v1 keyset (a base64 keyset id), and the legacy form refuses v3 proofs.
 
 `PaymentRequest.decodePayload` is replaced by two steps. A token may carry short keyset ids, which resolve only against the mint's keysets (NUT-00). `PaymentRequest.getPayloadMetadata` reads the id, mint, unit, memo and amounts without keysets; `wallet.decodePaymentPayload` returns the `PaymentRequestPayload` with full keyset ids, so that wallet must be loaded first. Both read either form and reject a payload that mixes them, and both refuse a legacy payload carrying v3 proofs.
 

@@ -2128,7 +2128,6 @@ class PaymentRequest_2 {
     mintsPreferred?: boolean;
     // (undocumented)
     nut10?: NUT10Option;
-    // (undocumented)
     nutroot?: NutrootRequestOption;
     // (undocumented)
     singleUse?: boolean;
@@ -2331,7 +2330,7 @@ export type RawNUT10Option = {
     t?: string[][];
 };
 
-// @public (undocumented)
+// @public
 export type RawNutrootOption = {
     k: string;
     l?: string[];

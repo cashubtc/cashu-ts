@@ -58,7 +58,7 @@ await fetch(post.target, {
 });
 ```
 
-NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read. A request cannot say which forms its payee reads, so for now `encodePayload` writes the legacy form for pre-v3 proofs and the token form for v3 proofs, which travel only in a token. The default will move to the token form for all proofs in a later release.
+NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read. A request cannot say which forms its payee reads, so for now `encodePayload` writes the legacy form for pre-v3 proofs and the token form for v3 proofs, which travel only in a token. The default may change in a later release.
 
 Pass `format` to choose. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
 
@@ -113,6 +113,8 @@ A request with one option is shorter, which matters for a QR code. A wallet rele
 - `nut10` only (`only: 'p2pk'`): extra tags, a locktime with no refund keys, or a hashlock with no keys.
 
 `nut10()` and `nutroot()` set one option each by hand, for kinds or shapes `lock()` does not cover.
+
+The `nutroot` option is experimental: NUT-18's nutroot option is not yet final, so how a request carries it may change in a minor release.
 
 Alternatively, the `PaymentRequest` constructor takes an options object whose keys mirror the class properties; set only what you need. `amount` and each method `fee` accept any `AmountLike` (number, bigint, string, or `Amount`).
 
