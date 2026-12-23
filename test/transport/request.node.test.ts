@@ -789,7 +789,7 @@ describe('requests', { timeout: 7500 }, () => {
       expect(requestCount).toBe(2);
     });
 
-    test.each(['backoff', 'limiter'] as const)(
+    test.each(['backoff', 'limiter', 'a clock change'] as const)(
       'does not replay a cached POST when the TTL expires during %s',
       async (wait) => {
         vi.useFakeTimers();
@@ -800,7 +800,7 @@ describe('requests', { timeout: 7500 }, () => {
             .mockResolvedValue(new Response('{}'));
           const release = vi.fn();
           const limiter = async () => {
-            if (wait === 'limiter' && fetchImpl.mock.calls.length) {
+            if (wait !== 'backoff' && fetchImpl.mock.calls.length) {
               await new Promise((resolve) => setTimeout(resolve, 1000));
             }
             return release;
@@ -817,6 +817,8 @@ describe('requests', { timeout: 7500 }, () => {
           // Let the first attempt fail and schedule its backoff before simulating a late timer.
           await vi.advanceTimersByTimeAsync(0);
           if (wait === 'backoff') vi.setSystemTime(Date.now() + 1000);
+          // A backward step hides the limiter wait from the wall clock.
+          if (wait === 'a clock change') vi.setSystemTime(Date.now() - 60_000);
           await vi.advanceTimersByTimeAsync(1500);
           expect(fetchImpl).toHaveBeenCalledTimes(1);
           expect(await outcome).toBeInstanceOf(NetworkError);
