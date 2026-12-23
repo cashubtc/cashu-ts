@@ -789,6 +789,45 @@ describe('requests', { timeout: 7500 }, () => {
       expect(requestCount).toBe(2);
     });
 
+    test.each(['backoff', 'limiter'] as const)(
+      'does not replay a cached POST when the TTL expires during %s',
+      async (wait) => {
+        vi.useFakeTimers();
+        try {
+          const fetchImpl = vi
+            .fn<RequestFetch>()
+            .mockRejectedValueOnce(new TypeError('socket hang up'))
+            .mockResolvedValue(new Response('{}'));
+          const release = vi.fn();
+          const limiter = async () => {
+            if (wait === 'limiter' && fetchImpl.mock.calls.length) {
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+            return release;
+          };
+          const outcome = request({
+            endpoint: mintUrl + '/v1/swap',
+            method: 'POST',
+            fetch: fetchImpl,
+            limiter,
+            ttl: 1000,
+            cached_endpoints: [{ method: 'POST', path: '/v1/swap' }],
+          }).catch((err: unknown) => err);
+
+          // Let the first attempt fail and schedule its backoff before simulating a late timer.
+          await vi.advanceTimersByTimeAsync(0);
+          if (wait === 'backoff') vi.setSystemTime(Date.now() + 1000);
+          await vi.advanceTimersByTimeAsync(1500);
+          expect(fetchImpl).toHaveBeenCalledTimes(1);
+          expect(await outcome).toBeInstanceOf(NetworkError);
+          expect(release).toHaveBeenCalledTimes(wait === 'backoff' ? 1 : 2);
+          expect(release).toHaveBeenLastCalledWith(undefined);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
     test('retries 502, 503 and 504 but not 500', async () => {
       const endpoint = mintUrl + '/v1/keys';
       const retryPolicy: Nut19Policy = {

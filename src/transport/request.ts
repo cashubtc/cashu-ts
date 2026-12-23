@@ -634,9 +634,9 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
   let retries = 0;
   const startTime = Date.now();
 
-  const retry = async (): Promise<unknown> => {
+  const retry = async (checkTtl?: () => void): Promise<unknown> => {
     try {
-      return await _request(options);
+      return await _request(options, checkTtl);
     } catch (e) {
       if (isRetryableError(e)) {
         const totalElapsedTime = Date.now() - startTime;
@@ -662,7 +662,11 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
           });
 
           await waitWithAbort(delay, options.signal);
-          return retry();
+          // The timer can fire late and the limiter can queue the retry. After either wait,
+          // keep the original failure rather than replay outside the mint's cache window.
+          return retry(() => {
+            if (Date.now() - startTime >= ttl) throw e;
+          });
         }
       }
       // The error propagates; the caller decides whether it is one (eg a signature fallback).
@@ -680,12 +684,14 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
  * The limiter's wait comes before the attempt's timeout starts, and its release waits until the
  * attempt has its answer or has failed.
  */
-async function _request(options: RequestOptions): Promise<unknown> {
+async function _request(options: RequestOptions, checkTtl?: () => void): Promise<unknown> {
   const callerSignal = options.signal ?? undefined;
-  // A cancelled request is not sent, so it must not be counted either.
-  if (callerSignal?.aborted) {
-    throw new CallerAbortError('Request aborted by caller');
-  }
+  const checkAttempt = () => {
+    if (callerSignal?.aborted) throw new CallerAbortError('Request aborted by caller');
+    checkTtl?.();
+  };
+  // A cancelled or expired attempt must not take a slot.
+  checkAttempt();
   const release = await acquireRequestSlot(
     options.limiter,
     {
@@ -696,10 +702,11 @@ async function _request(options: RequestOptions): Promise<unknown> {
     },
     options.logger ?? requestLogger,
   );
-  if (!options.limiter) return sendAttempt(options);
   let answer: ResponseMeta | undefined;
   const onResponseMeta = options.onResponseMeta;
   try {
+    checkAttempt();
+    if (!options.limiter) return sendAttempt(options);
     return await sendAttempt({
       ...options,
       // Return the callback's result, so safeCallback still catches an async rejection.
