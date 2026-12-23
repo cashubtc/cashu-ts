@@ -170,7 +170,7 @@ describe('encodeTLV refuses unencodable requests', () => {
     const nprofile = (payload: number[]) =>
       bech32.encode('nprofile', bech32.toWords(new Uint8Array(payload)), 1024);
     expect(() =>
-      encodeTLV(nostr(bech32.encode('npub', bech32.toWords(new Uint8Array(32)), 1024))),
+      encodeTLV(nostr(bech32.encode('nsec', bech32.toWords(new Uint8Array(32)), 1024))),
     ).toThrow(/expected prefix 'nprofile'/);
     expect(() => encodeTLV(nostr(nprofile([0x00])))).toThrow(/too short/);
     expect(() => encodeTLV(nostr(nprofile([0x00, 0x20, 0xaa])))).toThrow(/too short/);
@@ -191,6 +191,18 @@ describe('encodeTLV refuses unencodable requests', () => {
     const badChecksum = good.slice(0, -1) + (good.endsWith('q') ? 'p' : 'q');
     expect(() => encodeTLV(nostr(badChecksum))).toThrow(CTSError);
     expect(() => encodeTLV(nostr(bech32.encode('nprofile', [0x00, 0x1f], 1024)))).toThrow(CTSError);
+  });
+
+  test('malformed npub targets fail closed', () => {
+    const nostr = (target: string) => ({
+      transports: [{ type: PaymentRequestTransportType.NOSTR, target }],
+    });
+    const npub = (length: number) => bech32.encode('npub', bech32.toWords(new Uint8Array(length)));
+    expect(() => encodeTLV(nostr(npub(31)))).toThrow(/Invalid pubkey length/);
+    expect(() => encodeTLV(nostr(npub(33)))).toThrow(/Invalid pubkey length/);
+    const good = npub(32);
+    const badChecksum = good.slice(0, -1) + (good.endsWith('q') ? 'p' : 'q');
+    expect(() => encodeTLV(nostr(badChecksum))).toThrow(/Invalid npub/);
   });
 
   test('a leading BOM in a string field is kept as content, not stripped as framing', () => {

@@ -5,10 +5,11 @@
  * Test vectors from NUT-26 specification.
  */
 
+import { bech32 } from '@scure/base';
 import { describe, test, expect } from 'vitest';
 
 import { decodeBech32mToBytes, encodeBech32m } from '../../src/utils/bech32m';
-import { decodeTLV, encodeTLV } from '../../src/utils/tlv';
+import { decodeTLV, encodeNprofile, encodeTLV } from '../../src/utils/tlv';
 import type { DecodedTLVPaymentRequest } from '../../src/utils/tlv';
 import { PaymentRequestTransportType } from '../../src/wallet';
 
@@ -542,6 +543,21 @@ describe('TLV Encoding/Decoding Roundtrip Tests', () => {
       const decoded = decodeTLV(encoded);
 
       expect(decoded).toEqual(request);
+    });
+
+    test('an npub target encodes like its relay-less nprofile and decodes as nprofile', () => {
+      const pubkey = new Uint8Array(32).fill(7);
+      const nprofile = encodeNprofile(pubkey, []);
+      const request = (target: string): DecodedTLVPaymentRequest => ({
+        id: 'npub_test',
+        transports: [{ type: PaymentRequestTransportType.NOSTR, target, tags: [['n', '17']] }],
+      });
+
+      const npub = bech32.encode('npub', bech32.toWords(pubkey));
+      const encoded = encodeTLV(request(npub));
+      expect(encoded).toEqual(encodeTLV(request(nprofile)));
+      expect(encodeTLV(request(npub.toUpperCase()))).toEqual(encoded);
+      expect(decodeTLV(encoded)).toEqual(request(nprofile));
     });
 
     test('encode from scratch - POST transport with tags', () => {

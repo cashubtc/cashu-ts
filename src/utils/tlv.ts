@@ -717,8 +717,7 @@ function encodeTransport(transport: PaymentRequestTransport): Uint8Array {
   let relayTags: string[][] = [];
 
   if (transport.type === PaymentRequestTransportType.NOSTR) {
-    // Decode nprofile to extract pubkey and relays
-    const { pubkey, relays } = decodeNprofile(transport.target);
+    const { pubkey, relays } = decodeNostrTarget(transport.target);
     targetBytes = pubkey;
     // Create relay tags
     relayTags = relays.map((relay) => ['r', relay]);
@@ -876,6 +875,23 @@ function encodeTagTuple(tuple: string[]): Uint8Array {
   }
 
   return result;
+}
+
+/**
+ * Reads a nostr target (`nprofile`, or `npub` per NUT-26) into its pubkey and relays.
+ */
+function decodeNostrTarget(target: string): { pubkey: Uint8Array; relays: string[] } {
+  if (!target.toLowerCase().startsWith('npub1')) return decodeNprofile(target);
+  let pubkey: Uint8Array;
+  try {
+    pubkey = new Uint8Array(bech32.fromWords(bech32.decode(target as `npub1${string}`).words));
+  } catch (cause) {
+    throw new CTSError('Invalid npub: not a valid bech32 string', { cause });
+  }
+  if (pubkey.length !== 32) {
+    throw new CTSError(`Invalid pubkey length: expected 32 bytes, got ${pubkey.length}`);
+  }
+  return { pubkey, relays: [] };
 }
 
 /**
