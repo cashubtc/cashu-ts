@@ -632,14 +632,19 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
   }
 
   let retries = 0;
-  const startTime = Date.now();
+  const startWall = Date.now();
+  const startMono = performance.now();
+  // Wall time covers system sleep, monotonic time covers clock changes.
+  function elapsedMs(): number {
+    return Math.max(Date.now() - startWall, performance.now() - startMono);
+  }
 
   const retry = async (checkTtl?: () => void): Promise<unknown> => {
     try {
       return await _request(options, checkTtl);
     } catch (e) {
       if (isRetryableError(e)) {
-        const totalElapsedTime = Date.now() - startTime;
+        const totalElapsedTime = elapsedMs();
         const shouldRetry = retries < MAX_CACHED_RETRIES && (!ttl || totalElapsedTime < ttl);
 
         if (shouldRetry) {
@@ -665,7 +670,7 @@ async function requestWithRetry(options: RequestOptions): Promise<unknown> {
           // The timer can fire late and the limiter can queue the retry. After either wait,
           // keep the original failure rather than replay outside the mint's cache window.
           return retry(() => {
-            if (Date.now() - startTime >= ttl) throw e;
+            if (elapsedMs() >= ttl) throw e;
           });
         }
       }
@@ -706,7 +711,7 @@ async function _request(options: RequestOptions, checkTtl?: () => void): Promise
   const onResponseMeta = options.onResponseMeta;
   try {
     checkAttempt();
-    if (!options.limiter) return sendAttempt(options);
+    if (!options.limiter) return await sendAttempt(options);
     return await sendAttempt({
       ...options,
       // Return the callback's result, so safeCallback still catches an async rejection.
