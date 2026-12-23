@@ -13,6 +13,11 @@ export type RawNUT10Option = {
   t?: string[][]; // tags (optional per NUT-18)
 };
 
+/**
+ * Wire form of {@link NutrootRequestOption}.
+ *
+ * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
+ */
 export type RawNutrootOption = {
   k: string; // static receiver key, 33-byte compressed hex
   l?: string[]; // requested tree: serialized leaves (NUT-10 wire form), hex
@@ -48,6 +53,7 @@ export type RawPaymentRequest = {
  * assigns slots in transmitted order and the receiver matches derived keys by value. `blindKeys`
  * are the leaf keys their owner tagged blind-me; every other leaf key travels verbatim. The tag
  * lives here, on the key's delivery channel, and never in proof data.
+ * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
  */
 export type NutrootRequestOption = {
   receiverKey: string;
