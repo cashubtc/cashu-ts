@@ -2291,6 +2291,27 @@ describe('Mint response shape and cardinality', () => {
     await expect(mint.check({ Ys: ['02y'] })).rejects.toThrow('Invalid response from mint');
   });
 
+  it.each([
+    ['a state outside NUT-07', { Y: '02y', state: 'BURNED' }],
+    ['a state that is not a string', { Y: '02y', state: 1 }],
+    ['a missing state', { Y: '02y' }],
+    ['a Y that is not a string', { Y: ['02y'], state: 'UNSPENT' }],
+  ])('rejects a proof state entry with %s', async (_, entry) => {
+    const mint = new Mint(mintUrl, { customRequest: makeRequest({ states: [entry] }) });
+
+    await expect(mint.check({ Ys: ['02y'] })).rejects.toThrow('Invalid response from mint');
+  });
+
+  it.each(['UNSPENT', 'PENDING', 'SPENT'])('accepts the %s proof state', async (state) => {
+    const mint = new Mint(mintUrl, {
+      customRequest: makeRequest({ states: [{ Y: '02y', state }] }),
+    });
+
+    const response = await mint.check({ Ys: ['02y'] });
+
+    expect(response.states[0].state).toBe(state);
+  });
+
   it('rejects more proof states than identifiers checked', async () => {
     const mint = new Mint(mintUrl, {
       customRequest: makeRequest({ states: [{ Y: '02y', state: 'UNSPENT' }] }),
