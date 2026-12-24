@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { JSONInt } from '../../../src';
 import { isLibraryError, runs } from '../arbitraries';
 
 import {
@@ -14,6 +15,7 @@ import {
   secrets,
   snapshot,
   submittedOutputs,
+  type Op,
 } from './harness';
 
 describe.each(fees)('wallet against an honest mint, input fee %i ppk', (fee) => {
@@ -39,5 +41,24 @@ describe.each(fees)('wallet against an honest mint, input fee %i ppk', (fee) => 
       }),
       { numRuns: runs(5) },
     );
+  });
+});
+
+describe('the wallet-and-mint world', () => {
+  it('gives the same mint responses when the same ops run again, so a seed replays a failure', async () => {
+    // A restore after a spend: the state check is where the wallet shuffles.
+    const sequence: Op[] = [
+      { kind: 'mint', amount: 6, byId: false },
+      { kind: 'send', amount: 1, includeFees: false },
+      { kind: 'restore' },
+    ];
+    const responses: string[][] = [];
+    for (let run = 0; run < 3; run++) {
+      const world = await newWorld(200);
+      for (const op of sequence) await apply(world, op);
+      responses.push(world.mint.log.map((ex) => `${ex.path} ${JSONInt.stringify(ex.response)}`));
+    }
+    expect(responses[1]).toEqual(responses[0]);
+    expect(responses[2]).toEqual(responses[0]);
   });
 });

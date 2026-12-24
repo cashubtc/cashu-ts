@@ -1,8 +1,8 @@
 name: Nightly property tests
 
 # Runs test/property with many more generated cases than the PR run can afford.
-# A failure prints a seed and path; replay it locally with
-#   PROPERTY_SEED=<seed> PROPERTY_PATH=<path> npx vitest run test/property --project node -t '<test>'
+# A failure prints a seed and path; replay it locally with the seed and the path's first number:
+#   PROPERTY_SEED=<seed> PROPERTY_PATH=<n> npx vitest run test/property --project node -t '<test>'
 on:
   schedule:
     - cron: '45 3 * * *' # daily at 03:45 UTC
@@ -55,7 +55,7 @@ jobs:
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Still failing: $RUN_URL"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
-              --body "The nightly property run found a counterexample. The run log has the seed and path to replay it.
+              --body "The nightly property run found a counterexample. The run log has the seed and path to replay it (see test/property/AGENTS.md).
 
           Run: $RUN_URL"
           fi

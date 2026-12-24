@@ -26,7 +26,8 @@ fc.configureGlobal({
  *
  * @remarks
  * `PROPERTY_RUNS` overrides every property's count, as the nightly workflow does. `PROPERTY_SEED`
- * and `PROPERTY_PATH` replay a reported failure; pick the test with `-t`.
+ * and `PROPERTY_PATH` replay a reported failure; pick the test with `-t`. Give only the first
+ * number of the path: fast-check cannot follow a shrink path through `fc.gen()`.
  */
 export function runs(n: number): number {
   return runsOverride ?? n;
