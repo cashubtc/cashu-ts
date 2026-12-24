@@ -232,12 +232,72 @@ describe('WSConnection – close and lifecycle', () => {
     }
 
     injectWebSocketImpl(FlakyWebSocket);
-    const conn = new WSConnection(fakeUrl);
+    let conn: WSConnection | undefined;
     try {
+      conn = new WSConnection(fakeUrl);
       await expect(conn.connect()).rejects.toThrow('ctor boom');
       await expect(conn.connect()).resolves.toBeUndefined();
     } finally {
-      conn.close();
+      conn?.close();
+      injectWebSocketImpl(WebSocket);
+    }
+  });
+
+  test('connect can retry when the constructor throws on a reconnect after a remote close', async () => {
+    const url = 'ws://localhost:3354/v1/ws';
+    const srv = new Server(url, { mock: false });
+    let throwNext = false;
+    class FlakyWebSocket extends WebSocket {
+      constructor(wsUrl: string | URL) {
+        if (throwNext) {
+          throwNext = false;
+          throw new Error('ctor boom');
+        }
+        super(wsUrl);
+      }
+    }
+
+    injectWebSocketImpl(FlakyWebSocket);
+    let conn: WSConnection | undefined;
+    try {
+      conn = new WSConnection(url);
+      const accepted = new Promise<Client>((res) => srv.on('connection', res));
+      await conn.connect();
+      const serverSocket = await accepted;
+      const closed = new Promise<void>((res) => conn?.onClose(() => res()));
+      serverSocket.close();
+      await closed;
+
+      throwNext = true;
+      await expect(conn.connect()).rejects.toThrow('ctor boom');
+      await expect(conn.connect()).resolves.toBeUndefined();
+    } finally {
+      conn?.close();
+      injectWebSocketImpl(WebSocket);
+      srv.close();
+    }
+  });
+
+  test('connect calls made while the socket is opening share one socket', async () => {
+    let constructed = 0;
+    class CountingWebSocket extends WebSocket {
+      constructor(wsUrl: string | URL) {
+        super(wsUrl);
+        constructed++;
+      }
+    }
+
+    injectWebSocketImpl(CountingWebSocket);
+    let conn: WSConnection | undefined;
+    try {
+      conn = new WSConnection(fakeUrl);
+      const first = conn.connect();
+      const second = conn.connect();
+      expect(second).toBe(first);
+      await first;
+      expect(constructed).toBe(1);
+    } finally {
+      conn?.close();
       injectWebSocketImpl(WebSocket);
     }
   });
