@@ -97,7 +97,7 @@ export class WSConnection {
   connect(timeoutMs = 10_000): Promise<void> {
     if (this.connectionPromise) return this.connectionPromise;
 
-    this.connectionPromise = new Promise((resolve: OnOpenSuccess, reject: OnOpenError) => {
+    const connection = new Promise<void>((resolve: OnOpenSuccess, reject: OnOpenError) => {
       let opened = false;
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
@@ -225,7 +225,10 @@ export class WSConnection {
       };
     });
 
-    return this.connectionPromise;
+    // The executor runs synchronously: if the constructor threw, fail() already cleared the
+    // connection. Don't cache its rejection and block the next connect().
+    if (this.ws) this.connectionPromise = connection;
+    return connection;
   }
 
   sendRequest(method: 'subscribe', params: JsonRpcReqParams): void;

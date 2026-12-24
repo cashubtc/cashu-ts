@@ -219,20 +219,25 @@ describe('WSConnection – close and lifecycle', () => {
     expect(logger.error).toHaveBeenCalledWith('Attempted sendRequest, but socket was not open');
   });
 
-  test('connect rejects when WebSocket constructor throws', async () => {
-    class ThrowingWebSocket {
-      static readonly OPEN = 1;
-      constructor() {
-        throw new Error('ctor boom');
+  test('connect can retry after the WebSocket constructor throws', async () => {
+    let first = true;
+    class FlakyWebSocket extends WebSocket {
+      constructor(url: string | URL) {
+        if (first) {
+          first = false;
+          throw new Error('ctor boom');
+        }
+        super(url);
       }
     }
 
-    injectWebSocketImpl(ThrowingWebSocket as unknown as typeof WebSocket);
-
+    injectWebSocketImpl(FlakyWebSocket);
+    const conn = new WSConnection(fakeUrl);
     try {
-      const conn = new WSConnection(fakeUrl);
       await expect(conn.connect()).rejects.toThrow('ctor boom');
+      await expect(conn.connect()).resolves.toBeUndefined();
     } finally {
+      conn.close();
       injectWebSocketImpl(WebSocket);
     }
   });
