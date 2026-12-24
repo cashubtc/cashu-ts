@@ -6,7 +6,7 @@ Generated-input tests built on [fast-check](https://fast-check.dev). Each `it` s
 
 - PR counts: `npx vitest run test/property --project node` (about 5 s).
 - Nightly counts: `PROPERTY_RUNS=500 npx vitest run test/property --project node --testTimeout=1800000` (about 5 min). `.github/workflows/nightly-property-tests.yml` runs this daily.
-- Replay a failure: `PROPERTY_SEED=<seed> PROPERTY_PATH=<path> npx vitest run test/property --project node -t '<test name>'`. The path without its shrink suffix (`250` rather than `250:0:2`) replays the original draw.
+- Replay a failure: `PROPERTY_SEED=<seed> PROPERTY_PATH=<n> npx vitest run test/property --project node -t '<test name>'`, where `<n>` is the first number of the reported path (`250` from `250:0:2`). That replays the original draw and shrinks it again. The full path replays the shrunk case directly, but fast-check rejects it ("Unable to replay, got wrong path") for a property that draws through `fc.gen()`, as `faulty` and `quotes` do.
 
 ## Map
 

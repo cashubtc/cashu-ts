@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { expect } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 
 import { Wallet, sumProofs, type Proof } from '../../../src';
 
@@ -92,7 +92,26 @@ export async function newWallet(
   return wallet;
 }
 
+/**
+ * Restarts `Math.random` from a fixed state, so a case replays from its fast-check seed alone.
+ *
+ * @remarks
+ * The wallet shuffles with it (eg the order of a state check), which decides what a fault hits.
+ * Undone after each test; fast-check seeds itself from its own copy, so runs still differ.
+ */
+function pinRandom(): void {
+  let state = 1;
+  vi.spyOn(Math, 'random').mockImplementation(() => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  });
+}
+afterEach(() => {
+  if (vi.isMockFunction(Math.random)) vi.mocked(Math.random).mockRestore();
+});
+
 export async function newWorld(fee: number, dleq = false): Promise<World> {
+  pinRandom();
   const mint = newMint(fee, dleq);
   const seed = new Uint8Array(64).fill(1);
   return { mint, wallet: await newWallet(mint, seed), seed, held: [], tokens: [], balance: 0n };
