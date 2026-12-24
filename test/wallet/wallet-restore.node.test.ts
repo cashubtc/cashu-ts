@@ -48,10 +48,102 @@ describe('Restoring deterministic proofs', () => {
       (wallet as unknown as { _boundKeysetId: string })._boundKeysetId = '009a1f293253e41e';
       return { proofs: [] };
     });
+<<<<<<< HEAD
     await wallet.batchRestore(100, 50);
     expect(mockRestore.mock.calls.length).toBeGreaterThan(1);
     expect(mockRestore.mock.calls.every((c) => c[2]?.keysetId === bound)).toBe(true);
     mockRestore.mockClear();
+=======
+    await wallet.batchRestore({ gapLimit: 100, batchSize: 50 });
+    expect(scan.mock.calls.length).toBeGreaterThan(1);
+    expect(scan.mock.calls.every((c) => c[2] === bound)).toBe(true);
+  });
+
+  test('batchRestore reports progress after each wave', async () => {
+    const wallet = new Wallet(mint);
+    await wallet.loadMint();
+    stubScan(wallet, (start) => (start === 0 ? found(2, 0) : empty));
+    const seen: Array<{ keysetId: string; counter: number; proofs: number }> = [];
+    await wallet.batchRestore({ gapLimit: 100, batchSize: 50, onProgress: (p) => seen.push(p) });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((p) => p.keysetId === wallet.keysetId)).toBe(true);
+    expect(seen[seen.length - 1].proofs).toBe(2);
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i].counter).toBeGreaterThan(seen[i - 1].counter);
+    }
+  });
+
+  test('a proof state outside NUT-07 fails the scan before anything is restored', async () => {
+    let restoreCalls = 0;
+    server.use(
+      http.post(mintUrl + '/v1/checkstate', async ({ request }) => {
+        const { Ys } = (await request.json()) as { Ys: string[] };
+        return HttpResponse.json({ states: Ys.map((Y) => ({ Y, state: 1, witness: null })) });
+      }),
+      http.post(mintUrl + '/v1/restore', () => {
+        restoreCalls++;
+        return HttpResponse.json({ outputs: [], signatures: [] });
+      }),
+    );
+    const wallet = new Wallet(mint, { unit, bip39seed: randomBytes(64), logger });
+    await wallet.loadMint();
+    const scan = (wallet as unknown as { restoreUnspent: Scan }).restoreUnspent.bind(wallet);
+    await expect(scan(0, 3)).rejects.toThrow('Invalid response from mint');
+    expect(restoreCalls).toBe(0);
+  });
+
+  test('a range signed only at zero value counts as used but yields no proofs', async () => {
+    const VALID_POINT = '021179b095a67380ab3285424b563b7aab9818bd38068e1930641b3dceb364d422';
+    server.use(
+      http.post(mintUrl + '/v1/checkstate', async ({ request }) => {
+        const { Ys } = (await request.json()) as { Ys: string[] };
+        return HttpResponse.json({
+          states: Ys.map((Y) => ({ Y, state: CheckStateEnum.UNSPENT, witness: null })),
+        });
+      }),
+      http.post(mintUrl + '/v1/restore', async ({ request }) => {
+        const body = (await request.json()) as { outputs: unknown[] };
+        // every counter issued, but as a NUT-08 blank the mint signed at zero and did not omit
+        return HttpResponse.json({
+          outputs: body.outputs,
+          signatures: body.outputs.map(() => ({
+            id: dummyKeysResp.keysets[0].id,
+            amount: 0,
+            C_: VALID_POINT,
+          })),
+        });
+      }),
+    );
+    const wallet = new Wallet(mint, { unit, bip39seed: randomBytes(64), logger });
+    await wallet.loadMint();
+    const scan = (wallet as unknown as { restoreUnspent: Scan }).restoreUnspent.bind(wallet);
+    expect(await scan(0, 3)).toEqual({ proofs: [], lastCounterWithSignature: 2, used: true });
+
+    // every local loop of a scan batch (derive, hash to Y, blind, unblind) yields on the batch's budget
+    const loops = vi.spyOn(chunked, 'mapInChunks');
+    try {
+      const scanWith = (
+        wallet as unknown as {
+          restoreUnspent: (s: number, c: number, k?: string, o?: { budgetMs?: number }) => unknown;
+        }
+      ).restoreUnspent.bind(wallet);
+      await scanWith(0, 3, undefined, { budgetMs: 7 });
+      expect(loops.mock.calls).toHaveLength(4);
+      expect(loops.mock.calls.every(([, , o]) => o?.budgetMs === 7)).toBe(true);
+    } finally {
+      loops.mockRestore();
+    }
+  });
+
+  test('batches in flight share one yield budget', async () => {
+    const wallet = new Wallet(mint);
+    await wallet.loadMint();
+    const scan = stubScan(wallet, () => empty);
+    await wallet.batchRestore({ keysetId: `02${'ab'.repeat(32)}`, gapLimit: 1 });
+    // two BLS batches in flight, so each gets half the budget
+    const opts = scan.mock.calls[0][3] as unknown as { budgetMs: number };
+    expect(opts.budgetMs).toBe(YIELD_BUDGET_MS / 2);
+>>>>>>> dfe81af (fix(mint): reject a proof state entry outside NUT-07 (#1781))
   });
 
   test('Batch restore', async () => {

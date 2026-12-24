@@ -23,6 +23,7 @@ import {
   type MintResponse,
   type GetInfoResponse,
   type MeltRequest,
+  CheckStateEnum,
   type CheckStateResponse,
   type MeltQuoteBolt11Request,
   type MeltQuoteBolt12Request,
@@ -1102,6 +1103,16 @@ class Mint {
     }
 
     this.assertRecordEntries(data.states, 'check');
+
+    // Callers branch on `state` and key on `Y`, so an entry outside NUT-07 fails here.
+    const known: string[] = Object.values(CheckStateEnum);
+    if (!data.states.every((s) => typeof s.Y === 'string' && known.includes(s.state))) {
+      this._logger.error('Invalid response from mint...', {
+        entries: data.states.length,
+        op: 'check',
+      });
+      throw new CTSError('Invalid response from mint');
+    }
 
     // Per NUT-07, ProofState.witness is `<str | null>`. Some mints may omit the
     // field instead of sending null; coerce undefined → null so consumers
