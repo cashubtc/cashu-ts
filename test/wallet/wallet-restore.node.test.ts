@@ -82,6 +82,25 @@ describe('Restoring deterministic proofs', () => {
     }
   });
 
+  test('a proof state outside NUT-07 fails the scan before anything is restored', async () => {
+    let restoreCalls = 0;
+    server.use(
+      http.post(mintUrl + '/v1/checkstate', async ({ request }) => {
+        const { Ys } = (await request.json()) as { Ys: string[] };
+        return HttpResponse.json({ states: Ys.map((Y) => ({ Y, state: 1, witness: null })) });
+      }),
+      http.post(mintUrl + '/v1/restore', () => {
+        restoreCalls++;
+        return HttpResponse.json({ outputs: [], signatures: [] });
+      }),
+    );
+    const wallet = new Wallet(mint, { unit, bip39seed: randomBytes(64), logger });
+    await wallet.loadMint();
+    const scan = (wallet as unknown as { restoreUnspent: Scan }).restoreUnspent.bind(wallet);
+    await expect(scan(0, 3)).rejects.toThrow('Invalid response from mint');
+    expect(restoreCalls).toBe(0);
+  });
+
   test('a range signed only at zero value counts as used but yields no proofs', async () => {
     const VALID_POINT = '021179b095a67380ab3285424b563b7aab9818bd38068e1930641b3dceb364d422';
     server.use(
