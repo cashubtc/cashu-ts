@@ -1064,6 +1064,36 @@ describe('WalletEvents', () => {
       expect(out.map((u) => u.state)).toEqual([CheckStateEnum.UNSPENT, CheckStateEnum.SPENT]);
     });
 
+    it.each([CheckStateEnum.UNSPENT, CheckStateEnum.SPENT])(
+      'polls the same secret on different curves independently (second proof %s)',
+      async (secondState) => {
+        vi.useFakeTimers();
+        mock.getMintInfo.mockReturnValue(nut17([]));
+        const refs = [
+          { id: '00bd033559de27d0', secret: 'shared' },
+          { id: '02' + '11'.repeat(32), secret: 'shared' },
+        ];
+        mock.checkProofsStates.mockResolvedValue(
+          refs.map(({ secret, id }, i) => ({
+            Y: computeY(secret, id),
+            state: i === 0 ? CheckStateEnum.UNSPENT : secondState,
+            witness: null,
+          })),
+        );
+        const seen: string[] = [];
+        const cancel = await events.proofStateUpdates(
+          refs,
+          ({ proof }) => seen.push(proof.id),
+          vi.fn(),
+          { pollMs: 10 },
+        );
+        await vi.advanceTimersByTimeAsync(10);
+        cancel();
+        expect(mock.checkProofsStates).toHaveBeenCalledTimes(2);
+        expect(seen).toEqual(refs.map((p) => p.id));
+      },
+    );
+
     it('polling yields state changes only', async () => {
       vi.useFakeTimers();
       mock.getMintInfo.mockReturnValue(nut17([]));
