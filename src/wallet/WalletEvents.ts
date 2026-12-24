@@ -811,7 +811,8 @@ export class WalletEvents {
           const states = await this.wallet.checkProofsStates(proofs, { signal });
           return states.map((state, i) => ({ ...state, proof: proofs[i] }));
         },
-        key: (p) => p.proof.secret,
+        // Match the subscription filters: the same secret on different curves gives different Ys.
+        key: (p) => p.Y,
         state: (p) => p.state,
       },
       cb,
