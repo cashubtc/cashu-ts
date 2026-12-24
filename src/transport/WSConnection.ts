@@ -225,8 +225,8 @@ export class WSConnection {
       };
     });
 
-    // The executor runs synchronously: if the constructor threw, fail() already cleared the
-    // connection. Don't cache its rejection and block the next connect().
+    // this.ws is unset only if the constructor threw (fail() also drops a stale socket).
+    // Don't cache that rejection and block the next connect().
     if (this.ws) this.connectionPromise = connection;
     return connection;
   }
