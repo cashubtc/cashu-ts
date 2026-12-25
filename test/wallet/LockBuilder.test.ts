@@ -339,7 +339,7 @@ describe('P2PKBuilder.toOptions()', () => {
   it('enforces the combined lock+refund slot limit of 11 (NUT-28)', () => {
     // 12 distinct keys; NUT-28 allows up to 11 slots ([data, ...pubkeys, ...refund]).
     const chars = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c'];
-    const keys = chars.map((c, i) => comp(c as any, i % 2 === 0 ? '02' : '03'));
+    const keys = chars.map((c, i) => comp(c, i % 2 === 0 ? '02' : '03'));
 
     // 8 locks + 3 refunds = 11 slots: allowed.
     expect(() =>

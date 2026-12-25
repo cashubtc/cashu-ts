@@ -176,7 +176,7 @@ describe('selectProofsRGLI, focused unit tests', () => {
       isUnitKeyset: () => true,
     } as any;
 
-    expect(() => selectProofsRGLI(proofs as any, 7, kc, false, true)).toThrow(/took too long/i);
+    expect(() => selectProofsRGLI(proofs, 7, kc, false, true)).toThrow(/took too long/i);
   });
 
   test('throws if keyset fee lookup fails (feeForProof error path)', () => {
@@ -194,7 +194,7 @@ describe('selectProofsRGLI, focused unit tests', () => {
     } as any;
 
     // includeFees=false vs true does not matter here, we fail during fee lookup
-    expect(() => selectProofsRGLI(proofs as any, 5, kc, false, false)).toThrow(
+    expect(() => selectProofsRGLI(proofs, 5, kc, false, false)).toThrow(
       /Could not get fee\. No keyset found/i,
     );
   });

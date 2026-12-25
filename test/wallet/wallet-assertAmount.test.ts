@@ -33,9 +33,7 @@ describe('parseAmount tests', () => {
     expect(() => wallet.parseAmount(false, 'test')).toThrow('Unsupported amount input type');
     expect(() => wallet.parseAmount({}, 'test')).toThrow('Unsupported amount input type');
     expect(() => wallet.parseAmount(null, 'test')).toThrow('Unsupported amount input type');
-    expect(() => wallet.parseAmount(undefined as unknown, 'test')).toThrow(
-      'Unsupported amount input type',
-    );
+    expect(() => wallet.parseAmount(undefined, 'test')).toThrow('Unsupported amount input type');
   });
 
   test('rejects unsafe integer', () => {

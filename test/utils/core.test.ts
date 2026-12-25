@@ -2200,7 +2200,7 @@ describe('getEncodedToken edge cases', () => {
 
 describe('isValidHex', () => {
   test('returns false for non-string input without throwing', async () => {
-    expect(utils.isValidHex(undefined as unknown as string)).toBe(false);
+    expect(utils.isValidHex(undefined)).toBe(false);
     expect(utils.isValidHex(null)).toBe(false);
     expect(utils.isValidHex(1234)).toBe(false);
   });

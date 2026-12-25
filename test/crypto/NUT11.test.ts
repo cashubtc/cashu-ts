@@ -782,7 +782,7 @@ describe('P2BK fixed-vector ECDH tweak', () => {
     };
 
     const [signed] = signP2PKProofs([proof], privKeyBob);
-    expect(isP2PKSpendAuthorised(signed as any)).toBe(true);
+    expect(isP2PKSpendAuthorised(signed)).toBe(true);
     // Also assert witness actually got added
     expect((signed as any).witness?.signatures?.length).toBeGreaterThan(0);
   });
@@ -2539,9 +2539,9 @@ describe('signing edge cases', () => {
 
   test('a witness object with more entries than a string could hold is refused', () => {
     const witness = { signatures: Array.from({ length: 16_385 }, () => 'junk') };
-    expect(() =>
-      signP2PKProof(mkProof(secretStr, witness as Proof['witness']), bytesToHex(PRIVKEY)),
-    ).toThrow('Too many witness signatures: 16385');
+    expect(() => signP2PKProof(mkProof(secretStr, witness), bytesToHex(PRIVKEY))).toThrow(
+      'Too many witness signatures: 16385',
+    );
   });
 
   test('entries that are not signatures do not count towards the signature limit', () => {
@@ -2882,7 +2882,7 @@ describe('SIG_ALL edge cases', () => {
     const tags = [['sigflag', 'SIG_ALL']];
     const s1 = createSecret('HTLC', data, tags);
     const s2 = createSecret('P2PK', data, tags);
-    expect(() => assertSigAllInputs([{ secret: s1 } as any, { secret: s2 } as any])).toThrow(
+    expect(() => assertSigAllInputs([{ secret: s1 }, { secret: s2 }])).toThrow(
       'Proof #2 is not HTLC',
     );
   });
@@ -2890,7 +2890,7 @@ describe('SIG_ALL edge cases', () => {
   test('assertSigAllInputs names the proof that is not SIG_ALL', () => {
     const s1 = createP2PKsecret(PUBKEY, [['sigflag', 'SIG_ALL']]);
     const s2 = createP2PKsecret(PUBKEY, [['sigflag', 'SIG_INPUTS']]);
-    expect(() => assertSigAllInputs([{ secret: s1 } as any, { secret: s2 } as any])).toThrow(
+    expect(() => assertSigAllInputs([{ secret: s1 }, { secret: s2 }])).toThrow(
       'Proof #2 is not SIG_ALL',
     );
   });

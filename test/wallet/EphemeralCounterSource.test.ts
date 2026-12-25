@@ -145,7 +145,7 @@ describe('EphemeralCounterSource', () => {
 
   it('reserve throws on negative count', async () => {
     const src = new EphemeralCounterSource();
-    await expect(src.reserve('k', -1 as unknown as number)).rejects.toThrow(/negative count/);
+    await expect(src.reserve('k', -1)).rejects.toThrow(/negative count/);
   });
 
   it('reserve increments monotonically per keyset', async () => {

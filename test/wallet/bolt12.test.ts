@@ -286,7 +286,7 @@ describe('Mint (BOLT12) – instance methods via customRequest', () => {
         request: 'lno1offer...',
         unit: 'sat',
         amount: 100,
-      } as any),
+      }),
     ).rejects.toThrow('meltQuote.expiry');
   });
 
@@ -394,14 +394,12 @@ describe('Mint (BOLT12) – instance methods', () => {
         request: 'lno1offer...',
         unit: 'sat',
         amount: 100,
-      } as any),
+      }),
     ).toEqual(responses.createMeltQuoteBolt12);
     expect(await mint.checkMintQuoteBolt12('q1')).toEqual(responses.checkMintQuoteBolt12);
     expect(await mint.checkMeltQuoteBolt12('m1')).toEqual(responses.checkMeltQuoteBolt12);
-    expect(await mint.mintBolt12({ quote: 'q1', outputs: [] } as any)).toEqual(
-      responses.mintBolt12,
-    );
-    expect(await mint.meltBolt12({ quote: 'm1', inputs: [], outputs: [] } as any)).toEqual(
+    expect(await mint.mintBolt12({ quote: 'q1', outputs: [] })).toEqual(responses.mintBolt12);
+    expect(await mint.meltBolt12({ quote: 'm1', inputs: [], outputs: [] })).toEqual(
       responses.meltBolt12,
     );
     expect(s1).toHaveBeenCalledWith({ request: 'lno1offer...', unit: 'sat', amount: 100 });
