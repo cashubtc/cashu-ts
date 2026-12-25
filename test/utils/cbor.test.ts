@@ -807,7 +807,7 @@ describe('cbor encoder', () => {
 
   test('throws for bigint exceeding uint64 range', () => {
     const tooBig = 2n ** 64n;
-    expect(() => encodeCBOR(tooBig as any)).toThrow(/BigInt value out of uint64 range/);
+    expect(() => encodeCBOR(tooBig)).toThrow(/BigInt value out of uint64 range/);
   });
 
   test('encodes non-integer numbers as float64 (1.5, NaN, Infinity) and roundtrips', () => {
@@ -879,7 +879,7 @@ describe('cbor encoder', () => {
       return { encode: (_s: string) => ({ length: 4294967296 }) as any };
     };
     try {
-      expect(() => encodeCBOR('x' as any)).toThrow(/String too long to encode/);
+      expect(() => encodeCBOR('x')).toThrow(/String too long to encode/);
     } finally {
       (globalThis as any).TextEncoder = RealTextEncoder;
     }
