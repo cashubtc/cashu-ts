@@ -1,5 +1,36 @@
 # Changelog
 
+## [5.0.0](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.16...v5.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **errors:** stop CallerAbortError extending NetworkError ([#1768](https://github.com/cashubtc/cashu-ts/issues/1768))
+* **payment-request:** send NUT-18 payloads as a serialized token ([#1751](https://github.com/cashubtc/cashu-ts/issues/1751))
+* **wallet:** refuse options a Mint instance would drop ([#1761](https://github.com/cashubtc/cashu-ts/issues/1761))
+
+### Features
+
+* add classifyMintError to tell a mint refusal from no answer ([#1767](https://github.com/cashubtc/cashu-ts/issues/1767)) ([c2645bc](https://github.com/cashubtc/cashu-ts/commit/c2645bcebbba8f798bee8df4522338b2052703a7))
+* export normalizeMintQuoteUpdate for NUT-17 mint quote frames ([#1763](https://github.com/cashubtc/cashu-ts/issues/1763)) ([9208ff1](https://github.com/cashubtc/cashu-ts/commit/9208ff1b77dc0e27f5cda5862bfeb4d9450c9464))
+* **payment-request:** send NUT-18 payloads as a serialized token ([#1751](https://github.com/cashubtc/cashu-ts/issues/1751)) ([b4b51a8](https://github.com/cashubtc/cashu-ts/commit/b4b51a8548c7fbc2b9760ed1c6d2631e23f159ca))
+* **transport:** accept a request limiter per mint instance ([#1759](https://github.com/cashubtc/cashu-ts/issues/1759)) ([15e9b72](https://github.com/cashubtc/cashu-ts/commit/15e9b72450836d7385030880a5c7e40eaef1a722))
+* **transport:** pass response metadata to the limiter release ([#1762](https://github.com/cashubtc/cashu-ts/issues/1762)) ([019fa6c](https://github.com/cashubtc/cashu-ts/commit/019fa6cefd700dff20db92afb64b116a77f8f92c))
+
+
+### Bug Fixes
+
+* **errors:** stop CallerAbortError extending NetworkError ([#1768](https://github.com/cashubtc/cashu-ts/issues/1768)) ([452d339](https://github.com/cashubtc/cashu-ts/commit/452d339e492eb8ad147996e55a1f15c9ac708dae))
+* **events:** track polled proof states by Y instead of secret ([#1777](https://github.com/cashubtc/cashu-ts/issues/1777)) ([2d8b286](https://github.com/cashubtc/cashu-ts/commit/2d8b28687595abdf12cfed4ae9f2d7ca62352ebb))
+* **mint:** null an unusable mint quote updated_at or expiry ([#1764](https://github.com/cashubtc/cashu-ts/issues/1764)) ([dd5bdef](https://github.com/cashubtc/cashu-ts/commit/dd5bdef0d55c404a82ffac461ef0176e35574f12))
+* **mint:** reject a proof state entry outside NUT-07 ([#1781](https://github.com/cashubtc/cashu-ts/issues/1781)) ([dfe81af](https://github.com/cashubtc/cashu-ts/commit/dfe81af754331fba957c7afabe34fa14e77978db))
+* **payment-request:** accept npub nostr targets when encoding creqB ([#1771](https://github.com/cashubtc/cashu-ts/issues/1771)) ([f701a20](https://github.com/cashubtc/cashu-ts/commit/f701a207aaf58cf2d0285dbcc79b4086efc8ebf9))
+* **payment-request:** keep the legacy NUT-18 payload as the default for pre-v3 proofs ([#1765](https://github.com/cashubtc/cashu-ts/issues/1765)) ([5fcded9](https://github.com/cashubtc/cashu-ts/commit/5fcded9f139fbaca8dbd9317656cb1d82d516595))
+* **transport:** allow reconnect after a WebSocket constructor throws ([#1774](https://github.com/cashubtc/cashu-ts/issues/1774)) ([8570093](https://github.com/cashubtc/cashu-ts/commit/85700935e4487c30cb00a46f3d117d476b20b2fc))
+* **transport:** keep the NUT-19 retry window across clock changes ([#1773](https://github.com/cashubtc/cashu-ts/issues/1773)) ([e618d7a](https://github.com/cashubtc/cashu-ts/commit/e618d7aa41ae9a3ec12d9945f48c3d18646557ea))
+* **transport:** stop NUT-19 retries when the cache window expires ([#1769](https://github.com/cashubtc/cashu-ts/issues/1769)) ([f1ed31f](https://github.com/cashubtc/cashu-ts/commit/f1ed31f795cdde90cfaf94e31103a40b72f035d2))
+* **wallet:** refuse options a Mint instance would drop ([#1761](https://github.com/cashubtc/cashu-ts/issues/1761)) ([41bcbb5](https://github.com/cashubtc/cashu-ts/commit/41bcbb5eb34aa629a1d58b08c273186b1ccd9a05))
+
 ## [5.0.0-rc.16](https://github.com/cashubtc/cashu-ts/compare/v5.0.0-rc.15...v5.0.0-rc.16) (2026-12-19)
 
 
