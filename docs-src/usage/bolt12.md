@@ -29,3 +29,14 @@ if (availableAmount.greaterThan(0)) {
   const newProofs = await wallet.completeMint(preview);
 }
 ```
+
+#### Requesting a quote lifetime
+
+An offer normally has no expiry, so the wallet tracks its quote indefinitely. Pass `expirySeconds` to ask the mint for a shorter lifetime; `createMintQuoteBolt11()` and `createMintQuoteOnchain()` take the same option.
+
+```typescript
+const shortLived = await wallet.createMintQuoteBolt12(pubkeyHex, { expirySeconds: 3600 });
+console.log(shortLived.expiry); // Unix timestamp, set by the mint
+```
+
+The request fails locally when the value is above the maximum the mint advertises (`wallet.getMintInfo().maxMintQuoteExpirySeconds('bolt12', 'sat')`), and the mint rejects a lifetime it cannot honor exactly. A mint that predates the option ignores it: a quote that comes back with no expiry is refused, but a bolt11 quote will carry the mint's default lifetime, so read the returned `expiry` before relying on it.

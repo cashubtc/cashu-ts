@@ -1478,6 +1478,7 @@ export class MintInfo {
         params?: unknown;
     };
     get maxArrayLength(): number;
+    maxMintQuoteExpirySeconds(method: string, unit: string): number | undefined;
     // (undocumented)
     get motd(): string | undefined;
     // (undocumented)
@@ -1631,6 +1632,7 @@ export type MintQuoteBaseRequest = {
     amount?: AmountLike;
     description?: string;
     pubkey?: string;
+    expiry_seconds?: number;
 };
 
 // @public
@@ -2874,6 +2876,7 @@ export type SwapMethod = {
         description?: boolean;
         amountless?: boolean;
         confirmations?: number;
+        max_expiry_seconds?: number;
     };
 };
 
@@ -3080,12 +3083,16 @@ export class Wallet {
     }): Promise<TRes>;
     createMintQuoteBolt11(amount: AmountLike, pubkey: string, options?: AbortOptions & {
         description?: string;
+        expirySeconds?: number;
     }): Promise<MintQuoteBolt11Response>;
     createMintQuoteBolt12(pubkey: string, options?: AbortOptions & {
         amount?: AmountLike;
         description?: string;
+        expirySeconds?: number;
     }): Promise<MintQuoteBolt12Response>;
-    createMintQuoteOnchain(pubkey: string, options?: AbortOptions): Promise<MintQuoteOnchainResponse>;
+    createMintQuoteOnchain(pubkey: string, options?: AbortOptions & {
+        expirySeconds?: number;
+    }): Promise<MintQuoteOnchainResponse>;
     createMultiPathMeltQuote(invoice: string, millisatPartialAmount: AmountLike, options?: AbortOptions): Promise<MeltQuoteBolt11Response>;
     createQuoteLockKey(opts?: {
         random?: boolean;

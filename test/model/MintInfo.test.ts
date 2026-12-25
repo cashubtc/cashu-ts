@@ -740,6 +740,34 @@ describe('MintInfo method/unit capability checks', () => {
     expect(info.supportsNut04Description('bolt11', 'sat')).toBe(false);
   });
 
+  it.each([
+    [86400, 86400],
+    [undefined, undefined],
+    [0, undefined],
+    [-1, undefined],
+    [1.5, undefined],
+    ['86400', undefined],
+  ])('maxMintQuoteExpirySeconds reads max_expiry_seconds %s as %s', (advertised, expected) => {
+    const info = new MintInfo({
+      ...MINTINFORESP,
+      nuts: {
+        4: {
+          disabled: false,
+          methods: [
+            {
+              method: 'bolt12',
+              unit: 'sat',
+              options: { max_expiry_seconds: advertised as number | undefined },
+            },
+          ],
+        },
+      },
+    });
+    expect(info.maxMintQuoteExpirySeconds('bolt12', 'sat')).toBe(expected);
+    expect(info.maxMintQuoteExpirySeconds('bolt12', 'usd')).toBeUndefined();
+    expect(info.maxMintQuoteExpirySeconds('bolt11', 'sat')).toBeUndefined();
+  });
+
   it('supportsNut04Description is falsy when NUT-4 info is absent', () => {
     const info = new MintInfo({ ...MINTINFORESP, nuts: {} });
     expect(info.supportsNut04Description('bolt11')).toBeFalsy();

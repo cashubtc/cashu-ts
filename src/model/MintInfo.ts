@@ -657,6 +657,15 @@ export class MintInfo {
   }
 
   /**
+   * Largest `expiry_seconds` the mint advertises for mint quotes of a (method, unit) pair, or
+   * `undefined` when it advertises none (the maximum is then unknown).
+   */
+  maxMintQuoteExpirySeconds(method: string, unit: string): number | undefined {
+    const max: unknown = this.getMintMeltMethod('mint', method, unit)?.options?.max_expiry_seconds;
+    return typeof max === 'number' && Number.isSafeInteger(max) && max > 0 ? max : undefined;
+  }
+
+  /**
    * Lists the method-unit settings the mint advertises for an operation (`'mint'` → NUT-4, `'melt'`
    * → NUT-5), or `[]` when that operation is disabled. Use this to discover what a consumer can
    * mint or melt with; to test a single pair use `supportsMintMeltMethod`, or `getMintMeltMethod`

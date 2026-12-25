@@ -3229,6 +3229,7 @@ class Wallet {
     const rawPubkey = payload.pubkey;
     const normPubkey =
       rawPubkey !== undefined ? normalizeSecpPubkey(rawPubkey as string) : undefined;
+    this.checkMintQuoteExpirySeconds(method, payload.expiry_seconds);
     const body = { ...payload, unit: this._unit, ...(normPubkey ? { pubkey: normPubkey } : {}) };
     const res = await this.mint.createMintQuote<TRes>(method, body, {
       normalize: options?.normalize,
@@ -3236,6 +3237,24 @@ class Wallet {
     });
     assertQuoteUnit(res, this.unit, this._logger);
     return res;
+  }
+
+  /**
+   * Refuses a requested mint quote lifetime that is not a positive integer or exceeds the mint's
+   * advertised maximum. With no maximum advertised the mint decides.
+   */
+  private checkMintQuoteExpirySeconds(method: string, expirySeconds: unknown): void {
+    if (expirySeconds === undefined) return;
+    this.failIf(
+      !Number.isSafeInteger(expirySeconds) || (expirySeconds as number) <= 0,
+      'expirySeconds must be a positive integer',
+    );
+    const max = this.getMintInfo().maxMintQuoteExpirySeconds(method, this._unit);
+    this.failIf(
+      max !== undefined && (expirySeconds as number) > max,
+      'expirySeconds exceeds the maximum the mint accepts',
+      { expirySeconds, max },
+    );
   }
 
   /**
@@ -3279,12 +3298,14 @@ class Wallet {
    * @param amount Amount requesting for mint.
    * @param pubkey Public key to lock the quote to.
    * @param options.description Optional description for the mint quote.
+   * @param options.expirySeconds Requested quote lifetime in seconds. A mint that predates the
+   *   option ignores it, so read the returned `expiry`.
    * @param options.signal Aborts the request.
    */
   async createMintQuoteBolt11(
     amount: AmountLike,
     pubkey: string,
-    options?: AbortOptions & { description?: string },
+    options?: AbortOptions & { description?: string; expirySeconds?: number },
   ): Promise<MintQuoteBolt11Response> {
     this.requireSupport('mint', 'bolt11');
     this.requireMintableKeyset('createMintQuoteBolt11');
@@ -3300,6 +3321,7 @@ class Wallet {
     );
     const normPubkey = normalizeSecpPubkey(pubkey);
     const mintAmount = this.parseAmount(amount, 'createMintQuoteBolt11');
+    this.checkMintQuoteExpirySeconds('bolt11', options?.expirySeconds);
     // Check if mint supports description for bolt11
     if (description) {
       const mintInfo = this.getMintInfo();
@@ -3312,6 +3334,7 @@ class Wallet {
       amount: mintAmount,
       description: description,
       pubkey: normPubkey,
+      expiry_seconds: options?.expirySeconds,
     };
     const res = await this.mint.createMintQuoteBolt11(mintQuotePayload, options);
     assertQuoteUnit(res, this.unit, this._logger);
@@ -3444,13 +3467,15 @@ class Wallet {
    * @param options.amount BOLT12 offer amount requesting for mint. If not specified, the offer will
    *   be amountless.
    * @param options.description Description for the mint quote.
+   * @param options.expirySeconds Requested quote lifetime in seconds. A mint that predates the
+   *   option returns an offer with no expiry, which fails here.
    * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a BOLT12 offer for minting tokens of the
    *   specified amount and unit.
    */
   async createMintQuoteBolt12(
     pubkey: string,
-    options?: AbortOptions & { amount?: AmountLike; description?: string },
+    options?: AbortOptions & { amount?: AmountLike; description?: string; expirySeconds?: number },
   ): Promise<MintQuoteBolt12Response> {
     this.requireSupport('mint', 'bolt12');
     this.requireMintableKeyset('createMintQuoteBolt12');
@@ -3461,6 +3486,7 @@ class Wallet {
     if (options?.description && !mintInfo.supportsNut04Description('bolt12', this._unit)) {
       this.fail('Mint does not support description for bolt12');
     }
+    this.checkMintQuoteExpirySeconds('bolt12', options?.expirySeconds);
 
     const amount =
       options?.amount !== undefined
@@ -3472,6 +3498,7 @@ class Wallet {
       unit: this._unit,
       amount,
       description: options?.description,
+      expiry_seconds: options?.expirySeconds,
     };
 
     const res = await this.mint.createMintQuoteBolt12(mintQuotePayload, {
@@ -3493,21 +3520,24 @@ class Wallet {
    * requested unit.
    *
    * @param pubkey Public key to lock the quote to. Required for onchain minting.
+   * @param options.expirySeconds Requested quote lifetime in seconds; omitted, the quote does not
+   *   expire. A mint that predates the option returns no expiry, which fails here.
    * @param options.signal Aborts the request.
    * @returns The mint will return a mint quote with a Bitcoin address for minting tokens.
    * @experimental Onchain support follows NUT-30 semantics and may change.
    */
   async createMintQuoteOnchain(
     pubkey: string,
-    options?: AbortOptions,
+    options?: AbortOptions & { expirySeconds?: number },
   ): Promise<MintQuoteOnchainResponse> {
     this.requireSupport('mint', 'onchain');
     this.requireMintableKeyset('createMintQuoteOnchain');
     this.failIf(typeof pubkey !== 'string', 'A pubkey is required to lock the mint quote');
     const normPubkey = normalizeSecpPubkey(pubkey);
+    this.checkMintQuoteExpirySeconds('onchain', options?.expirySeconds);
     const res = await this.mint.createMintQuoteOnchain(
-      { unit: this._unit, pubkey: normPubkey },
-      options,
+      { unit: this._unit, pubkey: normPubkey, expiry_seconds: options?.expirySeconds },
+      { signal: options?.signal },
     );
     assertQuoteUnit(res, this.unit, this._logger);
     return res;
