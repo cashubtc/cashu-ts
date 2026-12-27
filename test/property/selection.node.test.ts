@@ -64,6 +64,25 @@ const scenario = keysets.chain((ks) =>
 
 const closeMatch = scenario.map((s) => ({ ...s, exactMatch: false }));
 
+// One denomination dominates the pool, as when a wallet is filled by repeated same-size mints.
+// Fees lean below one unit per proof and targets towards a denomination, where rounding decides.
+const denomination = fc.integer({ min: 0, max: 6 }).map((e) => 2 ** e);
+const skewed = fc
+  .record({
+    fee: fc.oneof(fc.integer({ min: 0, max: 999 }), fc.integer({ min: 0, max: 3000 })),
+    bulk: denomination,
+    count: fc.integer({ min: 20, max: 300 }),
+    others: fc.array(denomination, { maxLength: 4 }),
+    target: fc.oneof({ weight: 3, arbitrary: denomination }, fc.integer({ min: 1, max: 200 })),
+    includeFees: fc.boolean(),
+  })
+  .map((s) => ({
+    keysets: [{ id: '00' + 'ab'.repeat(7), fee: s.fee, active: true }],
+    amounts: [...Array.from({ length: s.count }, () => s.bulk), ...s.others],
+    target: s.target,
+    includeFees: s.includeFees,
+  }));
+
 function netOf(proofs: Proof[], keysets: KeysetSpec[], includeFees: boolean): bigint {
   const fee = new Map(keysets.map((k) => [k.id, BigInt(k.fee)]));
   let gross = 0n;
@@ -144,6 +163,29 @@ describe.each([
           s.exactMatch,
         );
         expect(send.length).toBeGreaterThan(0);
+      }),
+    );
+  });
+
+  // Too large a pool to enumerate subsets: every proof worth more than its fee is the widest cover.
+  it('a close match covers the target in a pool dominated by one denomination', () => {
+    fc.assert(
+      fc.property(skewed, (s) => {
+        const [keyset] = s.keysets;
+        const proofs: Proof[] = s.amounts.map((a, i) => ({
+          id: keyset.id,
+          amount: Amount.from(a),
+          secret: `secret-${i}`,
+          C: '02' + 'cd'.repeat(32),
+        }));
+        const target = BigInt(s.target);
+        const worthSpending = s.includeFees
+          ? proofs.filter((p) => p.amount.toBigInt() * 1000n > BigInt(keyset.fee))
+          : proofs;
+        fc.pre(netOf(worthSpending, s.keysets, s.includeFees) >= target);
+        const { send } = select(proofs, s.target, keyChainOf(s.keysets), s.includeFees, false);
+        expect(send.length).toBeGreaterThan(0);
+        expect(netOf(send, s.keysets, s.includeFees) >= target).toBe(true);
       }),
     );
   });
