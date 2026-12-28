@@ -269,7 +269,14 @@ export function selectProofsRGLI(
       // Exact match can only replace larger to close on the target
       // Close match can replace larger or smaller as needed, but will
       // not replace larger unless it closes on the target
-      const qIndex = binarySearchIndex(others, target, exactMatch);
+      let qIndex = binarySearchIndex(others, target, exactMatch);
+      // exFee can overstate a proof's net by a unit, so a close match checks the real
+      // net and takes the next proof up when the first would leave the set short
+      if (!exactMatch && qIndex !== null) {
+        const objQ = others[qIndex];
+        const netSumQ = sumExFees(tempAmount + objQ.amountBig, tempFeePPK + objQ.ppkfee);
+        if (netSumQ < targetAmountBig) qIndex = binarySearchIndex(others, target + 1n, false);
+      }
       if (qIndex !== null) {
         const objQ = others[qIndex];
         if (!exactMatch || objQ.exFee > objP.exFee) {
