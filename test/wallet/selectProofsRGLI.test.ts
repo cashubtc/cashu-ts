@@ -86,6 +86,26 @@ describe('selectProofsRGLI, focused unit tests', () => {
     expect(sumProofs(res.send).toNumber()).toBeGreaterThanOrEqual(9); // 8 + 1 sat fee
   });
 
+  test('close match with fractional fees keeps covering the target after a swap (repeated unseeded runs)', () => {
+    // At 100ppk a 64 nets 63 and covers a target of 32, but the 32 nets 31 alone,
+    // so swapping it in for a 64 would leave the selection short.
+    const proofs: Proof[] = [
+      ...Array.from({ length: 312 }, (_, i) => ({
+        id: 'A',
+        amount: Amount.from(64),
+        secret: `s${i}`,
+        C: `C${i}`,
+      })),
+      { id: 'A', amount: Amount.from(32), secret: 'small', C: 'Csmall' },
+    ];
+    const kc = keychainStub({ A: 100 });
+
+    for (let run = 0; run < 20; run++) {
+      const res = selectProofsRGLI(proofs, 32, kc, true, false);
+      expect(res.send.map((p) => p.amount.toNumber())).toEqual([64]);
+    }
+  });
+
   test('accepts AmountLike target amount', () => {
     const proofs: Proof[] = [
       { id: 'A', amount: Amount.from(3), secret: 's1', C: 'C1' },
