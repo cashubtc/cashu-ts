@@ -6,6 +6,7 @@ import {
   blindMessage,
   createBlindSignature,
   createNewMintKeys,
+  hashToCurveBls,
   serializeMintKeys,
   deserializeMintKeys,
   verifyUnblindedSignature,
@@ -118,12 +119,23 @@ describe('v3 (BLS) mint keys', () => {
 });
 
 describe('verifyUnblindedSignature: BLS scalar guards', () => {
+  const secret = new TextEncoder().encode('scalar width');
+  const proof = { id: `02${'ab'.repeat(32)}`, secret, C: hashToCurveBls(secret) };
+
+  test('accepts scalar one encoded in 32 bytes', () => {
+    const key = new Uint8Array(32);
+    key[31] = 1;
+    expect(verifyUnblindedSignature(proof, key)).toBe(true);
+  });
+
+  test.each([31, 33])('rejects scalar one encoded in %i bytes', (length) => {
+    const key = new Uint8Array(length);
+    // Keep the scalar in range so only the encoding length is invalid.
+    key[length - 1] = 1;
+    expect(() => verifyUnblindedSignature(proof, key)).toThrow(/Fr\*/);
+  });
+
   test('rejects a mint scalar outside Fr*', () => {
-    const proof = {
-      id: `02${'ab'.repeat(32)}`,
-      secret: `02${'cd'.repeat(32)}`,
-      C: null,
-    } as any;
     // Wrong width, zero, and >= the Fr order are all outside the scalar field.
     expect(() => verifyUnblindedSignature(proof, new Uint8Array(31))).toThrow(/Fr\*/);
     expect(() => verifyUnblindedSignature(proof, new Uint8Array(32))).toThrow(/Fr\*/);
