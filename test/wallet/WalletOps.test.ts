@@ -451,7 +451,7 @@ describe('WalletOps builders', () => {
       const v3 = `02${'ab'.repeat(32)}`;
       // Without kv an unlocked request takes pre-v3 proofs only (NUT-18).
       const unlocked = new PaymentRequest({ amount: 100, unit: 'sat' });
-      expect(() => ops.sendToRequest(unlocked, proofs).keyset(v3)).toThrow(/newer than/);
+      expect(() => ops.sendToRequest(unlocked, proofs).keyset(v3)).toThrow(/is newer/);
       // A held proof above kv cannot be forwarded, so the send is pinned to a swap.
       await ops.sendToRequest(unlocked, [...proofs, { ...proofs[0], id: v3 }]).run();
       expect(wallet.send.mock.calls[0][2]?.keysetId).toBe(wallet.keysetId);
@@ -477,8 +477,21 @@ describe('WalletOps builders', () => {
         ).resolves.toMatchObject({ keep: [newer] });
       }
 
+      // A wallet on a newer keyset cannot swap for the request, but can still forward held
+      // proofs or swap on an older keyset.
       wallet.keysetId = v3;
-      expect(() => ops.sendToRequest(unlocked, proofs)).toThrow(/keyset versions up to 1/);
+      vi.clearAllMocks();
+      await expect(ops.sendToRequest(unlocked, proofs).run()).rejects.toThrow(
+        /keyset versions up to 1/,
+      );
+      await expect(ops.sendToRequest(unlocked, proofs).prepare()).rejects.toThrow(
+        /keyset versions up to 1/,
+      );
+      expect(wallet.send).not.toHaveBeenCalled();
+      await ops.sendToRequest(unlocked, proofs).keyset('00bd033559de27d0').run();
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe('00bd033559de27d0');
+      await ops.sendToRequest(unlocked, proofs).offlineExactOnly().run();
+      expect(wallet.sendOffline).toHaveBeenCalledTimes(1);
       const capped = new PaymentRequest({
         amount: 100,
         unit: 'sat',

@@ -1195,7 +1195,11 @@ export class PaymentRequestBuilder {
    * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
    */
   keysetVersion(version: number): this {
-    this._keysetVersion = readKeysetVersion(version);
+    const kv = readKeysetVersion(version);
+    if (kv === undefined) {
+      throw new CTSError('invalid payment request: kv must be an integer from 0 to 255');
+    }
+    this._keysetVersion = kv;
     return this;
   }
 

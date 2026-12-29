@@ -1784,7 +1784,11 @@ describe('NUT-18 keyset version (kv)', () => {
     const nutroot = { receiverKey: '02' + 'ab'.repeat(32) };
     expect(builder().nutroot(nutroot).build().toRawRequest()).not.toHaveProperty('kv');
     expect(builder().nutroot(nutroot).keysetVersion(3).build().toRawRequest().kv).toBe(3);
-    expect(() => builder().keysetVersion(256)).toThrow('kv must be an integer from 0 to 255');
+    for (const bad of [256, null, undefined]) {
+      expect(() => builder().keysetVersion(bad as number)).toThrow(
+        'kv must be an integer from 0 to 255',
+      );
+    }
   });
 
   test('a request without kv accepts pre-v3 proofs only, and null reads as absent', () => {

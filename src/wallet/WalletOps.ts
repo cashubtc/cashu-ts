@@ -113,18 +113,15 @@ export class WalletOps {
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
     const maxKeysetVersion = pr.maxKeysetVersion;
+    const tooNew = keysetVersionOf(wallet.keysetId) > maxKeysetVersion;
     // A locked request is tied to this wallet's keyset. An unlocked one may forward held proofs,
     // unless one is from a keyset the payee does not accept: then it swaps.
     const send = (family?: LockFamily) => {
-      // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
-      if (keysetVersionOf(wallet.keysetId) > maxKeysetVersion) {
-        throw new CTSError(
-          `the payee accepts keyset versions up to ${maxKeysetVersion}; this wallet's keyset is newer`,
-        );
-      }
       const builder = new SendBuilder(wallet, base.add(fee), proofs);
       requestTerms.set(builder, { lockFamily: family, maxKeysetVersion });
-      if (family || proofs.some((p) => keysetVersionOf(p.id) > maxKeysetVersion)) {
+      // A wallet keyset above `kv` is refused here for a lock, and at run() for an unlocked send,
+      // which can still forward held proofs or swap on an older keyset.
+      if (family || (!tooNew && proofs.some((p) => keysetVersionOf(p.id) > maxKeysetVersion))) {
         builder.keyset(wallet.keysetId);
       }
       return builder.includeFees(true);
@@ -366,6 +363,19 @@ export class SendBuilder {
   }
 
   /**
+   * Throws if a swap for a payment request would mint on a keyset above its `kv` (NUT-18).
+   */
+  private assertRequestKeyset(): void {
+    const max = requestTerms.get(this)?.maxKeysetVersion;
+    const id = this.config.keysetId ?? this.wallet.keysetId;
+    if (max !== undefined && keysetVersionOf(id) > max) {
+      throw new CTSError(
+        `the payee accepts keyset versions up to ${max}; this wallet's keyset is newer: pick an older one with keyset(), or forward held proofs with an offline mode`,
+      );
+    }
+  }
+
+  /**
    * Throws if an offline selection for a payment request holds a proof above its `kv` (NUT-18).
    */
   private withinRequestKeysetVersion<T extends { send: Array<{ id: string }> }>(result: T): T {
@@ -408,8 +418,11 @@ export class SendBuilder {
         `keyset ${id} is not in the family this payment request was negotiated for`,
       );
     }
+    // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
     if (terms && keysetVersionOf(id) > terms.maxKeysetVersion) {
-      throw new CTSError(`keyset ${id} is newer than the payment request's payee accepts`);
+      throw new CTSError(
+        `the payee accepts keyset versions up to ${terms.maxKeysetVersion}; keyset ${id} is newer`,
+      );
     }
     this.config.keysetId = id;
     return this;
@@ -512,6 +525,7 @@ export class SendBuilder {
       );
     }
 
+    this.assertRequestKeyset();
     // Construct an OutputConfig using default send if no customizations
     const outputConfig: OutputConfig = {
       send: this.sendOT ?? this.wallet.defaultOutputType(),
@@ -576,6 +590,7 @@ export class SendBuilder {
       );
     }
 
+    this.assertRequestKeyset();
     // Construct an OutputConfig using default send if no customizations
     const outputConfig: OutputConfig = {
       send: this.sendOT ?? this.wallet.defaultOutputType(),
