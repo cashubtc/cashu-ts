@@ -58,9 +58,11 @@ await fetch(post.target, {
 });
 ```
 
-NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read. A request cannot say which forms its payee reads, so for now `encodePayload` writes the legacy form for pre-v3 proofs and the token form for v3 proofs, which travel only in a token. The default may change in a later release.
+NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read.
 
-Pass `format` to choose. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
+A request says what its payee reads with its keyset version (`kv`), the highest keyset ID version byte the payee accepts proofs from: `2` is v3. `pr.maxKeysetVersion` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
+
+Pass `format` to override the form. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
 
 ```typescript
 const tokenBody = pr.encodePayload(wallet.mint.mintUrl, proofsToSend, { format: 'token' });
@@ -96,6 +98,8 @@ const request = PaymentRequest.builder()
 request.toEncodedCreqA(); // 'creqA…'  (CBOR)
 request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 ```
+
+The builder writes `kv: 2`, as cashu-ts reads v3 proofs and the token payload; a request with a `nutroot` option already implies it and carries no `kv`. Call `.keysetVersion(1)` for a payee that takes pre-v3 proofs only, eg when another system settles the payment. `new PaymentRequest({...})` writes `kv` only when given `keysetVersion`.
 
 `lock()` takes semantic `CashuLockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
 

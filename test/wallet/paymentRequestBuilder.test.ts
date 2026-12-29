@@ -52,9 +52,9 @@ describe('PaymentRequestBuilder', () => {
     expect(decoded.supportedMethods?.[1].fee?.equals(50)).toBeTruthy();
   });
 
-  test('empty builder produces an empty request', () => {
+  test('empty builder produces a request with only its keyset version', () => {
     const pr = new PaymentRequestBuilder().build();
-    expect(pr.toRawRequest()).toEqual({});
+    expect(pr.toRawRequest()).toEqual({ kv: 2 });
   });
 
   test('amount() sets amount and unit together; unit() alone works for amountless', () => {

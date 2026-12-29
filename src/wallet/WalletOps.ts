@@ -8,7 +8,7 @@ import {
   type CashuLockOptions,
 } from '../model/lock';
 import { type OutputDataLike, type OutputDataFactory } from '../model/OutputData';
-import type { PaymentRequest } from '../model/PaymentRequest';
+import { keysetVersionOf, type PaymentRequest } from '../model/PaymentRequest';
 import {
   type MeltQuoteBolt11Response,
   type MeltQuoteBolt12Response,
@@ -64,7 +64,8 @@ export class WalletOps {
    * @remarks
    * Enforces the payer-side MUSTs: strict mint list, unit rule, NUT-05 melt-method support
    * (resolved from this wallet's MintInfo), the applicable per-method fee (`mf`), the request's
-   * `nut10` lock, and net-of-input-fees selection (`includeFees(true)`). Requires a loaded mint.
+   * keyset version (`kv`) and lock, and net-of-input-fees selection (`includeFees(true)`). Requires
+   * a loaded mint.
    * @param pr - The decoded payment request.
    * @param proofs - Proofs to select from.
    * @param amount - Payer-chosen amount for amountless requests; forbidden when the request sets
@@ -111,11 +112,21 @@ export class WalletOps {
       }
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
-    // An unlocked request may use any keyset; a locked one is tied to this wallet's keyset.
+    const maxKeysetVersion = pr.maxKeysetVersion;
+    // A locked request is tied to this wallet's keyset. An unlocked one may forward held proofs,
+    // unless one is from a keyset the payee does not accept: then it swaps.
     const send = (family?: LockFamily) => {
+      // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
+      if (keysetVersionOf(wallet.keysetId) > maxKeysetVersion) {
+        throw new CTSError(
+          `the payee accepts keyset versions up to ${maxKeysetVersion}; this wallet's keyset is newer`,
+        );
+      }
       const builder = new SendBuilder(wallet, base.add(fee), proofs);
-      requestTerms.set(builder, { lockFamily: family });
-      if (family) builder.keyset(wallet.keysetId);
+      requestTerms.set(builder, { lockFamily: family, maxKeysetVersion });
+      if (family || proofs.some((p) => keysetVersionOf(p.id) > maxKeysetVersion)) {
+        builder.keyset(wallet.keysetId);
+      }
       return builder.includeFees(true);
     };
     const nutroot = pr.toNutrootOptions();
@@ -177,7 +188,10 @@ export class WalletOps {
 }
 
 // Terms a NUT-18 payment request fixed on its builder; set by `sendToRequest` only.
-const requestTerms = new WeakMap<SendBuilder, { lockFamily?: LockFamily }>();
+const requestTerms = new WeakMap<
+  SendBuilder,
+  { lockFamily?: LockFamily; maxKeysetVersion: number }
+>();
 
 /**
  * The `requireDleq` flag of an offline send, from its options object or the v4 bare boolean.
@@ -374,11 +388,15 @@ export class SendBuilder {
    */
   keyset(id: string) {
     // The lock encoding was negotiated for one family (NUT-18); the other would re-encode it.
-    const family = requestTerms.get(this)?.lockFamily;
+    const terms = requestTerms.get(this);
+    const family = terms?.lockFamily;
     if (family && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
       throw new CTSError(
         `keyset ${id} is not in the family this payment request was negotiated for`,
       );
+    }
+    if (terms && keysetVersionOf(id) > terms.maxKeysetVersion) {
+      throw new CTSError(`keyset ${id} is newer than the payment request's payee accepts`);
     }
     this.config.keysetId = id;
     return this;

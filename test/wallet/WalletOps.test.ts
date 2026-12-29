@@ -441,10 +441,35 @@ describe('WalletOps builders', () => {
         /family/,
       );
       expect(() => ops.sendToRequest(locked, proofs).keyset('00bd033559de27d0')).not.toThrow();
-      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat' });
+      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersion: 2 });
       expect(() =>
         ops.sendToRequest(unlocked, proofs).keyset(`02${'ab'.repeat(32)}`),
       ).not.toThrow();
+    });
+
+    it('keeps to the keyset version the payee accepts', async () => {
+      const v3 = `02${'ab'.repeat(32)}`;
+      // Without kv an unlocked request takes pre-v3 proofs only (NUT-18).
+      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat' });
+      expect(() => ops.sendToRequest(unlocked, proofs).keyset(v3)).toThrow(/newer than/);
+      // A held proof above kv cannot be forwarded, so the send is pinned to a swap.
+      await ops.sendToRequest(unlocked, [...proofs, { ...proofs[0], id: v3 }]).run();
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe(wallet.keysetId);
+      await ops.sendToRequest(unlocked, proofs).run();
+      expect(wallet.send.mock.calls[1][2]?.keysetId).toBeUndefined();
+
+      wallet.keysetId = v3;
+      expect(() => ops.sendToRequest(unlocked, proofs)).toThrow(/keyset versions up to 1/);
+      const capped = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        keysetVersion: 1,
+        nutroot: {
+          receiverKey: '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
+        },
+      });
+      expect(() => ops.sendToRequest(capped, proofs)).toThrow(/keyset versions up to 1/);
+      wallet.keysetId = '00ad268c4d1f5826';
     });
 
     it('follows the option for its keyset when the other is one it cannot read', async () => {
@@ -463,7 +488,9 @@ describe('WalletOps builders', () => {
       await ops.sendToRequest(mixed, proofs).run();
       expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
       // An unlocked request sends unlocked from a v3 keyset too.
-      await ops.sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat' }), proofs).run();
+      await ops
+        .sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat', keysetVersion: 2 }), proofs)
+        .run();
       expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
       wallet.keysetId = '00ad268c4d1f5826';
     });

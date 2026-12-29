@@ -1,6 +1,7 @@
 import { equalBytes } from '@noble/curves/utils.js';
 
 import { normalizeSecpPubkey } from '../crypto/curve_secp';
+import { isLegacyKeysetId } from '../crypto/curves';
 import { getTag, getTagInt, getTagScalar } from '../crypto/NUT10';
 import type { P2PKOptions, P2PKTag } from '../crypto/NUT11';
 import { isP2PKKnownTagKey, p2pkOptionsToPRNut10, parseP2PKSecret } from '../crypto/NUT11';
@@ -90,6 +91,30 @@ function readSupportedMethods(
     const { mn, mf } = m as { mn: string; mf?: AmountLike | null };
     return { method: mn, fee: mf ?? undefined };
   });
+}
+
+/**
+ * Reads a wire `kv`, with `null` read as absent.
+ *
+ * @throws If `kv` is not an integer from 0 to 255.
+ */
+function readKeysetVersion(kv: unknown): number | undefined {
+  if (kv === undefined || kv === null) return undefined;
+  const version = typeof kv === 'bigint' ? Number(kv) : kv;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 255) {
+    throw new CTSError('invalid payment request: kv must be an integer from 0 to 255');
+  }
+  return version;
+}
+
+/**
+ * The version byte of a keyset id (NUT-02); `0` for a base64 id, which predates the byte.
+ *
+ * @internal
+ */
+export function keysetVersionOf(keysetId: string): number {
+  if (isLegacyKeysetId(keysetId)) return 0;
+  return Number.parseInt(keysetId.slice(0, 2), 16) || 0;
 }
 
 function readText(v: unknown, field: string): string | undefined {
@@ -344,6 +369,10 @@ export function decodePaymentPayload(
   };
 }
 
+// NUT-02 keyset ID version bytes: v2 is the newest pre-v3 version.
+const V2_KEYSET_VERSION = 1;
+const V3_KEYSET_VERSION = 2;
+
 // Copies so callers and requests never share mutable state.
 const copyTags = (tags: string[][]): string[][] => tags.map((t) => [...t]);
 const copyTransport = (t: PaymentRequestTransport): PaymentRequestTransport => ({
@@ -377,6 +406,7 @@ export type PaymentRequestOptions = {
   mintsPreferred?: boolean;
   supportedMethods?: Array<{ method: string; fee?: AmountLike }>;
   nutroot?: NutrootRequestOption;
+  keysetVersion?: number;
 };
 
 export class PaymentRequest {
@@ -394,6 +424,13 @@ export class PaymentRequest {
    * @experimental NUT-18's nutroot option is not yet final; may change in a minor release.
    */
   public nutroot?: NutrootRequestOption;
+  /**
+   * The request's `kv` as written; read {@link PaymentRequest.maxKeysetVersion} for the value in
+   * force.
+   *
+   * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
+   */
+  public keysetVersion?: number;
 
   constructor(options: PaymentRequestOptions = {}) {
     // v4 took positional arguments; reading them as options would build an empty request.
@@ -408,6 +445,7 @@ export class PaymentRequest {
     }
     this.id = options.id;
     this.nutroot = options.nutroot;
+    this.keysetVersion = readKeysetVersion(options.keysetVersion);
     this.unit = options.unit;
     // An empty list means no list: a strict empty one would refuse every payment.
     this.mints = options.mints?.length ? options.mints : undefined;
@@ -424,6 +462,18 @@ export class PaymentRequest {
       : undefined;
     this.singleUse = normalizePaymentRequestFlag(options.singleUse, 's');
     this.mintsPreferred = normalizePaymentRequestFlag(options.mintsPreferred, 'mp');
+  }
+
+  /**
+   * The highest keyset ID version byte (NUT-02) the payee accepts proofs from: `2` is v3.
+   *
+   * @remarks
+   * NUT-18: without `kv` it is `2` for a request that sets `nutroot` and `1` otherwise. At `2` or
+   * higher the payee reads the token payload; below, only the legacy one.
+   * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
+   */
+  get maxKeysetVersion(): number {
+    return this.keysetVersion ?? (this.nutroot ? V3_KEYSET_VERSION : V2_KEYSET_VERSION);
   }
 
   /**
@@ -527,17 +577,18 @@ export class PaymentRequest {
    * Serializes the default NUT-18 payment payload for this request.
    *
    * @remarks
-   * By default v3 proofs travel in the token form (`{ id, token }`, a V4 token) and pre-v3 proofs
-   * in the legacy proofs form, which payees on older releases still need. The default may change in
-   * a later release; `format` picks one now. Proofs must come from `mint` and net the request after
-   * fees: `wallet.ops.sendToRequest` produces both.
+   * The form follows the request's {@link PaymentRequest.maxKeysetVersion | keyset version}: the
+   * token form (`{ id, token }`, a V4 token) at `2` or higher, the legacy proofs form below, which
+   * is all such a payee reads. `format` overrides it. Proofs must come from `mint` and net the
+   * request after fees: `wallet.ops.sendToRequest` produces both.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
    * @param opts.format - `'token'` or `'legacy'`, overriding the default.
    * @throws If the request has a strict mint list and `mint` is not in it, `proofs` is empty or
-   *   over the cap, or `'legacy'` is asked for with v3 proofs or short keyset ids.
+   *   over the cap, a proof's keyset version is above the request's, or the legacy form is used
+   *   with v3 proofs or short keyset ids.
    */
   encodePayload(
     mint: string,
@@ -551,9 +602,16 @@ export class PaymentRequest {
       throw new CTSError("mint is not in the request's strict mint list");
     }
     checkPayloadProofCount(proofs.length);
-    // Payees on older releases read only the legacy form, so use it wherever it can carry the proofs.
-    const needsToken = proofs.some((p) => isBlsProof(p) || isShortKeysetId(p.id));
-    const format = opts?.format ?? (needsToken ? 'token' : 'legacy');
+    // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
+    const max = this.maxKeysetVersion;
+    const over = proofs.findIndex((p) => keysetVersionOf(p.id) > max);
+    if (over !== -1) {
+      throw new CTSError(
+        `proof at index ${over} is from a newer keyset version than the payee accepts (${max})`,
+      );
+    }
+    // NUT-18: below keyset version 2 the payee reads only the legacy payload.
+    const format = opts?.format ?? (max >= V3_KEYSET_VERSION ? 'token' : 'legacy');
     const unit = this.unit ?? opts?.unit ?? 'sat';
     if (format === 'legacy') {
       return encodePayloadLegacy(this.id, mint, unit, proofs, opts?.memo);
@@ -626,6 +684,9 @@ export class PaymentRequest {
         ...(this.nut10.tags?.length && { t: copyTags(this.nut10.tags) }),
       };
     }
+    if (this.keysetVersion !== undefined) {
+      rawRequest.kv = this.keysetVersion;
+    }
     if (this.nutroot) {
       rawRequest.nutroot = {
         k: this.nutroot.receiverKey,
@@ -681,6 +742,7 @@ export class PaymentRequest {
           }
         : undefined,
       nutroot: this.nutroot,
+      keysetVersion: this.keysetVersion,
     };
 
     const tlvBytes = encodeTLV(tlvRequest);
@@ -834,6 +896,7 @@ export class PaymentRequest {
       nut10,
       mintsPreferred: raw.mp as boolean | undefined,
       supportedMethods,
+      keysetVersion: readKeysetVersion(raw.kv),
     });
   }
 
@@ -870,6 +933,7 @@ export class PaymentRequest {
         mintsPreferred: decoded.mintsPreferred,
         supportedMethods: decoded.supportedMethods,
         nutroot: decoded.nutroot,
+        keysetVersion: decoded.keysetVersion,
       });
     }
 
@@ -919,6 +983,7 @@ export class PaymentRequestBuilder {
   private _transports: PaymentRequestTransport[] = [];
   private _nut10?: NUT10Option;
   private _nutroot?: NutrootRequestOption;
+  private _keysetVersion?: number;
   private _methods: Array<{ method: string; fee?: AmountLike }> = [];
 
   /**
@@ -1121,6 +1186,20 @@ export class PaymentRequestBuilder {
   }
 
   /**
+   * Sets `kv`, the highest keyset ID version byte the payee accepts proofs from (default `2`, v3).
+   *
+   * @remarks
+   * The default suits a cashu-ts payee, which reads v3 proofs and the token payload. Lower it for a
+   * payee that does not, eg `1` when another system settles the payment.
+   * @throws If the version is not an integer from 0 to 255.
+   * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
+   */
+  keysetVersion(version: number): this {
+    this._keysetVersion = readKeysetVersion(version);
+    return this;
+  }
+
+  /**
    * Validates cross-field state and constructs the {@link PaymentRequest}.
    *
    * @throws If `mintsPreferred` is set without mints (NUT-18 ignores `mp` without `m`), a supported
@@ -1156,6 +1235,8 @@ export class PaymentRequestBuilder {
       mintsPreferred: this._mintsPreferred,
       supportedMethods: this._methods.length ? this._methods : undefined,
       nutroot: this._nutroot && copyNutroot(this._nutroot),
+      // A nutroot option already says v3 (NUT-18), so the default is written only without one.
+      keysetVersion: this._keysetVersion ?? (this._nutroot ? undefined : V3_KEYSET_VERSION),
     });
   }
 }
