@@ -366,6 +366,19 @@ export class SendBuilder {
   }
 
   /**
+   * Throws if an offline selection for a payment request holds a proof above its `kv` (NUT-18).
+   */
+  private withinRequestKeysetVersion<T extends { send: Array<{ id: string }> }>(result: T): T {
+    const max = requestTerms.get(this)?.maxKeysetVersion;
+    if (max !== undefined && result.send.some((p) => keysetVersionOf(p.id) > max)) {
+      throw new CTSError(
+        'offline selection holds a proof from a newer keyset than the payee accepts; use an online swap',
+      );
+    }
+    return result;
+  }
+
+  /**
    * Make the sender cover the receiver’s future spend fee.
    *
    * @param on When true, include fees in the sent amount. Default true if called.
@@ -536,11 +549,13 @@ export class SendBuilder {
       if (this.config.privkey) {
         this.proofs = this.wallet.signP2PKProofs(this.proofs, this.config.privkey);
       }
-      return this.wallet.sendOffline(this.amount, this.proofs, {
-        includeFees: this.config.includeFees,
-        exactMatch: true,
-        requireDleq: this.offlineExact.requireDleq,
-      });
+      return this.withinRequestKeysetVersion(
+        this.wallet.sendOffline(this.amount, this.proofs, {
+          includeFees: this.config.includeFees,
+          exactMatch: true,
+          requireDleq: this.offlineExact.requireDleq,
+        }),
+      );
     }
 
     // Offline close match, may overshoot
@@ -552,11 +567,13 @@ export class SendBuilder {
       if (this.config.privkey) {
         this.proofs = this.wallet.signP2PKProofs(this.proofs, this.config.privkey);
       }
-      return this.wallet.sendOffline(this.amount, this.proofs, {
-        includeFees: this.config.includeFees,
-        exactMatch: false,
-        requireDleq: this.offlineClose.requireDleq,
-      });
+      return this.withinRequestKeysetVersion(
+        this.wallet.sendOffline(this.amount, this.proofs, {
+          includeFees: this.config.includeFees,
+          exactMatch: false,
+          requireDleq: this.offlineClose.requireDleq,
+        }),
+      );
     }
 
     // Construct an OutputConfig using default send if no customizations

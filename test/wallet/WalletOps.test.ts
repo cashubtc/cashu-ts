@@ -458,6 +458,25 @@ describe('WalletOps builders', () => {
       await ops.sendToRequest(unlocked, proofs).run();
       expect(wallet.send.mock.calls[1][2]?.keysetId).toBeUndefined();
 
+      // An offline selection never swaps, so a proof above kv in it is refused.
+      const newer = { ...proofs[0], id: v3 };
+      for (const mode of ['offlineExactOnly', 'offlineCloseMatch'] as const) {
+        wallet.sendOffline.mockReturnValueOnce({ keep: [], send: [newer] });
+        await expect(
+          ops
+            .sendToRequest(unlocked, [...proofs, newer])
+            [mode]()
+            .run(),
+        ).rejects.toThrow(/offline selection holds a proof from a newer keyset/);
+        wallet.sendOffline.mockReturnValueOnce({ keep: [newer], send: proofs });
+        await expect(
+          ops
+            .sendToRequest(unlocked, [...proofs, newer])
+            [mode]()
+            .run(),
+        ).resolves.toMatchObject({ keep: [newer] });
+      }
+
       wallet.keysetId = v3;
       expect(() => ops.sendToRequest(unlocked, proofs)).toThrow(/keyset versions up to 1/);
       const capped = new PaymentRequest({
