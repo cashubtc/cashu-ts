@@ -1,5 +1,6 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { describe, expect, test } from 'vitest';
+import { HDKey } from '@scure/bip32';
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   BLS_FR_ORDER,
@@ -12,6 +13,7 @@ import {
   verifyUnblindedSignature,
   type SerializedMintKeys,
 } from '../../src/crypto';
+import { CTSError } from '../../src/model/Errors';
 import { hexToNumber } from '../../src/utils';
 import { PUBKEYS, TEST_PRIV_KEY_PUBS } from '../consts';
 
@@ -42,6 +44,22 @@ describe('new mint keys', () => {
     const serializedRandom = serializeMintKeys(randomkeys.pubKeys);
     expect(serializedRandom).not.toEqual(PUBKEYS);
     expect(serializedRandom).toHaveProperty('288230376151711744');
+  });
+
+  test.each([
+    { versionByte: 1, path: "m/0'/0'/0'/0" },
+    { versionByte: 2, path: "m/0'/0'/0'/0'/0'" },
+  ])('reports the missing private key at $path', ({ versionByte, path }) => {
+    const seed = new Uint8Array(32);
+    const publicOnly = HDKey.fromMasterSeed(seed).wipePrivateData();
+    const derive = vi.spyOn(HDKey.prototype, 'derive').mockReturnValueOnce(publicOnly);
+    try {
+      expect(() => createNewMintKeys(1, seed, { versionByte })).toThrow(
+        new CTSError(`Could not derive Private key from: ${path}`),
+      );
+    } finally {
+      derive.mockRestore();
+    }
   });
 
   test('rejects an out-of-range or non-integer pow2height before generating keys', () => {
