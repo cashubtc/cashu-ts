@@ -981,7 +981,7 @@ export class KeyChain {
     static fromCache(mint: string | Mint, unit: string, cache: KeyChainCache, logger?: Logger): KeyChain;
     getAllKeys(): MintKeys[];
     getAllKeysetIds(): string[];
-    getCheapestKeyset(): Keyset;
+    getCheapestKeyset(maxVersionByte?: number): Keyset;
     getKeyset(id?: string): Keyset;
     getKeysets(): Keyset[];
     hasKeyset(id?: string): boolean;
@@ -2122,6 +2122,8 @@ class PaymentRequest_2 {
     id?: string;
     includesMint(mintUrl: string): boolean;
     get isMintListStrict(): boolean | undefined;
+    keysetVersionByte?: number;
+    get maxKeysetVersionByte(): number;
     // (undocumented)
     mints?: string[];
     // (undocumented)
@@ -2159,6 +2161,7 @@ export class PaymentRequestBuilder {
     build(): PaymentRequest_2;
     description(description: string): this;
     id(id: string): this;
+    keysetVersionByte(version: number): this;
     lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: {
         only?: LockFamily;
     }): this;
@@ -2186,6 +2189,7 @@ export type PaymentRequestOptions = {
         fee?: AmountLike;
     }>;
     nutroot?: NutrootRequestOption;
+    keysetVersionByte?: number;
 };
 
 // @public
@@ -2350,6 +2354,7 @@ export type RawPaymentRequest = {
     t?: RawTransport[];
     nut10?: RawNUT10Option;
     nutroot?: RawNutrootOption;
+    kv?: number;
 };
 
 // @public (undocumented)

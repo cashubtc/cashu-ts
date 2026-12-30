@@ -60,7 +60,11 @@ import {
 import { MintInfo } from '../model/MintInfo';
 import { OutputData, outputsForWire, type OutputDataLike } from '../model/OutputData';
 import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/OutputDataCreator';
-import { type PaymentRequest, decodePaymentPayload } from '../model/PaymentRequest';
+import {
+  type PaymentRequest,
+  decodePaymentPayload,
+  keysetVersionByteOf,
+} from '../model/PaymentRequest';
 import type {
   GetInfoResponse,
   MeltRequest,
@@ -2315,6 +2319,12 @@ class Wallet {
     }
     this.assertProofsInWalletUnit(proofs);
     this.assertNoDuplicateProofs(proofs);
+    // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
+    const maxVersion = pr.maxKeysetVersionByte;
+    this.failIf(
+      proofs.some((p) => keysetVersionByteOf(p.id) > maxVersion),
+      `a proof is from a newer keyset than the request accepts (version byte ${maxVersion})`,
+    );
     // A locked request is satisfied only by proofs carrying the lock that was asked for. Spend
     // power the payee never requested is a payer clawback (NUT-18): an extra nutroot leaf, or the
     // legacy twin, a `refund`/`locktime` tag. A both-encoded request accepts either family, each

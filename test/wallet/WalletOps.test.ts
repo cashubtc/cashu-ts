@@ -441,10 +441,88 @@ describe('WalletOps builders', () => {
         /family/,
       );
       expect(() => ops.sendToRequest(locked, proofs).keyset('00bd033559de27d0')).not.toThrow();
-      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat' });
+      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 });
       expect(() =>
         ops.sendToRequest(unlocked, proofs).keyset(`02${'ab'.repeat(32)}`),
       ).not.toThrow();
+    });
+
+    it('keeps to the keyset version the payee accepts', async () => {
+      const v3 = `02${'ab'.repeat(32)}`;
+      // Without kv an unlocked request takes pre-v3 proofs only (NUT-18).
+      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat' });
+      expect(() => ops.sendToRequest(unlocked, proofs).keyset(v3)).toThrow(/is newer/);
+      // A held proof above kv cannot be forwarded, so the send is pinned to a swap.
+      await ops.sendToRequest(unlocked, [...proofs, { ...proofs[0], id: v3 }]).run();
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe(wallet.keysetId);
+      await ops.sendToRequest(unlocked, proofs).run();
+      expect(wallet.send.mock.calls[1][2]?.keysetId).toBeUndefined();
+
+      // An offline selection never swaps, so a proof above kv in it is refused.
+      const newer = { ...proofs[0], id: v3 };
+      for (const mode of ['offlineExactOnly', 'offlineCloseMatch'] as const) {
+        wallet.sendOffline.mockReturnValueOnce({ keep: [], send: [newer] });
+        await expect(
+          ops
+            .sendToRequest(unlocked, [...proofs, newer])
+            [mode]()
+            .run(),
+        ).rejects.toThrow(/offline selection holds a proof from a newer keyset/);
+        wallet.sendOffline.mockReturnValueOnce({ keep: [newer], send: proofs });
+        await expect(
+          ops
+            .sendToRequest(unlocked, [...proofs, newer])
+            [mode]()
+            .run(),
+        ).resolves.toMatchObject({ keep: [newer] });
+      }
+
+      // A wallet on a newer keyset cannot swap for the request, but can still forward held
+      // proofs or swap on an older keyset.
+      wallet.keysetId = v3;
+      vi.clearAllMocks();
+      await expect(ops.sendToRequest(unlocked, proofs).run()).rejects.toThrow(
+        /keyset version bytes up to 1/,
+      );
+      await expect(ops.sendToRequest(unlocked, proofs).prepare()).rejects.toThrow(
+        /keyset version bytes up to 1/,
+      );
+      expect(wallet.send).not.toHaveBeenCalled();
+      await ops.sendToRequest(unlocked, proofs).keyset('00bd033559de27d0').run();
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe('00bd033559de27d0');
+      await ops.sendToRequest(unlocked, proofs).offlineExactOnly().run();
+      expect(wallet.sendOffline).toHaveBeenCalledTimes(1);
+      const capped = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        keysetVersionByte: 1,
+        nutroot: {
+          receiverKey: '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
+        },
+      });
+      expect(() => ops.sendToRequest(capped, proofs)).toThrow(/keyset version bytes up to 1/);
+
+      // With an older active keyset at the mint, the send moves to it instead.
+      const getCheapestKeyset = vi.fn(() => ({ id: '00bd033559de27d0' }));
+      (wallet as any).keyChain = { getCheapestKeyset };
+      vi.clearAllMocks();
+      await ops.sendToRequest(unlocked, proofs).run();
+      expect(getCheapestKeyset).toHaveBeenCalledWith(1);
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe('00bd033559de27d0');
+      const locked = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        nut10: { kind: 'P2PK', data: '02'.padEnd(66, 'a') },
+      });
+      await ops.sendToRequest(locked, proofs).run();
+      expect(wallet.send.mock.calls[1][2]?.keysetId).toBe('00bd033559de27d0');
+      expect(wallet.send.mock.calls[1][3]?.send.type).toBe('lock');
+      // A request the payee can read on v3 stays on the wallet's keyset.
+      const open = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 });
+      await ops.sendToRequest(open, proofs).run();
+      expect(wallet.send.mock.calls[2][2]?.keysetId).toBeUndefined();
+      delete (wallet as any).keyChain;
+      wallet.keysetId = '00ad268c4d1f5826';
     });
 
     it('follows the option for its keyset when the other is one it cannot read', async () => {
@@ -463,7 +541,12 @@ describe('WalletOps builders', () => {
       await ops.sendToRequest(mixed, proofs).run();
       expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
       // An unlocked request sends unlocked from a v3 keyset too.
-      await ops.sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat' }), proofs).run();
+      await ops
+        .sendToRequest(
+          new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 }),
+          proofs,
+        )
+        .run();
       expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
       wallet.keysetId = '00ad268c4d1f5826';
     });

@@ -8,7 +8,7 @@ import {
   type CashuLockOptions,
 } from '../model/lock';
 import { type OutputDataLike, type OutputDataFactory } from '../model/OutputData';
-import type { PaymentRequest } from '../model/PaymentRequest';
+import { keysetVersionByteOf, type PaymentRequest } from '../model/PaymentRequest';
 import {
   type MeltQuoteBolt11Response,
   type MeltQuoteBolt12Response,
@@ -64,7 +64,8 @@ export class WalletOps {
    * @remarks
    * Enforces the payer-side MUSTs: strict mint list, unit rule, NUT-05 melt-method support
    * (resolved from this wallet's MintInfo), the applicable per-method fee (`mf`), the request's
-   * `nut10` lock, and net-of-input-fees selection (`includeFees(true)`). Requires a loaded mint.
+   * keyset version (`kv`) and lock, and net-of-input-fees selection (`includeFees(true)`). Requires
+   * a loaded mint.
    * @param pr - The decoded payment request.
    * @param proofs - Proofs to select from.
    * @param amount - Payer-chosen amount for amountless requests; forbidden when the request sets
@@ -111,17 +112,37 @@ export class WalletOps {
       }
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
-    // An unlocked request may use any keyset; a locked one is tied to this wallet's keyset.
+    const maxKeysetVersionByte = pr.maxKeysetVersionByte;
+    // A wallet bound above `kv` pays from the mint's cheapest active keyset the payee accepts.
+    let keysetId = wallet.keysetId;
+    let tooNew = keysetVersionByteOf(keysetId) > maxKeysetVersionByte;
+    if (tooNew) {
+      try {
+        keysetId = wallet.keyChain.getCheapestKeyset(maxKeysetVersionByte).id;
+        tooNew = false;
+      } catch {
+        // The mint has none: refused below for a lock, and at run() for an unlocked send.
+      }
+    }
+    // A locked request is tied to one keyset. An unlocked one may forward held proofs, unless one
+    // is from a keyset the payee does not accept: then it swaps.
     const send = (family?: LockFamily) => {
       const builder = new SendBuilder(wallet, base.add(fee), proofs);
-      requestTerms.set(builder, { lockFamily: family });
-      if (family) builder.keyset(wallet.keysetId);
+      requestTerms.set(builder, { lockFamily: family, maxKeysetVersionByte });
+      if (
+        family ||
+        (!tooNew &&
+          (keysetId !== wallet.keysetId ||
+            proofs.some((p) => keysetVersionByteOf(p.id) > maxKeysetVersionByte)))
+      ) {
+        builder.keyset(keysetId);
+      }
       return builder.includeFees(true);
     };
     const nutroot = pr.toNutrootOptions();
 
     // NUT-18: each proof follows the option for its keyset.
-    if (isBlsKeyset(wallet.keysetId)) {
+    if (isBlsKeyset(keysetId)) {
       if (nutroot) return send('nutroot').asLocked(nutrootToLockOptions(nutroot));
       if (pr.nut10) {
         throw new CTSError(
@@ -177,7 +198,10 @@ export class WalletOps {
 }
 
 // Terms a NUT-18 payment request fixed on its builder; set by `sendToRequest` only.
-const requestTerms = new WeakMap<SendBuilder, { lockFamily?: LockFamily }>();
+const requestTerms = new WeakMap<
+  SendBuilder,
+  { lockFamily?: LockFamily; maxKeysetVersionByte: number }
+>();
 
 /**
  * The `requireDleq` flag of an offline send, from its options object or the v4 bare boolean.
@@ -352,6 +376,32 @@ export class SendBuilder {
   }
 
   /**
+   * Throws if a swap for a payment request would mint on a keyset above its `kv` (NUT-18).
+   */
+  private assertRequestKeyset(): void {
+    const max = requestTerms.get(this)?.maxKeysetVersionByte;
+    const id = this.config.keysetId ?? this.wallet.keysetId;
+    if (max !== undefined && keysetVersionByteOf(id) > max) {
+      throw new CTSError(
+        `the payee accepts keyset version bytes up to ${max}; this wallet's keyset is newer: pick an older one with keyset(), or forward held proofs with an offline mode`,
+      );
+    }
+  }
+
+  /**
+   * Throws if an offline selection for a payment request holds a proof above its `kv` (NUT-18).
+   */
+  private withinRequestKeysetVersionByte<T extends { send: Array<{ id: string }> }>(result: T): T {
+    const max = requestTerms.get(this)?.maxKeysetVersionByte;
+    if (max !== undefined && result.send.some((p) => keysetVersionByteOf(p.id) > max)) {
+      throw new CTSError(
+        'offline selection holds a proof from a newer keyset than the payee accepts; use an online swap',
+      );
+    }
+    return result;
+  }
+
+  /**
    * Make the sender cover the receiver’s future spend fee.
    *
    * @param on When true, include fees in the sent amount. Default true if called.
@@ -374,10 +424,17 @@ export class SendBuilder {
    */
   keyset(id: string) {
     // The lock encoding was negotiated for one family (NUT-18); the other would re-encode it.
-    const family = requestTerms.get(this)?.lockFamily;
+    const terms = requestTerms.get(this);
+    const family = terms?.lockFamily;
     if (family && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
       throw new CTSError(
         `keyset ${id} is not in the family this payment request was negotiated for`,
+      );
+    }
+    // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
+    if (terms && keysetVersionByteOf(id) > terms.maxKeysetVersionByte) {
+      throw new CTSError(
+        `the payee accepts keyset version bytes up to ${terms.maxKeysetVersionByte}; keyset ${id} is newer`,
       );
     }
     this.config.keysetId = id;
@@ -481,6 +538,7 @@ export class SendBuilder {
       );
     }
 
+    this.assertRequestKeyset();
     // Construct an OutputConfig using default send if no customizations
     const outputConfig: OutputConfig = {
       send: this.sendOT ?? this.wallet.defaultOutputType(),
@@ -518,11 +576,13 @@ export class SendBuilder {
       if (this.config.privkey) {
         this.proofs = this.wallet.signP2PKProofs(this.proofs, this.config.privkey);
       }
-      return this.wallet.sendOffline(this.amount, this.proofs, {
-        includeFees: this.config.includeFees,
-        exactMatch: true,
-        requireDleq: this.offlineExact.requireDleq,
-      });
+      return this.withinRequestKeysetVersionByte(
+        this.wallet.sendOffline(this.amount, this.proofs, {
+          includeFees: this.config.includeFees,
+          exactMatch: true,
+          requireDleq: this.offlineExact.requireDleq,
+        }),
+      );
     }
 
     // Offline close match, may overshoot
@@ -534,13 +594,16 @@ export class SendBuilder {
       if (this.config.privkey) {
         this.proofs = this.wallet.signP2PKProofs(this.proofs, this.config.privkey);
       }
-      return this.wallet.sendOffline(this.amount, this.proofs, {
-        includeFees: this.config.includeFees,
-        exactMatch: false,
-        requireDleq: this.offlineClose.requireDleq,
-      });
+      return this.withinRequestKeysetVersionByte(
+        this.wallet.sendOffline(this.amount, this.proofs, {
+          includeFees: this.config.includeFees,
+          exactMatch: false,
+          requireDleq: this.offlineClose.requireDleq,
+        }),
+      );
     }
 
+    this.assertRequestKeyset();
     // Construct an OutputConfig using default send if no customizations
     const outputConfig: OutputConfig = {
       send: this.sendOT ?? this.wallet.defaultOutputType(),

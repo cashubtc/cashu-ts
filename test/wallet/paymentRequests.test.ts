@@ -1128,10 +1128,42 @@ describe('NUT-18 payment payloads', () => {
     test.each([
       ['a v3 proof', V3_ID],
       ['a short keyset id', '012345678901abcd'],
-    ])('defaults to the token form when the proofs include %s', (_name, id) => {
-      const pr = new PaymentRequest({});
+    ])('defaults to the token form at keyset version 2, with %s', (_name, id) => {
+      const pr = new PaymentRequest({ keysetVersionByte: 2 });
       const body = pr.encodePayload(MINT, [makeProof(1n), { ...makeProof(1n), id }]);
       expect(readPaymentPayload(body).token).toMatch(/^cashuB/);
+    });
+
+    test('a nutroot option implies keyset version 2', () => {
+      const pr = new PaymentRequest({ nutroot: { receiverKey: '02' + 'ab'.repeat(32) } });
+      expect(pr.maxKeysetVersionByte).toBe(2);
+      const body = pr.encodePayload(MINT, [{ ...makeProof(1n), id: V3_ID }]);
+      expect(readPaymentPayload(body).token).toMatch(/^cashuB/);
+      // An explicit kv wins over the implied one.
+      const capped = new PaymentRequest({ ...pr, keysetVersionByte: 1 });
+      expect(capped.maxKeysetVersionByte).toBe(1);
+    });
+
+    test('refuses proofs from a keyset above the keyset version', () => {
+      const v3 = { ...makeProof(1n), id: V3_ID };
+      const v2 = { ...makeProof(1n), id: '01' + 'ab'.repeat(32) };
+      // No kv: the payee takes pre-v3 proofs only, whatever the format.
+      const pr = new PaymentRequest({});
+      expect(pr.maxKeysetVersionByte).toBe(1);
+      for (const format of [undefined, 'token', 'legacy'] as const) {
+        expect(() => pr.encodePayload(MINT, [makeProof(1n), v3], { format })).toThrow(
+          'proof at index 1 is from a newer keyset than the payee accepts (version byte 1)',
+        );
+      }
+      const v1Only = new PaymentRequest({ keysetVersionByte: 0 });
+      expect(() => v1Only.encodePayload(MINT, [v2])).toThrow(
+        'than the payee accepts (version byte 0)',
+      );
+      expect(() => v1Only.encodePayload(MINT, [makeProof(1n)])).not.toThrow();
+      // A base64 keyset id predates the version byte.
+      expect(() =>
+        v1Only.encodePayload(MINT, [{ ...makeProof(1n), id: 'I2yN+iRYfkzT' }]),
+      ).not.toThrow();
     });
 
     test('writes the legacy form on request', () => {
@@ -1154,7 +1186,7 @@ describe('NUT-18 payment payloads', () => {
     });
 
     test('refuses the legacy form for v3 proofs', () => {
-      const pr = new PaymentRequest({});
+      const pr = new PaymentRequest({ keysetVersionByte: 2 });
       const v3 = { ...makeProof(1n), id: V3_ID };
       expect(() => pr.encodePayload(MINT, [makeProof(1n), v3], { format: 'legacy' })).toThrow(
         'v3 proofs must be sent in the token payload format',
@@ -1188,7 +1220,7 @@ describe('NUT-18 payment payloads', () => {
     });
 
     test('carries spend info through the token form', () => {
-      const pr = new PaymentRequest({});
+      const pr = new PaymentRequest({ keysetVersionByte: 2 });
       const spend_info = { k: '93'.repeat(32) };
       const body = pr.encodePayload(MINT, [{ ...makeProof(1n), id: V3_ID, spend_info }], {
         memo: 'hi',
@@ -1722,5 +1754,66 @@ describe('PaymentRequest constructor arguments', () => {
     expect(() => new PaymentRequest({ mints: mints(1025) })).toThrow(/too many mints: 1025/);
     const encoded = 'creqA' + encodeUint8ToBase64Url(encodeCBOR({ m: mints(1025) }));
     expect(() => decodePaymentRequest(encoded)).toThrow(/too many mints: 1025/);
+  });
+});
+
+describe('NUT-18 keyset version (kv)', () => {
+  // The NUT-18 and NUT-26 vectors: i=7f4a2b39, u=sat, m=[https://mint.example.com], kv=2.
+  const creqA = 'creqApGFpaDdmNGEyYjM5YXVjc2F0YW2BeBhodHRwczovL21pbnQuZXhhbXBsZS5jb21ia3YC';
+  const creqB =
+    'CREQB1QYQQSDMXX3SNYC3N8YPSQQGQQ5QPS6R5W3C8XW309AKKJMN59EJHSCTDWPKX2TNRDAKSCQQPQG880DYM';
+
+  test('reads and writes the spec vectors in both encodings', () => {
+    const pr = PaymentRequest.builder()
+      .id('7f4a2b39')
+      .unit('sat')
+      .addMint('https://mint.example.com')
+      .keysetVersionByte(2)
+      .build();
+    expect(pr.keysetVersionByte).toBe(2);
+    expect(pr.toEncodedCreqA()).toBe(creqA);
+    expect(pr.toEncodedCreqB()).toBe(creqB);
+    for (const encoded of [creqA, creqB]) {
+      const decoded = decodePaymentRequest(encoded);
+      expect(decoded.keysetVersionByte).toBe(2);
+      expect(decoded.maxKeysetVersionByte).toBe(2);
+    }
+  });
+
+  test('the builder writes kv only when it is set', () => {
+    const builder = () => PaymentRequest.builder().unit('sat');
+    expect(builder().build().toRawRequest()).not.toHaveProperty('kv');
+    expect(builder().keysetVersionByte(2).build().toRawRequest().kv).toBe(2);
+    expect(builder().keysetVersionByte(1).build().toRawRequest().kv).toBe(1);
+    const nutroot = { receiverKey: '02' + 'ab'.repeat(32) };
+    expect(builder().nutroot(nutroot).build().toRawRequest()).not.toHaveProperty('kv');
+    expect(builder().nutroot(nutroot).keysetVersionByte(3).build().toRawRequest().kv).toBe(3);
+    for (const bad of [256, null, undefined]) {
+      expect(() => builder().keysetVersionByte(bad as number)).toThrow(
+        'kv must be an integer from 0 to 255',
+      );
+    }
+  });
+
+  test('a request without kv accepts pre-v3 proofs only, and null reads as absent', () => {
+    expect(new PaymentRequest({}).maxKeysetVersionByte).toBe(1);
+    const decoded = PaymentRequest.fromRawRequest({ u: 'sat', kv: null } as never);
+    expect(decoded.keysetVersionByte).toBeUndefined();
+    expect(decoded.toRawRequest()).not.toHaveProperty('kv');
+  });
+
+  test.each([256, -1, 1.5, '2', true])('rejects a malformed kv: %s', (kv) => {
+    expect(() => PaymentRequest.fromRawRequest({ kv } as never)).toThrow(
+      'invalid payment request: kv must be an integer from 0 to 255',
+    );
+  });
+
+  test('creqB rejects a repeated or wrong-length keyset_version', () => {
+    const tlv = (bytes: number[]) => encodeBech32m('creqb', Uint8Array.from(bytes));
+    expect(() => decodePaymentRequest(tlv([0x0c, 0, 1, 2, 0x0c, 0, 1, 2]))).toThrow(
+      'invalid pr: multiple keyset_version fields',
+    );
+    expect(() => decodePaymentRequest(tlv([0x0c, 0, 2, 0, 2]))).toThrow('Invalid u8');
+    expect(decodePaymentRequest(tlv([0x0c, 0, 1, 0])).maxKeysetVersionByte).toBe(0);
   });
 });

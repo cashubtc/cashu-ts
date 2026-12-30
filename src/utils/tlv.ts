@@ -34,6 +34,7 @@ export type DecodedTLVPaymentRequest = {
   transports?: PaymentRequestTransport[];
   nut10?: Nut10SpendingCondition;
   nutroot?: NutrootRequestOption;
+  keysetVersionByte?: number;
 };
 
 /**
@@ -52,6 +53,7 @@ export type DecodedTLVPaymentRequest = {
  * | 0x09 | mint_preferred   | u8        | Mint list strictness flag: 0=false, 1=true; if absent, defaults to 0 (strict) |
  * | 0x0a | supported_method | sub-TLV   | Supported payment method with an optional per-method fee (repeatable)         |
  * | 0x0b | nutroot          | sub-TLV   | Nutroot locking option (NUT-18 `nutroot`)                                     |
+ * | 0x0c | keyset_version   | u8        | Highest accepted keyset ID version byte (NUT-18 `kv`)                         |
  */
 const TAG_ID = 0x01;
 const TAG_AMOUNT = 0x02;
@@ -64,6 +66,7 @@ const TAG_NUT10 = 0x08;
 const TAG_MINT_PREFERRED = 0x09;
 const TAG_SUPPORTED_METHODS = 0x0a;
 const TAG_NUTROOT = 0x0b;
+const TAG_KEYSET_VERSION = 0x0c;
 
 /**
  * Transport Sub-TLV Tag definitions.
@@ -207,6 +210,12 @@ export function decodeTLV(data: Uint8Array): DecodedTLVPaymentRequest {
           throw new CTSError('invalid pr: multiple nutroot options');
         }
         result.nutroot = parseNutrootOption(part.value);
+        break;
+      case TAG_KEYSET_VERSION:
+        if (result.keysetVersionByte !== undefined) {
+          throw new CTSError('invalid pr: multiple keyset_version fields');
+        }
+        result.keysetVersionByte = parseU8(part.value);
         break;
       case TAG_SUPPORTED_METHODS:
         if (!result.supportedMethods) {
@@ -619,6 +628,10 @@ export function encodeTLV(request: DecodedTLVPaymentRequest): Uint8Array {
   // Not repeatable: single nutroot locking option (NUT-26 tag 0x0b)
   if (request.nutroot) {
     parts.push(encodeTLVPart(TAG_NUTROOT, encodeNutrootOption(request.nutroot)));
+  }
+
+  if (request.keysetVersionByte !== undefined) {
+    parts.push(encodeTLVPart(TAG_KEYSET_VERSION, encodeU8(request.keysetVersionByte)));
   }
 
   // Concatenate all parts

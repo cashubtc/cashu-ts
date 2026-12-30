@@ -41,6 +41,7 @@ export type RawPaymentRequest = {
   t?: RawTransport[]; // transports
   nut10?: RawNUT10Option;
   nutroot?: RawNutrootOption; // nutroot secrets: static receiver key, optional requested tree
+  kv?: number; // highest keyset ID version byte the payee accepts proofs from
 };
 
 /**
