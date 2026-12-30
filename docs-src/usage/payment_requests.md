@@ -60,7 +60,7 @@ await fetch(post.target, {
 
 NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read.
 
-A request says what its payee reads with its keyset version (`kv`), the highest keyset ID version byte the payee accepts proofs from: `2` is v3. `pr.maxKeysetVersion` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
+A request says what its payee reads with `kv`, the highest keyset ID version byte the payee accepts proofs from: `2` is a v3 keyset (ids starting `02`). `pr.maxKeysetVersionByte` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
 
 Pass `format` to override the form. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
 
@@ -99,7 +99,7 @@ request.toEncodedCreqA(); // 'creqA…'  (CBOR)
 request.toEncodedCreqB(); // 'CREQB1…' (TLV + Bech32m, best for QR)
 ```
 
-The builder writes `kv: 2`, as cashu-ts reads v3 proofs and the token payload; a request with a `nutroot` option already implies it and carries no `kv`. Call `.keysetVersion(1)` for a payee that takes pre-v3 proofs only, eg when another system settles the payment. `new PaymentRequest({...})` writes `kv` only when given `keysetVersion`.
+A request carries `kv` only when you set it: call `.keysetVersionByte(2)` (or pass `keysetVersionByte` to `new PaymentRequest({...})`) once your app takes v3 proofs and reads the token payload. Without it payers send pre-v3 proofs in the legacy payload. A request with a `nutroot` option already implies `2` and needs no `kv`.
 
 `lock()` takes semantic `CashuLockOptions`, a `LockBuilder`, or wire `P2PKOptions`, and sets the request's whole lock. Semantic input is written as both locking options, so any payer can pay: `nutroot` for v3 keysets and the legacy `nut10` for pre-v3 ones. Each payer follows the option for its keyset.
 
@@ -186,7 +186,7 @@ wallet.assertPaymentRequestSatisfied(pr, payload.proofs, { privkey: myPrivkey })
 What the check covers:
 
 - **Amount**: `sum(proofs) - inputFees >= amount + mf`, with input fees from this wallet's keysets and `mf` priced from this mint's NUT-05 melt methods for the wallet unit. Underpaying throws, as does everything below, an amountless request checked without an expected amount, or a proof on a keyset this wallet does not know.
-- **Keyset version**: no proof may come from a keyset newer than the request's `kv` (`pr.maxKeysetVersion`).
+- **Keyset version byte**: no proof may come from a keyset newer than the request's `kv` (`pr.maxKeysetVersionByte`).
 - **Mint**: it must be inside a strict mint list, and able to melt the request unit via a method the request accepts.
 - **Requested lock**: each proof carries exactly the requested tree for a nutroot request, and exactly the requested condition for a `nut10` one. A `nut10` lock also needs this mint to support its kind (NUT-11, plus NUT-14 for HTLC): without that support the mint treats the proof as bearer, which the payer could still spend.
 - **Blind-me leaf keys**: one is checked only when its owner's private key is in `privkey`; without it any substituted key passes, so pass every blind-me key you hold. A key belonging to someone else is theirs to check: only its owner can resolve the blinding.

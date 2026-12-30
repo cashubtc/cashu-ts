@@ -34,7 +34,7 @@ export type DecodedTLVPaymentRequest = {
   transports?: PaymentRequestTransport[];
   nut10?: Nut10SpendingCondition;
   nutroot?: NutrootRequestOption;
-  keysetVersion?: number;
+  keysetVersionByte?: number;
 };
 
 /**
@@ -212,10 +212,10 @@ export function decodeTLV(data: Uint8Array): DecodedTLVPaymentRequest {
         result.nutroot = parseNutrootOption(part.value);
         break;
       case TAG_KEYSET_VERSION:
-        if (result.keysetVersion !== undefined) {
+        if (result.keysetVersionByte !== undefined) {
           throw new CTSError('invalid pr: multiple keyset_version fields');
         }
-        result.keysetVersion = parseU8(part.value);
+        result.keysetVersionByte = parseU8(part.value);
         break;
       case TAG_SUPPORTED_METHODS:
         if (!result.supportedMethods) {
@@ -630,8 +630,8 @@ export function encodeTLV(request: DecodedTLVPaymentRequest): Uint8Array {
     parts.push(encodeTLVPart(TAG_NUTROOT, encodeNutrootOption(request.nutroot)));
   }
 
-  if (request.keysetVersion !== undefined) {
-    parts.push(encodeTLVPart(TAG_KEYSET_VERSION, encodeU8(request.keysetVersion)));
+  if (request.keysetVersionByte !== undefined) {
+    parts.push(encodeTLVPart(TAG_KEYSET_VERSION, encodeU8(request.keysetVersionByte)));
   }
 
   // Concatenate all parts

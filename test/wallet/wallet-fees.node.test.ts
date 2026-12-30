@@ -664,9 +664,9 @@ describe('wallet.assertPaymentRequestSatisfied', () => {
     const bearerV3 = [v3Proof(100, { secret: pub(4), k: priv(4) })];
     // Without kv the request takes pre-v3 proofs only (NUT-18).
     expect(() => wallet.assertPaymentRequestSatisfied(pr, bearerV3)).toThrow(
-      /newer keyset version than the request accepts \(1\)/,
+      /newer keyset than the request accepts \(version byte 1\)/,
     );
-    const prV3 = new PaymentRequest({ id: 'open', amount: 100, unit: 'sat', keysetVersion: 2 });
+    const prV3 = new PaymentRequest({ id: 'open', amount: 100, unit: 'sat', keysetVersionByte: 2 });
     expect(() => wallet.assertPaymentRequestSatisfied(prV3, bearerV3)).not.toThrow();
     expect(() =>
       wallet.assertPaymentRequestSatisfied(prV3, keyedTo(9), { privkey: priv(1) }),

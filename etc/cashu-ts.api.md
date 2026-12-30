@@ -2122,8 +2122,8 @@ class PaymentRequest_2 {
     id?: string;
     includesMint(mintUrl: string): boolean;
     get isMintListStrict(): boolean | undefined;
-    keysetVersion?: number;
-    get maxKeysetVersion(): number;
+    keysetVersionByte?: number;
+    get maxKeysetVersionByte(): number;
     // (undocumented)
     mints?: string[];
     // (undocumented)
@@ -2161,7 +2161,7 @@ export class PaymentRequestBuilder {
     build(): PaymentRequest_2;
     description(description: string): this;
     id(id: string): this;
-    keysetVersion(version: number): this;
+    keysetVersionByte(version: number): this;
     lock(lock: CashuLockOptions | LockBuilder | P2PKOptions, opts?: {
         only?: LockFamily;
     }): this;
@@ -2189,7 +2189,7 @@ export type PaymentRequestOptions = {
         fee?: AmountLike;
     }>;
     nutroot?: NutrootRequestOption;
-    keysetVersion?: number;
+    keysetVersionByte?: number;
 };
 
 // @public

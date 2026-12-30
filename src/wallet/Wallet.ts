@@ -63,7 +63,7 @@ import { DefaultOutputDataCreator, type OutputDataCreator } from '../model/Outpu
 import {
   type PaymentRequest,
   decodePaymentPayload,
-  keysetVersionOf,
+  keysetVersionByteOf,
 } from '../model/PaymentRequest';
 import type {
   GetInfoResponse,
@@ -2320,10 +2320,10 @@ class Wallet {
     this.assertProofsInWalletUnit(proofs);
     this.assertNoDuplicateProofs(proofs);
     // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
-    const maxVersion = pr.maxKeysetVersion;
+    const maxVersion = pr.maxKeysetVersionByte;
     this.failIf(
-      proofs.some((p) => keysetVersionOf(p.id) > maxVersion),
-      `a proof is from a newer keyset version than the request accepts (${maxVersion})`,
+      proofs.some((p) => keysetVersionByteOf(p.id) > maxVersion),
+      `a proof is from a newer keyset than the request accepts (version byte ${maxVersion})`,
     );
     // A locked request is satisfied only by proofs carrying the lock that was asked for. Spend
     // power the payee never requested is a payer clawback (NUT-18): an extra nutroot leaf, or the

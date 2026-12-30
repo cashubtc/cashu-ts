@@ -441,7 +441,7 @@ describe('WalletOps builders', () => {
         /family/,
       );
       expect(() => ops.sendToRequest(locked, proofs).keyset('00bd033559de27d0')).not.toThrow();
-      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersion: 2 });
+      const unlocked = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 });
       expect(() =>
         ops.sendToRequest(unlocked, proofs).keyset(`02${'ab'.repeat(32)}`),
       ).not.toThrow();
@@ -482,10 +482,10 @@ describe('WalletOps builders', () => {
       wallet.keysetId = v3;
       vi.clearAllMocks();
       await expect(ops.sendToRequest(unlocked, proofs).run()).rejects.toThrow(
-        /keyset versions up to 1/,
+        /keyset version bytes up to 1/,
       );
       await expect(ops.sendToRequest(unlocked, proofs).prepare()).rejects.toThrow(
-        /keyset versions up to 1/,
+        /keyset version bytes up to 1/,
       );
       expect(wallet.send).not.toHaveBeenCalled();
       await ops.sendToRequest(unlocked, proofs).keyset('00bd033559de27d0').run();
@@ -495,12 +495,12 @@ describe('WalletOps builders', () => {
       const capped = new PaymentRequest({
         amount: 100,
         unit: 'sat',
-        keysetVersion: 1,
+        keysetVersionByte: 1,
         nutroot: {
           receiverKey: '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
         },
       });
-      expect(() => ops.sendToRequest(capped, proofs)).toThrow(/keyset versions up to 1/);
+      expect(() => ops.sendToRequest(capped, proofs)).toThrow(/keyset version bytes up to 1/);
       wallet.keysetId = '00ad268c4d1f5826';
     });
 
@@ -521,7 +521,10 @@ describe('WalletOps builders', () => {
       expect(wallet.send.mock.calls[0][3]?.send.type).toBe('lock');
       // An unlocked request sends unlocked from a v3 keyset too.
       await ops
-        .sendToRequest(new PaymentRequest({ amount: 100, unit: 'sat', keysetVersion: 2 }), proofs)
+        .sendToRequest(
+          new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 }),
+          proofs,
+        )
         .run();
       expect(wallet.send.mock.calls[1][3]?.send?.type).not.toBe('lock');
       wallet.keysetId = '00ad268c4d1f5826';

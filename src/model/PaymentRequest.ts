@@ -98,7 +98,7 @@ function readSupportedMethods(
  *
  * @throws If `kv` is not an integer from 0 to 255.
  */
-function readKeysetVersion(kv: unknown): number | undefined {
+function readKeysetVersionByte(kv: unknown): number | undefined {
   if (kv === undefined || kv === null) return undefined;
   const version = typeof kv === 'bigint' ? Number(kv) : kv;
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 255) {
@@ -112,7 +112,7 @@ function readKeysetVersion(kv: unknown): number | undefined {
  *
  * @internal
  */
-export function keysetVersionOf(keysetId: string): number {
+export function keysetVersionByteOf(keysetId: string): number {
   if (isLegacyKeysetId(keysetId)) return 0;
   return Number.parseInt(keysetId.slice(0, 2), 16) || 0;
 }
@@ -406,7 +406,7 @@ export type PaymentRequestOptions = {
   mintsPreferred?: boolean;
   supportedMethods?: Array<{ method: string; fee?: AmountLike }>;
   nutroot?: NutrootRequestOption;
-  keysetVersion?: number;
+  keysetVersionByte?: number;
 };
 
 export class PaymentRequest {
@@ -425,12 +425,12 @@ export class PaymentRequest {
    */
   public nutroot?: NutrootRequestOption;
   /**
-   * The request's `kv` as written; read {@link PaymentRequest.maxKeysetVersion} for the value in
+   * The request's `kv` as written; read {@link PaymentRequest.maxKeysetVersionByte} for the value in
    * force.
    *
    * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
    */
-  public keysetVersion?: number;
+  public keysetVersionByte?: number;
 
   constructor(options: PaymentRequestOptions = {}) {
     // v4 took positional arguments; reading them as options would build an empty request.
@@ -445,7 +445,7 @@ export class PaymentRequest {
     }
     this.id = options.id;
     this.nutroot = options.nutroot;
-    this.keysetVersion = readKeysetVersion(options.keysetVersion);
+    this.keysetVersionByte = readKeysetVersionByte(options.keysetVersionByte);
     this.unit = options.unit;
     // An empty list means no list: a strict empty one would refuse every payment.
     this.mints = options.mints?.length ? options.mints : undefined;
@@ -472,8 +472,8 @@ export class PaymentRequest {
    * higher the payee reads the token payload; below, only the legacy one.
    * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
    */
-  get maxKeysetVersion(): number {
-    return this.keysetVersion ?? (this.nutroot ? V3_KEYSET_VERSION : V2_KEYSET_VERSION);
+  get maxKeysetVersionByte(): number {
+    return this.keysetVersionByte ?? (this.nutroot ? V3_KEYSET_VERSION : V2_KEYSET_VERSION);
   }
 
   /**
@@ -577,18 +577,19 @@ export class PaymentRequest {
    * Serializes the default NUT-18 payment payload for this request.
    *
    * @remarks
-   * The form follows the request's {@link PaymentRequest.maxKeysetVersion | keyset version}: the
-   * token form (`{ id, token }`, a V4 token) at `2` or higher, the legacy proofs form below, which
-   * is all such a payee reads. `format` overrides it. Proofs must come from `mint` and net the
-   * request after fees: `wallet.ops.sendToRequest` produces both.
+   * The form follows the request's
+   * {@link PaymentRequest.maxKeysetVersionByte | keyset version byte}: the token form (`{ id, token
+   * }`, a V4 token) at `2` or higher, the legacy proofs form below, which is all such a payee
+   * reads. `format` overrides it. Proofs must come from `mint` and net the request after fees:
+   * `wallet.ops.sendToRequest` produces both.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
    * @param opts.format - `'token'` or `'legacy'`, overriding the default.
    * @throws If the request has a strict mint list and `mint` is not in it, `proofs` is empty or
-   *   over the cap, a proof's keyset version is above the request's, or the legacy form is used
-   *   with v3 proofs or short keyset ids.
+   *   over the cap, a proof's keyset version byte is above the request's, or the legacy form is
+   *   used with v3 proofs or short keyset ids.
    */
   encodePayload(
     mint: string,
@@ -603,14 +604,14 @@ export class PaymentRequest {
     }
     checkPayloadProofCount(proofs.length);
     // NUT-18: a payer MUST NOT send proofs from a keyset above `kv`.
-    const max = this.maxKeysetVersion;
-    const over = proofs.findIndex((p) => keysetVersionOf(p.id) > max);
+    const max = this.maxKeysetVersionByte;
+    const over = proofs.findIndex((p) => keysetVersionByteOf(p.id) > max);
     if (over !== -1) {
       throw new CTSError(
-        `proof at index ${over} is from a newer keyset version than the payee accepts (${max})`,
+        `proof at index ${over} is from a newer keyset than the payee accepts (version byte ${max})`,
       );
     }
-    // NUT-18: below keyset version 2 the payee reads only the legacy payload.
+    // NUT-18: below version byte 2 the payee reads only the legacy payload.
     const format = opts?.format ?? (max >= V3_KEYSET_VERSION ? 'token' : 'legacy');
     const unit = this.unit ?? opts?.unit ?? 'sat';
     if (format === 'legacy') {
@@ -684,8 +685,8 @@ export class PaymentRequest {
         ...(this.nut10.tags?.length && { t: copyTags(this.nut10.tags) }),
       };
     }
-    if (this.keysetVersion !== undefined) {
-      rawRequest.kv = this.keysetVersion;
+    if (this.keysetVersionByte !== undefined) {
+      rawRequest.kv = this.keysetVersionByte;
     }
     if (this.nutroot) {
       rawRequest.nutroot = {
@@ -742,7 +743,7 @@ export class PaymentRequest {
           }
         : undefined,
       nutroot: this.nutroot,
-      keysetVersion: this.keysetVersion,
+      keysetVersionByte: this.keysetVersionByte,
     };
 
     const tlvBytes = encodeTLV(tlvRequest);
@@ -896,7 +897,7 @@ export class PaymentRequest {
       nut10,
       mintsPreferred: raw.mp as boolean | undefined,
       supportedMethods,
-      keysetVersion: readKeysetVersion(raw.kv),
+      keysetVersionByte: readKeysetVersionByte(raw.kv),
     });
   }
 
@@ -933,7 +934,7 @@ export class PaymentRequest {
         mintsPreferred: decoded.mintsPreferred,
         supportedMethods: decoded.supportedMethods,
         nutroot: decoded.nutroot,
-        keysetVersion: decoded.keysetVersion,
+        keysetVersionByte: decoded.keysetVersionByte,
       });
     }
 
@@ -983,7 +984,7 @@ export class PaymentRequestBuilder {
   private _transports: PaymentRequestTransport[] = [];
   private _nut10?: NUT10Option;
   private _nutroot?: NutrootRequestOption;
-  private _keysetVersion?: number;
+  private _keysetVersionByte?: number;
   private _methods: Array<{ method: string; fee?: AmountLike }> = [];
 
   /**
@@ -1186,20 +1187,20 @@ export class PaymentRequestBuilder {
   }
 
   /**
-   * Sets `kv`, the highest keyset ID version byte the payee accepts proofs from (default `2`, v3).
+   * Sets `kv`, the highest keyset ID version byte the payee accepts proofs from.
    *
    * @remarks
-   * The default suits a cashu-ts payee, which reads v3 proofs and the token payload. Lower it for a
-   * payee that does not, eg `1` when another system settles the payment.
+   * Unset, the request carries no `kv`: pre-v3 proofs only, unless a `nutroot` option implies `2`.
+   * Set `2` for a payee that takes v3 proofs and reads the token payload.
    * @throws If the version is not an integer from 0 to 255.
    * @experimental NUT-18's `kv` is not yet final; may change in a minor release.
    */
-  keysetVersion(version: number): this {
-    const kv = readKeysetVersion(version);
+  keysetVersionByte(version: number): this {
+    const kv = readKeysetVersionByte(version);
     if (kv === undefined) {
       throw new CTSError('invalid payment request: kv must be an integer from 0 to 255');
     }
-    this._keysetVersion = kv;
+    this._keysetVersionByte = kv;
     return this;
   }
 
@@ -1239,8 +1240,7 @@ export class PaymentRequestBuilder {
       mintsPreferred: this._mintsPreferred,
       supportedMethods: this._methods.length ? this._methods : undefined,
       nutroot: this._nutroot && copyNutroot(this._nutroot),
-      // A nutroot option already says v3 (NUT-18), so the default is written only without one.
-      keysetVersion: this._keysetVersion ?? (this._nutroot ? undefined : V3_KEYSET_VERSION),
+      keysetVersionByte: this._keysetVersionByte,
     });
   }
 }
