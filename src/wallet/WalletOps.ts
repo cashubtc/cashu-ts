@@ -113,26 +113,36 @@ export class WalletOps {
       fee = listed ? Amount.zero() : pr.feesFor(wallet.mint.mintUrl, meltMethods);
     }
     const maxKeysetVersionByte = pr.maxKeysetVersionByte;
-    const tooNew = keysetVersionByteOf(wallet.keysetId) > maxKeysetVersionByte;
-    // A locked request is tied to this wallet's keyset. An unlocked one may forward held proofs,
-    // unless one is from a keyset the payee does not accept: then it swaps.
+    // A wallet bound above `kv` pays from the mint's cheapest active keyset the payee accepts.
+    let keysetId = wallet.keysetId;
+    let tooNew = keysetVersionByteOf(keysetId) > maxKeysetVersionByte;
+    if (tooNew) {
+      try {
+        keysetId = wallet.keyChain.getCheapestKeyset(maxKeysetVersionByte).id;
+        tooNew = false;
+      } catch {
+        // The mint has none: refused below for a lock, and at run() for an unlocked send.
+      }
+    }
+    // A locked request is tied to one keyset. An unlocked one may forward held proofs, unless one
+    // is from a keyset the payee does not accept: then it swaps.
     const send = (family?: LockFamily) => {
       const builder = new SendBuilder(wallet, base.add(fee), proofs);
       requestTerms.set(builder, { lockFamily: family, maxKeysetVersionByte });
-      // A wallet keyset above `kv` is refused here for a lock, and at run() for an unlocked send,
-      // which can still forward held proofs or swap on an older keyset.
       if (
         family ||
-        (!tooNew && proofs.some((p) => keysetVersionByteOf(p.id) > maxKeysetVersionByte))
+        (!tooNew &&
+          (keysetId !== wallet.keysetId ||
+            proofs.some((p) => keysetVersionByteOf(p.id) > maxKeysetVersionByte)))
       ) {
-        builder.keyset(wallet.keysetId);
+        builder.keyset(keysetId);
       }
       return builder.includeFees(true);
     };
     const nutroot = pr.toNutrootOptions();
 
     // NUT-18: each proof follows the option for its keyset.
-    if (isBlsKeyset(wallet.keysetId)) {
+    if (isBlsKeyset(keysetId)) {
       if (nutroot) return send('nutroot').asLocked(nutrootToLockOptions(nutroot));
       if (pr.nut10) {
         throw new CTSError(

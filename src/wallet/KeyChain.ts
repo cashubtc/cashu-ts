@@ -281,13 +281,18 @@ export class KeyChain {
    * @remarks
    * Prefers the highest keyset ID version, then the lowest fee, then the latest `final_expiry` (no
    * expiry sorts as never expiring).
+   * @param maxVersionByte - Only consider keysets up to this keyset ID version byte.
    * @returns Active Keyset.
    * @throws If none found or uninitialized.
    */
-  getCheapestKeyset(): Keyset {
+  getCheapestKeyset(maxVersionByte?: number): Keyset {
     this.assertInitialized();
     const unitActive = Object.values(this.keysets).filter(
-      (k) => k.unit === this.unit && k.isActive && k.hasHexId,
+      (k) =>
+        k.unit === this.unit &&
+        k.isActive &&
+        k.hasHexId &&
+        (maxVersionByte === undefined || k.version <= maxVersionByte),
     );
     // Newest version wins below, so a keyset this build cannot spend must not be a candidate. Its
     // keys are already blanked (the id derivation that `verify()` runs rejects the version), so

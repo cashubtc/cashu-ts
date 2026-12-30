@@ -60,7 +60,7 @@ await fetch(post.target, {
 
 NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. The legacy form lists `mint`, `unit` and `proofs` as JSON, and is the only one payees on older releases can read.
 
-A request says what its payee reads with `kv`, the highest keyset ID version byte the payee accepts proofs from: `2` is a v3 keyset (ids starting `02`). `pr.maxKeysetVersionByte` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
+A request says what its payee reads with `kv`, the highest keyset ID version byte the payee accepts proofs from: `2` is a v3 keyset (ids starting `02`). `pr.maxKeysetVersionByte` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that; a wallet bound to a newer keyset pays from the mint's cheapest active keyset the payee accepts, where it has one, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
 
 Pass `format` to override the form. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
 

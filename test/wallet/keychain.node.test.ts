@@ -896,6 +896,16 @@ describe('KeyChain.getCheapestKeyset prefers the newest keyset version', () => {
     expect(chain.getCheapestKeyset().id).toBe(newDear.meta.id);
   });
 
+  test('a version byte cap leaves newer keysets out', async () => {
+    const old = makeKeyset(1, 0);
+    const newer = makeKeyset(1, 1);
+    const chain = await initChainWith([old.keys, newer.keys]);
+    expect(chain.getCheapestKeyset(0).id).toBe(old.meta.id);
+    expect(chain.getCheapestKeyset(1).id).toBe(newer.meta.id);
+    const onlyNewer = await initChainWith([newer.keys]);
+    expect(() => onlyNewer.getCheapestKeyset(0)).toThrow(/No active keyset found/);
+  });
+
   test('same version: fee beats expiry', async () => {
     const cheapExpiring = makeKeyset(1, 1, 1000);
     const dearForever = makeKeyset(100, 1);

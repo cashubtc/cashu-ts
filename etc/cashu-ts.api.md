@@ -981,7 +981,7 @@ export class KeyChain {
     static fromCache(mint: string | Mint, unit: string, cache: KeyChainCache, logger?: Logger): KeyChain;
     getAllKeys(): MintKeys[];
     getAllKeysetIds(): string[];
-    getCheapestKeyset(): Keyset;
+    getCheapestKeyset(maxVersionByte?: number): Keyset;
     getKeyset(id?: string): Keyset;
     getKeysets(): Keyset[];
     hasKeyset(id?: string): boolean;

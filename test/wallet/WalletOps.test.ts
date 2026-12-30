@@ -501,6 +501,27 @@ describe('WalletOps builders', () => {
         },
       });
       expect(() => ops.sendToRequest(capped, proofs)).toThrow(/keyset version bytes up to 1/);
+
+      // With an older active keyset at the mint, the send moves to it instead.
+      const getCheapestKeyset = vi.fn(() => ({ id: '00bd033559de27d0' }));
+      (wallet as any).keyChain = { getCheapestKeyset };
+      vi.clearAllMocks();
+      await ops.sendToRequest(unlocked, proofs).run();
+      expect(getCheapestKeyset).toHaveBeenCalledWith(1);
+      expect(wallet.send.mock.calls[0][2]?.keysetId).toBe('00bd033559de27d0');
+      const locked = new PaymentRequest({
+        amount: 100,
+        unit: 'sat',
+        nut10: { kind: 'P2PK', data: '02'.padEnd(66, 'a') },
+      });
+      await ops.sendToRequest(locked, proofs).run();
+      expect(wallet.send.mock.calls[1][2]?.keysetId).toBe('00bd033559de27d0');
+      expect(wallet.send.mock.calls[1][3]?.send.type).toBe('lock');
+      // A request the payee can read on v3 stays on the wallet's keyset.
+      const open = new PaymentRequest({ amount: 100, unit: 'sat', keysetVersionByte: 2 });
+      await ops.sendToRequest(open, proofs).run();
+      expect(wallet.send.mock.calls[2][2]?.keysetId).toBeUndefined();
+      delete (wallet as any).keyChain;
       wallet.keysetId = '00ad268c4d1f5826';
     });
 
