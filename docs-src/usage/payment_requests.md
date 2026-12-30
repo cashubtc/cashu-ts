@@ -62,11 +62,7 @@ NUT-18 has two payload forms. The token form is the request `id` plus a V4 (`cas
 
 A request says what its payee reads with `kv`, the highest keyset ID version byte the payee accepts proofs from: `2` is a v3 keyset (ids starting `02`). `pr.maxKeysetVersionByte` resolves it: a request without `kv` reads as `2` when it carries a `nutroot` option and `1` otherwise. `sendToRequest` and `encodePayload` refuse proofs from a newer keyset than that; a wallet bound to a newer keyset pays from the mint's cheapest active keyset the payee accepts, where it has one, and `encodePayload` writes the token form at `2` or higher and the legacy form below. `kv` is experimental until its NUT-18 text is final.
 
-Pass `format` to override the form. `'token'` suits a payee you know reads it; it cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first. `'legacy'` refuses v3 proofs.
-
-```typescript
-const tokenBody = pr.encodePayload(wallet.mint.mintUrl, proofsToSend, { format: 'token' });
-```
+The request alone decides the form. The token form cannot carry proofs from a pre-v1 keyset (a base64 keyset id), so swap those at the mint first.
 
 Build either form with `encodePayload` rather than plain `JSON.stringify`, which writes each `Amount` as a quoted string that other payees may reject.
 

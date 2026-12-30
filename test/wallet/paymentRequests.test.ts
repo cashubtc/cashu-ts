@@ -1068,11 +1068,14 @@ describe('NUT-18 payment payloads', () => {
   }
 
   describe('encodePayload', () => {
-    test.each(['token', 'legacy'] as const)(
+    test.each([
+      ['token', 2],
+      ['legacy', 1],
+    ] as const)(
       'round-trips the %s form through getPayloadMetadata, filling id and unit from the request',
-      (format) => {
-        const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
-        const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi', format });
+      (_form, keysetVersionByte) => {
+        const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat', keysetVersionByte });
+        const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi' });
         const meta = PaymentRequest.getPayloadMetadata(body);
         expect(meta).toMatchObject({ id: 'inv-1', unit: 'sat', mint: MINT, memo: 'hi' });
         // BigInt-safe: an amount beyond 2^53 survives exactly.
@@ -1080,17 +1083,20 @@ describe('NUT-18 payment payloads', () => {
       },
     );
 
-    test.each(['token', 'legacy'] as const)(
+    test.each([
+      ['token', 2],
+      ['legacy', 1],
+    ] as const)(
       'omits id and memo when absent and defaults the unit in the %s form',
-      (format) => {
-        const pr = new PaymentRequest({});
-        const body = pr.encodePayload(MINT, [makeProof(1n)], { format });
+      (_form, keysetVersionByte) => {
+        const pr = new PaymentRequest({ keysetVersionByte });
+        const body = pr.encodePayload(MINT, [makeProof(1n)]);
         const meta = PaymentRequest.getPayloadMetadata(body);
         expect(meta).not.toHaveProperty('id');
         expect(meta).not.toHaveProperty('memo');
         expect(meta.unit).toBe('sat');
 
-        const usd = pr.encodePayload(MINT, [makeProof(1n)], { unit: 'usd', format });
+        const usd = pr.encodePayload(MINT, [makeProof(1n)], { unit: 'usd' });
         expect(PaymentRequest.getPayloadMetadata(usd).unit).toBe('usd');
       },
     );
@@ -1108,9 +1114,18 @@ describe('NUT-18 payment payloads', () => {
       expect(() => preferred.encodePayload(MINT, [makeProof(1n)])).not.toThrow();
     });
 
-    test('writes the token form on request', () => {
-      const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
-      const body = pr.encodePayload(MINT, [makeProof(2n)], { memo: 'hi', format: 'token' });
+    test('writes the legacy form below keyset version byte 2', () => {
+      for (const keysetVersionByte of [undefined, 0, 1]) {
+        const pr = new PaymentRequest({ keysetVersionByte });
+        const body = pr.encodePayload(MINT, [makeProof(1n)]);
+        expect(readPaymentPayload(body).token).toBeUndefined();
+        expect(readLegacy(body).proofs).toHaveLength(1);
+      }
+    });
+
+    test('writes the token form at keyset version byte 2', () => {
+      const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat', keysetVersionByte: 2 });
+      const body = pr.encodePayload(MINT, [makeProof(2n)], { memo: 'hi' });
       const wire = JSON.parse(body) as Record<string, unknown>;
       expect(Object.keys(wire).sort()).toEqual(['id', 'token']);
       expect(wire.token).toMatch(/^cashuB/);
@@ -1147,14 +1162,12 @@ describe('NUT-18 payment payloads', () => {
     test('refuses proofs from a keyset above the keyset version', () => {
       const v3 = { ...makeProof(1n), id: V3_ID };
       const v2 = { ...makeProof(1n), id: '01' + 'ab'.repeat(32) };
-      // No kv: the payee takes pre-v3 proofs only, whatever the format.
+      // No kv: the payee takes pre-v3 proofs only.
       const pr = new PaymentRequest({});
       expect(pr.maxKeysetVersionByte).toBe(1);
-      for (const format of [undefined, 'token', 'legacy'] as const) {
-        expect(() => pr.encodePayload(MINT, [makeProof(1n), v3], { format })).toThrow(
-          'proof at index 1 is from a newer keyset than the payee accepts (version byte 1)',
-        );
-      }
+      expect(() => pr.encodePayload(MINT, [makeProof(1n), v3])).toThrow(
+        'proof at index 1 is from a newer keyset than the payee accepts (version byte 1)',
+      );
       const v1Only = new PaymentRequest({ keysetVersionByte: 0 });
       expect(() => v1Only.encodePayload(MINT, [v2])).toThrow(
         'than the payee accepts (version byte 0)',
@@ -1166,12 +1179,9 @@ describe('NUT-18 payment payloads', () => {
       ).not.toThrow();
     });
 
-    test('writes the legacy form on request', () => {
+    test('writes the legacy form with its fields', () => {
       const pr = new PaymentRequest({ id: 'inv-1', unit: 'sat' });
-      const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], {
-        memo: 'hi',
-        format: 'legacy',
-      });
+      const body = pr.encodePayload(MINT, [makeProof(9007199254740993n)], { memo: 'hi' });
       expect(Object.keys(JSON.parse(body) as object).sort()).toEqual([
         'id',
         'memo',
@@ -1185,37 +1195,19 @@ describe('NUT-18 payment payloads', () => {
       expect(payload.proofs[0].amount.toBigInt()).toBe(9007199254740993n);
     });
 
-    test('refuses the legacy form for v3 proofs', () => {
-      const pr = new PaymentRequest({ keysetVersionByte: 2 });
-      const v3 = { ...makeProof(1n), id: V3_ID };
-      expect(() => pr.encodePayload(MINT, [makeProof(1n), v3], { format: 'legacy' })).toThrow(
-        'v3 proofs must be sent in the token payload format',
-      );
-      expect(() => pr.encodePayload(MINT, [v3])).not.toThrow();
+    test.each([
+      ['token', 2],
+      ['legacy', 1],
+    ] as const)('refuses an empty proof list in the %s form', (_form, keysetVersionByte) => {
+      const pr = new PaymentRequest({ keysetVersionByte });
+      expect(() => pr.encodePayload(MINT, [])).toThrow('invalid payment payload: missing proofs');
     });
-
-    test.each(['token', 'legacy'] as const)(
-      'refuses an empty proof list in the %s form',
-      (format) => {
-        const pr = new PaymentRequest({});
-        expect(() => pr.encodePayload(MINT, [], { format })).toThrow(
-          'invalid payment payload: missing proofs',
-        );
-      },
-    );
 
     test('refuses short keyset ids in the legacy form', () => {
       const pr = new PaymentRequest({});
       const short = { ...makeProof(1n), id: '012345678901abcd' };
-      expect(() => pr.encodePayload(MINT, [makeProof(1n), short], { format: 'legacy' })).toThrow(
+      expect(() => pr.encodePayload(MINT, [makeProof(1n), short])).toThrow(
         'invalid payment payload: short keyset id at index 1',
-      );
-    });
-
-    test('rejects an unknown format', () => {
-      const pr = new PaymentRequest({});
-      expect(() => pr.encodePayload(MINT, [makeProof(1n)], { format: 'cbor' as 'legacy' })).toThrow(
-        'unknown payment payload format: cbor',
       );
     });
 
@@ -1233,9 +1225,9 @@ describe('NUT-18 payment payloads', () => {
     });
 
     test('defaults the unit when the token decoder leaves it unset', () => {
-      const body = new PaymentRequest({}).encodePayload(MINT, [makeProof(1n)], {
-        format: 'token',
-      });
+      const body = new PaymentRequest({ keysetVersionByte: 2 }).encodePayload(MINT, [
+        makeProof(1n),
+      ]);
       const payload = decodePaymentPayload(body, (t) => {
         const { unit: _unit, ...rest } = getDecodedToken(t, []);
         void _unit;

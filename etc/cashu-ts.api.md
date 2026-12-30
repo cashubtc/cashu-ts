@@ -2107,7 +2107,6 @@ class PaymentRequest_2 {
     encodePayload(mint: string, proofs: Proof[], opts?: {
         memo?: string;
         unit?: string;
-        format?: 'token' | 'legacy';
     }): string;
     feesFor(mint: string, meltMethods?: string[]): Amount;
     // (undocumented)
