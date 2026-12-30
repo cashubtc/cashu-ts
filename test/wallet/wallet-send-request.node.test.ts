@@ -192,7 +192,7 @@ describe('payee flow over a token payload', () => {
 
   test('passes a legacy payload through', () => {
     const proof = v2Proof();
-    const body = request.encodePayload(mintUrl, [proof], { format: 'legacy' });
+    const body = request.encodePayload(mintUrl, [proof]);
     expect(payee().decodePaymentPayload(body).proofs).toEqual([proof]);
   });
 });

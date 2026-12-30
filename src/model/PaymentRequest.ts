@@ -320,7 +320,7 @@ function payloadMetadataLegacy({ mint, unit, memo, proofs }: PaymentRequestPaylo
 }
 
 /**
- * Writes the legacy payload form, for payees that cannot read tokens. v3 proofs cannot use it.
+ * Writes the legacy payload form, for payees that cannot read tokens.
  */
 function encodePayloadLegacy(
   id: string | undefined,
@@ -329,9 +329,6 @@ function encodePayloadLegacy(
   proofs: Proof[],
   memo: string | undefined,
 ): string {
-  if (proofs.some(isBlsProof)) {
-    throw new CTSError('v3 proofs must be sent in the token payload format');
-  }
   const short = proofs.findIndex((p) => isShortKeysetId(p.id));
   if (short !== -1) {
     throw new CTSError(`invalid payment payload: short keyset id at index ${short}`);
@@ -580,25 +577,17 @@ export class PaymentRequest {
    * The form follows the request's
    * {@link PaymentRequest.maxKeysetVersionByte | keyset version byte}: the token form (`{ id, token
    * }`, a V4 token) at `2` or higher, the legacy proofs form below, which is all such a payee
-   * reads. `format` overrides it. Proofs must come from `mint` and net the request after fees:
-   * `wallet.ops.sendToRequest` produces both.
+   * reads. Proofs must come from `mint` and net the request after fees: `wallet.ops.sendToRequest`
+   * produces both.
    * @param mint - The mint the proofs are from.
    * @param proofs - The proofs to send (eg the `send` half of a send flow).
    * @param opts.memo - Optional memo for the payee.
    * @param opts.unit - Unit when the request has none (default 'sat').
-   * @param opts.format - `'token'` or `'legacy'`, overriding the default.
    * @throws If the request has a strict mint list and `mint` is not in it, `proofs` is empty or
    *   over the cap, a proof's keyset version byte is above the request's, or the legacy form is
-   *   used with v3 proofs or short keyset ids.
+   *   used with short keyset ids.
    */
-  encodePayload(
-    mint: string,
-    proofs: Proof[],
-    opts?: { memo?: string; unit?: string; format?: 'token' | 'legacy' },
-  ): string {
-    if (opts?.format !== undefined && opts.format !== 'token' && opts.format !== 'legacy') {
-      throw new CTSError(`unknown payment payload format: ${String(opts.format)}`);
-    }
+  encodePayload(mint: string, proofs: Proof[], opts?: { memo?: string; unit?: string }): string {
     if (this.isMintListStrict && !this.includesMint(mint)) {
       throw new CTSError("mint is not in the request's strict mint list");
     }
@@ -611,10 +600,9 @@ export class PaymentRequest {
         `proof at index ${over} is from a newer keyset than the payee accepts (version byte ${max})`,
       );
     }
-    // NUT-18: below version byte 2 the payee reads only the legacy payload.
-    const format = opts?.format ?? (max >= V3_KEYSET_VERSION ? 'token' : 'legacy');
+    // NUT-18: below version byte 2 the payer MUST send the legacy payload.
     const unit = this.unit ?? opts?.unit ?? 'sat';
-    if (format === 'legacy') {
+    if (max < V3_KEYSET_VERSION) {
       return encodePayloadLegacy(this.id, mint, unit, proofs, opts?.memo);
     }
     const token = getEncodedToken({ mint, unit, proofs, memo: opts?.memo });

@@ -595,7 +595,7 @@ wallet.assertPaymentRequestSatisfied(pr, proofs, { expectedAmount: 100, privkey:
 
 ## NUT-18 payment payloads gain the token form
 
-NUT-18 payloads can now be `{ id, token }`, where `token` is a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. `encodePayload` writes it when the request's keyset version byte (`kv`, read through `pr.maxKeysetVersionByte`) is `2` or higher, and keeps the legacy form below that, as payees on older releases cannot read a token. A request carries `kv` only when set (`.keysetVersionByte(2)` on the builder), and `sendToRequest` and `encodePayload` refuse proofs from a keyset newer than the request accepts, so a v3 wallet pays an unlocked request that has no `kv` from an older active keyset, and is refused when the mint has none. `{ format: 'token' }` or `{ format: 'legacy' }` overrides the form: the token form refuses proofs from a pre-v1 keyset (a base64 keyset id), and the legacy form refuses v3 proofs.
+NUT-18 payloads can now be `{ id, token }`, where `token` is a V4 (`cashuB`) token carrying the mint, unit, memo and proofs. `encodePayload` writes it when the request's keyset version byte (`kv`, read through `pr.maxKeysetVersionByte`) is `2` or higher, and keeps the legacy form below that, as payees on older releases cannot read a token. A request carries `kv` only when set (`.keysetVersionByte(2)` on the builder), and `sendToRequest` and `encodePayload` refuse proofs from a keyset newer than the request accepts, so a v3 wallet pays an unlocked request that has no `kv` from an older active keyset, and is refused when the mint has none. The token form refuses proofs from a pre-v1 keyset (a base64 keyset id).
 
 `PaymentRequest.decodePayload` is replaced by two steps. A token may carry short keyset ids, which resolve only against the mint's keysets (NUT-00). `PaymentRequest.getPayloadMetadata` reads the id, mint, unit, memo and amounts without keysets; `wallet.decodePaymentPayload` returns the `PaymentRequestPayload` with full keyset ids, so that wallet must be loaded first. Both read either form and reject a payload that mixes them, and both refuse a legacy payload carrying v3 proofs.
 
@@ -609,9 +609,6 @@ const payload = PaymentRequest.decodePayload(body);
 const meta = PaymentRequest.getPayloadMetadata(body); // pick the wallet for meta.mint, meta.unit
 await wallet.loadMint();
 const payload = wallet.decodePaymentPayload(body);
-
-// Paying a payee known to read the token form
-const tokenBody = pr.encodePayload(mintUrl, send, { format: 'token' });
 ```
 
 ---
