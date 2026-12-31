@@ -72,7 +72,16 @@ function nut00V3RoundTrip(keysetId: string) {
   if (verifyDLEQProofForY(Y, { e: dleq.e, s: sBad, r }, C, K)) {
     throw new Error('tampered DLEQ verified');
   }
-  const token = (s: string) =>
+  // r + n is the same blinding factor modulo n: a verifier must range-check it, not reduce it.
+  const rBad = bytesToHex(numberToBytesBE(r + secp256k1.Point.CURVE().n, 32));
+  let reduced = false;
+  try {
+    reduced = verifyDLEQProofForY(Y, { e: dleq.e, s: dleq.s, r: BigInt('0x' + rBad) }, C, K);
+  } catch {
+    // out of range
+  }
+  if (reduced) throw new Error('out-of-range r verified');
+  const token = (s: string, rHex: string = carried.r) =>
     getEncodedToken({
       mint: 'https://mint.test',
       unit: 'sat',
@@ -82,7 +91,7 @@ function nut00V3RoundTrip(keysetId: string) {
           amount: Amount.from(1),
           secret,
           C: C.toHex(true),
-          dleq: { ...carried, s },
+          dleq: { ...carried, s, r: rHex },
           spend_info: { k: bytesToHex(k) },
         },
       ],
@@ -102,6 +111,8 @@ function nut00V3RoundTrip(keysetId: string) {
     token: token(carried.s),
     bad_s: bytesToHex(sBad),
     bad_token: token(bytesToHex(sBad)),
+    bad_r: rBad,
+    bad_r_token: token(carried.s, rBad),
   };
 }
 
@@ -149,16 +160,17 @@ function nut02V3Keyset(
   input_fee_ppk?: number,
   final_expiry?: number,
   versionByte: 2 | 3 = 2,
+  scalars: bigint[] = KEY_SCALARS,
 ) {
-  if (amounts.length > KEY_SCALARS.length) {
+  if (amounts.length > scalars.length) {
     throw new Error(`extend KEY_SCALARS beyond ${KEY_SCALARS.length} entries`);
   }
   const keys: Record<string, string> = {};
   amounts.forEach((amt, i) => {
     keys[amt.toString()] =
       versionByte === 3
-        ? hex(g2PubFromScalar(KEY_SCALARS[i]))
-        : secp256k1.Point.BASE.multiply(KEY_SCALARS[i]).toHex(true);
+        ? hex(g2PubFromScalar(scalars[i]))
+        : secp256k1.Point.BASE.multiply(scalars[i]).toHex(true);
   });
   const id = deriveKeysetId(keys, {
     versionByte,
@@ -286,7 +298,8 @@ const nut02 = {
   vector_1: nut02V3Keyset([1, 2, 4, 8], 'sat'),
   vector_2: nut02V3Keyset([1, 2, 4, 8], 'sat', 100, 2000000000),
   vector_3: nut02V3Keyset([1, 2, 4, 8, 16], 'sat'),
-  vector_4: nut02V3Keyset([1], 'auth'),
+  // Its own scalar: no key serves two keysets (NUT-01).
+  vector_4: nut02V3Keyset([1], 'auth', undefined, undefined, 2, [419n]),
 };
 const out = {
   nut00_v3_round_trip: nut00V3RoundTrip(nut02.vector_1.id),

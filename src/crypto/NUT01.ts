@@ -19,6 +19,7 @@ import {
   assertSpendableVersion,
   isBlsKeyset,
   isNutrootKeyset,
+  MAX_SUPPORTED_KEYSET_VERSION_BYTE,
   secpHashToCurveForKeyset,
 } from './curves';
 
@@ -88,6 +89,9 @@ export function createNewMintKeys(
     throw new CTSError('createNewMintKeys: pow2height must be an integer in [0, 64]');
   }
   const { expiry, input_fee_ppk, unit = 'sat', versionByte = 1 } = options || {};
+  if (versionByte > MAX_SUPPORTED_KEYSET_VERSION_BYTE) {
+    throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
+  }
   let counter = 0n;
   const pubKeys: RawMintKeys = {};
   const privKeys: RawMintKeys = {};

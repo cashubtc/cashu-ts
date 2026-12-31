@@ -112,6 +112,8 @@ function dleqHolds(p: Proof, key: string, require: boolean): boolean {
   // A DLEQ the wallet never completed with its own `r` is malformed, not absent: it cannot be
   // re-blinded, and a zero blinding factor would assert the message was never blinded at all.
   if (p.dleq.r == undefined) return false;
+  // NUT-00: on a v3 keyset the carried blinding factor is 32 bytes.
+  if (isNutrootKeyset(p.id) && p.dleq.r.length !== 64) return false;
   try {
     return verifyDLEQProofForY(
       secpHashToCurveForKeyset(new TextEncoder().encode(p.secret), p.id),

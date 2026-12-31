@@ -72,7 +72,8 @@ const mintKeys = (amounts: string[]) =>
   Object.fromEntries(amounts.map((a) => [a, G.multiply(MINT_SCALARS[a]).toHex(true)]));
 const VEC1_KEYS = mintKeys(['1', '2', '4', '8']);
 const KEYSET_ID = deriveKeysetId(VEC1_KEYS, { versionByte: 2, unit: 'sat' });
-const AUTH_KEYS = mintKeys(['1']);
+// Its own scalar: no key serves two keysets (NUT-01).
+const AUTH_KEYS = { '1': G.multiply(419n).toHex(true) };
 const AUTH_KEYSET_ID = deriveKeysetId(AUTH_KEYS, { versionByte: 2, unit: 'auth' });
 // NUT-06 example identity (seed: UTF-8 of 'NUT-06 example mint seed'); scopes the 0x04 quote lock keys.
 const MINT_IDENTITY = '0338596797cef0627f653cd6568387361b00314add55d9f1ea9c94f46ae421e3da';
@@ -155,7 +156,7 @@ d.nut13_v3.comment = d.nut13_v3.comment.replace(claim, summary);
 
 d.keysets = {
   comment:
-    'NUT-02 V3 keysets behind these vectors. Mint scalars are 7, 13, 29 and 71 for amounts 1, 2, 4 and 8, so a blind signature is C_ = scalar * B_. Transactions use sat; auth is the NUT-22 blind auth keyset.',
+    'NUT-02 V3 keysets behind these vectors. Mint scalars are 7, 13, 29 and 71 for amounts 1, 2, 4 and 8, so a blind signature is C_ = scalar * B_. Transactions use sat; auth is the NUT-22 blind auth keyset, with scalar 419.',
   sat: { id: KEYSET_ID, unit: 'sat', keys: VEC1_KEYS },
   auth: { id: AUTH_KEYSET_ID, unit: 'auth', keys: AUTH_KEYS },
 };
