@@ -138,15 +138,7 @@ export {
   unblindSignature,
   constructUnblindedSignature,
 } from './crypto/curve_secp';
-export {
-  type CurvePoint,
-  asSecpPoint,
-  pointFromHexAuto,
-  pointToHex,
-  isNutrootKeyset,
-  hashToCurveHexForKeyset,
-  getKeysetIdInt,
-} from './crypto/curves';
+export { isNutrootKeyset, hashToCurveHexForKeyset, getKeysetIdInt } from './crypto/curves';
 export {
   type RawMintKeys,
   type SerializedMintKeys,

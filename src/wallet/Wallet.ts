@@ -351,11 +351,10 @@ class Wallet {
    *   `OutputData.create*()`. Custom creators are an escape hatch for runtime-specific needs, and
    *   compatibility and maintenance are the integrator's responsibility.
    * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
-   *   `hashToCurveHexForKeyset` does: hash the secret string as UTF-8, except a v3 or v4 secret,
-   *   which is a point in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v4
-   *   `03…` ids are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native
-   *   implementation: a restore scan hashes every counter it visits, and the pure JS BLS hash
-   *   dominates that cost. Same support terms as `outputDataCreator`.
+   *   `hashToCurveHexForKeyset` does: hash the secret string as UTF-8, except a v3 secret, which is
+   *   a point in hex and hashes as its raw 33 bytes under its own tag. The keyset id selects which.
+   *   Use it to plug a WASM or native implementation: a restore scan hashes every counter it
+   *   visits. Same support terms as `outputDataCreator`.
    * @param options.requireSigDleq Fail mint/swap/melt responses that omit DLEQ proofs on returned
    *   blinded signatures: on a v3 keyset always, and before v3 when the mint advertises NUT-12.
    *   Without it such a signature is kept unverified, with a warning on v3. This is a fail-fast
@@ -3057,6 +3056,7 @@ class Wallet {
     }
     const response = { outputs, signatures };
     await this._ensureKeysetsForSignatures(response.signatures);
+    response.signatures.forEach((s, i) => !s.amount.isZero() && this.checkV3SignatureDleq(s, i));
     // counters here are contiguous from `start`, so the index maps straight onto one
     const { proofs, lastIndex } = await proofsFromRestoreResponse(
       outputData,
@@ -3198,6 +3198,7 @@ class Wallet {
 
     const response = await this.mint.restore({ outputs: outputsForWire(outputs) }, { signal });
     await this._ensureKeysetsForSignatures(response.signatures);
+    response.signatures.forEach((s, i) => !s.amount.isZero() && this.checkV3SignatureDleq(s, i));
     // outputCounters is ascending, so the last signed index carries the highest live counter
     const { proofs, lastIndex } = await proofsFromRestoreResponse(
       outputs,
@@ -3703,25 +3704,32 @@ class Wallet {
         `Mint returned signature with wrong amount at index ${i}: expected ${outputData[i].blindedMessage.amount.toString()}, got ${signatures[i].amount.toString()}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
       );
       // v4 (BLS) signatures intentionally omit DLEQ: pairing verification replaces it.
-      const sigId = signatures[i].id;
-      if (isBlsKeyset(sigId) || signatures[i].dleq) continue;
-      // NUT-00: a v3 signature always carries a DLEQ, whatever the mint advertises.
-      const v3 = isNutrootKeyset(sigId);
-      this.failIf(
-        this._requireSigDleq && v3,
-        `Mint returned a v3 signature without DLEQ proof at index ${i}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
-      );
+      if (isBlsKeyset(signatures[i].id) || signatures[i].dleq) continue;
+      this.checkV3SignatureDleq(signatures[i], i);
       this.failIf(
         requiresDleq,
         `Mint supports NUT-12, but returned a signature without DLEQ proof at index ${i}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
       );
-      if (v3) {
-        this._logger.warn('Mint returned a v3 signature without a DLEQ proof: kept unverified', {
-          index: i,
-          keysetId: sigId,
-        });
-      }
     }
+  }
+
+  /**
+   * NUT-00: a v3 signature always carries a DLEQ, whatever the mint advertises.
+   *
+   * @remarks
+   * One without is kept unverified with a warning, as its inputs are already spent, unless the
+   * wallet was built with `requireSigDleq`.
+   */
+  private checkV3SignatureDleq(signature: SerializedBlindedSignature, index: number): void {
+    if (signature.dleq || isBlsKeyset(signature.id) || !isNutrootKeyset(signature.id)) return;
+    this.failIf(
+      this._requireSigDleq,
+      `Mint returned a v3 signature without DLEQ proof at index ${index}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
+    );
+    this._logger.warn('Mint returned a v3 signature without a DLEQ proof: kept unverified', {
+      index,
+      keysetId: signature.id,
+    });
   }
 
   private validateMintQuoteAvailableAmount(
@@ -5310,7 +5318,7 @@ class Wallet {
    * Get an array of the states of proofs from the mint (as an array of CheckStateEnum's)
    *
    * @param proofs Each proof must carry `id` and `secret`. The keyset id selects the hash-to-curve
-   *   variant: v0 to v3 use secp256k1; v4 (`03…`) uses BLS12-381 G1.
+   *   rule: the secret string before v3, the secret's raw 33 bytes under its own tag on v3.
    * @param opts.budgetMs Milliseconds of hashing between yields to the event loop. Default 50;
    *   lower it when running several checks at once so together they stay within a frame budget.
    * @returns NUT-07 state for each proof, in same order.
@@ -5364,7 +5372,7 @@ class Wallet {
   }
 
   /**
-   * Checks that the mint signed each proof (DLEQ, or pairing on v4), loading keys as needed.
+   * Checks that the mint signed each proof (by its DLEQ), loading keys as needed.
    *
    * @remarks
    * `verifyMintSignatures` with this wallet's keysets: chunked, yielding, never throwing per proof.

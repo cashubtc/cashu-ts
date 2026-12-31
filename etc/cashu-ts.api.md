@@ -139,9 +139,6 @@ export class AmountWithUnitError extends CTSError {
     constructor(message: string);
 }
 
-// @public (undocumented)
-export function asSecpPoint(pt: WeierstrassPoint<bigint>): CurvePoint;
-
 // @public
 export function assertNutrootSecret(secret: Uint8Array | string): void;
 
@@ -481,15 +478,6 @@ export class CTSError extends Error {
     // (undocumented)
     readonly cause?: unknown;
 }
-
-// @public
-export type CurvePoint = {
-    kind: 'secp';
-    pt: WeierstrassPoint<bigint>;
-} | {
-    kind: 'blsG1';
-    pt: G1Point;
-};
 
 // @public
 export function decodePaymentRequest(paymentRequest: string): PaymentRequest_2;
@@ -2176,12 +2164,6 @@ export function pointFromBytes(bytes: Uint8Array): WeierstrassPoint<bigint>;
 export function pointFromHex(hex: string): WeierstrassPoint<bigint>;
 
 // @public
-export function pointFromHexAuto(hex: string): CurvePoint;
-
-// @public (undocumented)
-export function pointToHex(p: CurvePoint): string;
-
-// @public
 export type PostRestorePayload = {
     outputs: SerializedBlindedMessage[];
 };
@@ -3245,10 +3227,6 @@ export class WSConnection {
     // (undocumented)
     readonly url: URL;
 }
-
-// Warnings were encountered during analysis:
-//
-// lib/types/index.d.ts:1157:11 - (ae-forgotten-export) The symbol "G1Point" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

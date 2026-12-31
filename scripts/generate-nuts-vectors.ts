@@ -19,13 +19,14 @@ import {
   type G2Point,
 } from '../src/crypto/curve_bls';
 import {
-  blindMessage,
+  blindPoint,
   createBlindSignature,
-  hashToCurve,
+  hashToCurveNutroot,
   unblindSignature,
 } from '../src/crypto/curve_secp';
-import { createDLEQProof, verifyDLEQProof } from '../src/crypto/NUT12';
-import { deriveKeysetId } from '../src/utils/core';
+import { createDLEQProof, verifyDLEQProof, verifyDLEQProofForY } from '../src/crypto/NUT12';
+import { Amount } from '../src/model/Amount';
+import { deriveKeysetId, getEncodedToken } from '../src/utils/core';
 
 const G2 = bls12_381.G2.Point.BASE;
 
@@ -39,32 +40,68 @@ function hex(p: { toBytes: (compressed: boolean) => Uint8Array }): string {
 
 // ---------------------------------------------------------------------------
 // 1. NUT-00 v3 round-trip: BDHKE on secp256k1 over a point secret's raw 33 bytes, with the
-//    mint's DLEQ. secret = 1*G, r=3, a=2.
+//    mint's DLEQ. secret = 1*G, r=3, and a=7, the amount-1 key of NUT-02 V3 vector 1, so the
+//    proof also travels as a token on that keyset.
 // ---------------------------------------------------------------------------
-function nut00V3RoundTrip() {
+function nut00V3RoundTrip(keysetId: string) {
+  const k = numberToBytesBE(1n, 32);
   const secret = secp256k1.Point.BASE.toHex(true);
   const r = 3n;
-  const a = numberToBytesBE(2n, 32);
+  const a = numberToBytesBE(KEY_SCALARS[0], 32);
 
-  const Y = hashToCurve(hexToBytes(secret));
-  const K = secp256k1.Point.BASE.multiply(2n);
-  const { B_ } = blindMessage(hexToBytes(secret), r);
-  const { C_ } = createBlindSignature(B_, a, 'test');
+  const Y = hashToCurveNutroot(hexToBytes(secret));
+  const K = secp256k1.Point.BASE.multiply(KEY_SCALARS[0]);
+  const { B_ } = blindPoint(Y, r);
+  const { C_ } = createBlindSignature(B_, a, keysetId);
   const dleq = createDLEQProof(B_, a);
   if (!verifyDLEQProof(dleq, B_, C_, K)) throw new Error('DLEQ verify failed');
   const C = unblindSignature(C_, r, K);
-  if (!C.equals(Y.multiply(2n))) throw new Error('round-trip verify failed');
+  if (!C.equals(Y.multiply(KEY_SCALARS[0]))) throw new Error('round-trip verify failed');
+
+  const carried = {
+    e: bytesToHex(dleq.e),
+    s: bytesToHex(dleq.s),
+    r: bytesToHex(numberToBytesBE(r, 32)),
+  };
+  // Carol's side: rebuild the blinded pair from C and r, and verify the same proof.
+  if (!verifyDLEQProofForY(Y, { e: dleq.e, s: dleq.s, r }, C, K)) {
+    throw new Error('carried DLEQ verify failed');
+  }
+  // One bit off in s: the same token must fail.
+  const sBad = numberToBytesBE(BigInt('0x' + carried.s) ^ 1n, 32);
+  if (verifyDLEQProofForY(Y, { e: dleq.e, s: sBad, r }, C, K)) {
+    throw new Error('tampered DLEQ verified');
+  }
+  const token = (s: string) =>
+    getEncodedToken({
+      mint: 'https://mint.test',
+      unit: 'sat',
+      proofs: [
+        {
+          id: keysetId,
+          amount: Amount.from(1),
+          secret,
+          C: C.toHex(true),
+          dleq: { ...carried, s },
+          spend_info: { k: bytesToHex(k) },
+        },
+      ],
+    });
 
   return {
     secret,
-    r: bytesToHex(numberToBytesBE(r, 32)),
+    r: carried.r,
     a: bytesToHex(a),
     Y: Y.toHex(true),
     K: K.toHex(true),
     B_: B_.toHex(true),
     C_: C_.toHex(true),
-    dleq: { e: bytesToHex(dleq.e), s: bytesToHex(dleq.s) },
+    dleq: { e: carried.e, s: carried.s },
     C: C.toHex(true),
+    k: bytesToHex(k),
+    token: token(carried.s),
+    bad_s: bytesToHex(sBad),
+    bad_token: token(bytesToHex(sBad)),
   };
 }
 
@@ -245,16 +282,17 @@ function nut00Batch() {
 // ---------------------------------------------------------------------------
 // Output
 // ---------------------------------------------------------------------------
+const nut02 = {
+  vector_1: nut02V3Keyset([1, 2, 4, 8], 'sat'),
+  vector_2: nut02V3Keyset([1, 2, 4, 8], 'sat', 100, 2000000000),
+  vector_3: nut02V3Keyset([1, 2, 4, 8, 16], 'sat'),
+  vector_4: nut02V3Keyset([1], 'auth'),
+};
 const out = {
-  nut00_v3_round_trip: nut00V3RoundTrip(),
-  nut02_v3: {
-    vector_1: nut02V3Keyset([1, 2, 4, 8], 'sat'),
-    vector_2: nut02V3Keyset([1, 2, 4, 8], 'sat', 100, 2000000000),
-    vector_3: nut02V3Keyset([1, 2, 4, 8, 16], 'sat'),
-    vector_4: nut02V3Keyset([1], 'auth'),
-  },
+  nut00_v3_round_trip: nut00V3RoundTrip(nut02.vector_1.id),
+  nut02_v3: nut02,
+  // v4 (BLS12-381) primitives, held back: no keyset vector while the version cap is 0x02.
   v4_round_trip: nut00RoundTrip(),
   v4_batch: nut00Batch(),
-  v4_keyset: nut02V3Keyset([1, 2, 4, 8], 'sat', undefined, undefined, 3),
 };
 console.log(JSON.stringify(out, null, 2));

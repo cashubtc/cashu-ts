@@ -75,7 +75,7 @@ type BlindAuthMintResponse = {
  *
  * - Owns CAT lifecycle (stores, optional refresh via attached OIDCAuth)
  * - Mints and serves BATs (NUT-22)
- * - Verifies minted BATs (DLEQ on v0 to v3; BLS pairing on v4 keysets)
+ * - Verifies minted BATs by their DLEQ.
  * - Supplies serialized BATs for 'Blind-auth' and CAT for 'Clear-auth'
  */
 export class AuthManager implements AuthProvider {
@@ -547,9 +547,8 @@ export class AuthManager implements AuthProvider {
     }));
     const proofs = outputs.map((d, i) => d.toProof(signatures[i], keys));
     try {
-      // v4 BATs: redundant with the pairing check inside toProof (~1 extra pairing per BAT,
-      // only on top-up). Kept for the secp branch where it enforces DLEQ-must-be-present —
-      // before v3, toProof's DLEQ check is conditional on the field being sent.
+      // toProof verifies a DLEQ only when the mint sent one. This is where a BAT without one
+      // is refused.
       const { invalid } = await verifyReceivedProofs(proofs, () => keys, { requireDleq: true });
       if (invalid.length > 0) throw invalid[0].error;
     } catch (err) {

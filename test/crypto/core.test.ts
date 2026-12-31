@@ -9,6 +9,7 @@ import {
   asBlsG1Point,
   asSecpPoint,
   hashToCurve,
+  hashToCurveNutroot,
   hashToCurveHexForKeyset,
   pointFromHex,
   pointFromHexAuto,
@@ -35,6 +36,7 @@ import {
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
 import { decodeBase64ToUint8Legacy } from '../../src/utils';
+import { V4_ENABLED } from '../consts';
 
 const SECRET_MESSAGE = 'test_message';
 
@@ -212,12 +214,12 @@ describe('CurvePoint helpers', () => {
 });
 
 describe('isBlsKeyset', () => {
-  test('v4 (`03…`) full-form (66 char) is BLS', () => {
+  test.skipIf(!V4_ENABLED)('v4 (`03…`) full-form (66 char) is BLS', () => {
     expect(isBlsKeyset('03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d')).toBe(
       true,
     );
   });
-  test('v4 (`03…`) short-form (16 char) is BLS, the form tokens carry', () => {
+  test.skipIf(!V4_ENABLED)('v4 (`03…`) short-form (16 char) is BLS, the form tokens carry', () => {
     expect(isBlsKeyset('03ce4c47836fd0e6')).toBe(true);
   });
   test('v1 (`00…`), v2 (`01…`) and v3 (`02…`) hex keysets are not BLS', () => {
@@ -317,11 +319,13 @@ describe('schnorrVerifyDigest', () => {
 });
 
 describe('isNutrootKeyset', () => {
-  test('v3 (`02…`) and v4 (`03…`) ids take nutroot rules, in either form', () => {
-    for (const version of ['02', '03']) {
-      expect(isNutrootKeyset(version + 'ce4c47836fd0e6')).toBe(true);
-      expect(isNutrootKeyset(version + '11'.repeat(32))).toBe(true);
-    }
+  test('v3 (`02…`) ids take nutroot rules, in either form', () => {
+    expect(isNutrootKeyset('02ce4c47836fd0e6')).toBe(true);
+    expect(isNutrootKeyset('02' + '11'.repeat(32))).toBe(true);
+  });
+  test('v4 (`03…`) ids do only while the version cap admits them', () => {
+    expect(isNutrootKeyset('03ce4c47836fd0e6')).toBe(V4_ENABLED);
+    expect(isBlsKeyset('03' + '11'.repeat(32))).toBe(V4_ENABLED);
   });
   test('pre-v3, unknown versions and non-canonical ids do not', () => {
     expect(isNutrootKeyset('00bd033559de27d0')).toBe(false);
@@ -347,7 +351,7 @@ describe('hashToCurveHexForKeyset', () => {
       hashToCurve(bytes).toHex(true),
     );
     expect(hashToCurveHexForKeyset(secret, '02' + '11'.repeat(32))).toBe(
-      hashToCurve(bytes).toHex(true),
+      hashToCurveNutroot(bytes).toHex(true),
     );
   });
 
@@ -355,13 +359,15 @@ describe('hashToCurveHexForKeyset', () => {
     expect(() => hashToCurveHexForKeyset('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
   });
 
-  test('a point secret hashes as its raw 33 bytes on a nutroot keyset, as text before v3', () => {
+  test('a point secret hashes as its raw 33 bytes under the nutroot tag on v3, as text before', () => {
     const secret = '0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9';
     const raw = hexToBytes(secret);
     const text = new TextEncoder().encode(secret);
     expect(hashToCurveHexForKeyset(secret, '02' + '11'.repeat(32))).toBe(
-      hashToCurve(raw).toHex(true),
+      hashToCurveNutroot(raw).toHex(true),
     );
+    // Its own tag: the same 33 bytes as a pre-v3 secret land on another Y.
+    expect(hashToCurveNutroot(raw).toHex(true)).not.toBe(hashToCurve(raw).toHex(true));
     expect(hashToCurveHexForKeyset(secret, '01' + '11'.repeat(32))).toBe(
       hashToCurve(text).toHex(true),
     );

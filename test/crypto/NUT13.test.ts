@@ -8,8 +8,8 @@ import {
   deriveSecretAndBlindingFactor,
   findLegacyDerivationCollisions,
   getKeysetIdInt,
-  hashToCurve,
   hashToCurveHexForKeyset,
+  hashToCurveNutroot,
   mnemonicToSeedSync,
 } from '../../src/crypto';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
@@ -24,6 +24,7 @@ import {
 } from '../../src/crypto/NUT13';
 import { CTSError } from '../../src/model/Errors';
 import { decodeBase64ToUint8Legacy } from '../../src/utils';
+import { V4_ENABLED } from '../consts';
 import { nut13_v3 as nut13Vectors } from '../vectors/nutroot-v3.json';
 
 // The NUT-13 helpers take the 64-byte BIP-39 seed; pad a label out to that length.
@@ -201,16 +202,19 @@ describe('v3 derivation', () => {
     }
   });
 
-  test('a v4 (BLS) keyset samples its blinding factor below BLS_FR_ORDER', () => {
-    const v4KeysetId = '03' + v3KeysetId.slice(2);
-    for (let counter = 0; counter < 8; counter++) {
-      const { blindingFactor, secret } = deriveSecretAndBlindingFactor(seed, v4KeysetId, counter);
-      expect(secret).toHaveLength(33);
-      const r = bytesToNumberBE(blindingFactor);
-      expect(r).toBeGreaterThan(0n);
-      expect(r).toBeLessThan(BLS_FR_ORDER);
-    }
-  });
+  test.skipIf(!V4_ENABLED)(
+    'a v4 (BLS) keyset samples its blinding factor below BLS_FR_ORDER',
+    () => {
+      const v4KeysetId = '03' + v3KeysetId.slice(2);
+      for (let counter = 0; counter < 8; counter++) {
+        const { blindingFactor, secret } = deriveSecretAndBlindingFactor(seed, v4KeysetId, counter);
+        expect(secret).toHaveLength(33);
+        const r = bytesToNumberBE(blindingFactor);
+        expect(r).toBeGreaterThan(0n);
+        expect(r).toBeLessThan(BLS_FR_ORDER);
+      }
+    },
+  );
 
   test('matches the shared nutroot-v3 nut13 vectors', () => {
     const vseed = hexToBytes(nut13Vectors.seed_hex);
@@ -231,7 +235,7 @@ describe('v3 derivation', () => {
     // JSON carries hex, the hash input is binary (nutroot secrets), and legacy non-point secrets
     // still hash as utf8.
     const yFromString = hashToCurveHexForKeyset(output.secret, nut13Vectors.keyset_id);
-    const yFromRaw = hashToCurve(hexToBytes(output.secret));
+    const yFromRaw = hashToCurveNutroot(hexToBytes(output.secret));
     expect(yFromString).toBe(output.Y);
     expect(yFromRaw.toHex(true)).toBe(output.Y);
   });

@@ -55,6 +55,7 @@ import {
   NUT02_V3_VECTOR1_KEYS,
   NUT02_V3_VECTOR2_KEYS,
   PUBKEYS,
+  V4_ENABLED,
 } from '../consts';
 import vectors from '../vectors/nutroot-v3.json';
 
@@ -686,6 +687,23 @@ describe('test keyset derivation', () => {
     expect(noExpiryId).toBe(keysetId);
   });
 
+  test('derives NUT-02 version 3 vectors 3 and 4', () => {
+    const five = {
+      '1': '025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc',
+      '2': '03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8',
+      '4': '02c44d12c7065d812e8acf28d7cbb19f9011ecd9e9fdf281b0e6a3b5e87d22e7db',
+      '8': '02290798c2b6476830da12fe02287e9e777aa3fba1c355b17a722d362f84614fba',
+      '16': '02c40747cc9d012cb1a13b8148309c6de7ec25d6945d657146b9d5994b8feb1111',
+    };
+    expect(utils.deriveKeysetId(five, { versionByte: 2, unit: 'sat' })).toBe(
+      '02237a949cecc3b0dbb1df4727b403c55b436cb2561d530a5a483ca303e3a573f3',
+    );
+    const auth = { '1': five['1'] };
+    expect(utils.deriveKeysetId(auth, { versionByte: 2, unit: 'auth' })).toBe(
+      '0214240702e5b0f536daf6a2ef9fbf62d78c7b70b681bb765651a4c41300c7a8a7',
+    );
+  });
+
   test('NUT-02 V3 derivation is case-insensitive in pubkey hex and rejects an invalid unit', () => {
     const upperKeys = Object.fromEntries(
       Object.entries(NUT02_V3_VECTOR2_KEYS.keys).map(([k, v]) => [k, v.toUpperCase()]),
@@ -1197,7 +1215,7 @@ describe('test zero-knowledge utilities', () => {
     });
     expect(invalid[0].error.message).toBe('not in this wallet');
   });
-  describe('v4 (BLS) proof signature verification', () => {
+  describe.skipIf(!V4_ENABLED)('v4 (BLS) proof signature verification', () => {
     // v4 proofs carry point secrets, so C is signed over the point's own Y. The
     // primitive's Nutshell vector is pinned in the curve_bls tests instead.
     const v4Id = '03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
@@ -1485,7 +1503,7 @@ describe('test zero-knowledge utilities', () => {
       );
     });
 
-    describe('v4 BLS batches', () => {
+    describe.skipIf(!V4_ENABLED)('v4 BLS batches', () => {
       // Point secret with C = a * Y, the only shape a v4 keyset accepts.
       const v4Id = '03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
       const pointSecret = (n: number) =>
@@ -2929,7 +2947,7 @@ describe('nutroot proof helpers', () => {
 
   test('isNutrootProof follows the keyset id', () => {
     expect(utils.isNutrootProof(nutrootProof())).toBe(true);
-    expect(utils.isNutrootProof({ id: `03${'ab'.repeat(32)}` })).toBe(true);
+    expect(utils.isNutrootProof({ id: `03${'ab'.repeat(32)}` })).toBe(V4_ENABLED);
     expect(utils.isNutrootProof({ id: `00${'11'.repeat(16)}` })).toBe(false);
   });
 

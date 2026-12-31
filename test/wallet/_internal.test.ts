@@ -11,7 +11,7 @@ import {
   stringifyOutputTypeForLog,
   proofsFromRestoreResponse,
 } from '../../src/wallet/_internal';
-import { PUBKEYS } from '../consts';
+import { PUBKEYS, V4_ENABLED } from '../consts';
 
 describe('ceilLog2', () => {
   test('matches Math.ceil(Math.log2(n)) for small values', () => {
@@ -217,7 +217,9 @@ describe('scanProfile', () => {
     expect(scanProfile('I2yN+iRYfkzT')).toEqual({ batchSize: 200, poolSize: 2 });
     expect(scanProfile(`02${'ab'.repeat(32)}`)).toEqual({ batchSize: 500, poolSize: 2 });
     // v4 (BLS): the pure JS hash-to-curve dominates, so batches are smaller
-    expect(scanProfile(`03${'ab'.repeat(32)}`)).toEqual({ batchSize: 300, poolSize: 2 });
+    if (V4_ENABLED) {
+      expect(scanProfile(`03${'ab'.repeat(32)}`)).toEqual({ batchSize: 300, poolSize: 2 });
+    }
   });
 });
 

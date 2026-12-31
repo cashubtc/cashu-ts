@@ -14,8 +14,13 @@ import {
   getG2PubKeyFromPrivKey,
   hashToCurveBls,
 } from './curve_bls';
-import { createRandomSecretKey, getPubKeyFromPrivKey, hashToCurve } from './curve_secp';
-import { isBlsKeyset, isNutrootKeyset, secretHashInput } from './curves';
+import { createRandomSecretKey, getPubKeyFromPrivKey } from './curve_secp';
+import {
+  assertSpendableVersion,
+  isBlsKeyset,
+  isNutrootKeyset,
+  secpHashToCurveForKeyset,
+} from './curves';
 
 const DERIVATION_PATH = "m/0'/0'/0'";
 // Above the 65 amount counters, so v3 keys share no path with another version's.
@@ -144,6 +149,7 @@ export function createNewMintKeys(
  * Dispatches by keyset version. v0/v1/v2/v3 keysets use secp256k1; v4 keysets use BLS12-381 G1.
  */
 export function verifyUnblindedSignature(proof: UnblindedSignature, privKey: Uint8Array): boolean {
+  assertSpendableVersion(proof.id);
   // NUT-00: a nutroot keyset signs point secrets only, so no other secret form verifies.
   if (isNutrootKeyset(proof.id)) {
     try {
@@ -163,7 +169,7 @@ export function verifyUnblindedSignature(proof: UnblindedSignature, privKey: Uin
     const Y = hashToCurveBls(proof.secret);
     return Y.multiply(a).equals(proof.C);
   }
-  const Y: WeierstrassPoint<bigint> = hashToCurve(secretHashInput(proof.secret, proof.id));
+  const Y: WeierstrassPoint<bigint> = secpHashToCurveForKeyset(proof.secret, proof.id);
   const a = secp256k1.Point.Fn.fromBytes(privKey);
   const aY: WeierstrassPoint<bigint> = Y.multiply(a);
   return aY.equals(proof.C);

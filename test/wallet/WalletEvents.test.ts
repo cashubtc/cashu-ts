@@ -4,7 +4,7 @@ import { bech32 } from '@scure/base';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Amount, CheckStateEnum, CTSError, HttpResponseError } from '../../src';
-import { hashToCurve, hashToCurveHexForKeyset } from '../../src/crypto';
+import { hashToCurve, hashToCurveHexForKeyset, hashToCurveNutroot } from '../../src/crypto';
 import type { Proof } from '../../src/model/types';
 import type { KeyChainCache } from '../../src/model/types/keyset';
 import { type OperationCounters } from '../../src/wallet';
@@ -2029,7 +2029,7 @@ describe('WalletEvents', () => {
 
       const ws = mock.mint.webSocketConnection!;
       const [Y] = ws.firstFilters('proof_state');
-      const expected = hashToCurve(hexToBytes(secret)).toHex(true);
+      const expected = hashToCurveNutroot(hexToBytes(secret)).toHex(true);
       expect(Y).toBe(expected);
 
       ws.emitProof({ Y, state: 0 });

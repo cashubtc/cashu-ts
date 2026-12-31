@@ -74,8 +74,8 @@ function assertUnixSeconds(seconds: number): number {
 }
 
 /**
- * How a lock is encoded on the wire: `nutroot` for v3 (`02`) and v4 (`03`) keysets, `p2pk` (NUT-10
- * P2PK and HTLC secrets) for the keysets before them.
+ * How a lock is encoded on the wire: `nutroot` for v3 (`02`) keysets, `p2pk` (NUT-10 P2PK and HTLC
+ * secrets) for the keysets before them.
  */
 export type LockFamily = 'nutroot' | 'p2pk';
 

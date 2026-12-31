@@ -533,7 +533,7 @@ A custom `CounterSource` that validates its keys as keyset ids, or joins them ag
 
 `Wallet.checkProofsStates` previously accepted `Array<Pick<Proof, 'secret'>>` — only `secret` was required. v5 requires both `id` and `secret`: `Array<Pick<Proof, 'secret' | 'id'>>`.
 
-The `id` selects the hash-to-curve variant used to compute the NUT-07 lookup point `Y`: the secret string for v0/v1/v2 keysets, the secret's raw 33 bytes for v3 (`02…`). Without it, v3 proofs silently miscompute `Y` and the state check returns nothing.
+The `id` selects the hash-to-curve variant used to compute the NUT-07 lookup point `Y`: the secret string for v0/v1/v2 keysets, the secret's raw 33 bytes under their own tag for v3 (`02…`). Without it, v3 proofs silently miscompute `Y` and the state check returns nothing.
 
 ### Migration
 
@@ -653,7 +653,7 @@ Both are removed. One async engine replaces them, chunked so a large batch yield
 - `verifyMintSignatures(proofs, getKeyset, opts?)`: did the mint sign each proof. For signatures the mint just returned, or a store audit. `Wallet.verifyMintSignatures(proofs, opts?)` is the same with the wallet's keysets loaded on demand.
 - `verifyReceivedProofs(proofs, getKeyset, opts?)`: the same plus the nutroot spend-info cascade on v3 proofs. What `receive` runs.
 
-Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ requireDleq, chunkSize, budgetMs, signal, onProgress }`; `requireDleq: true` is the former strict policy (a v0/v1/v2 proof without a DLEQ is invalid), the default is NUT-12 verify-if-present. The amount is checked against the keyset on every path.
+Both return `{ valid, invalid }` with the caller's own proof objects, each invalid entry carrying a `CTSError` that names the keyset and amount. Nothing throws per proof: an unknown keyset, a missing denomination or a malformed point is reported as invalid. Options are `{ requireDleq, chunkSize, budgetMs, signal, onProgress }`; `requireDleq: true` is the former strict policy (a proof without a DLEQ is invalid), the default is verify-if-present. The amount is checked against the keyset on every path.
 
 ### Migration
 

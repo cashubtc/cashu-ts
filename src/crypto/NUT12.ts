@@ -57,7 +57,22 @@ export const verifyDLEQProof_reblind = (
   // Exported, so a plain-JS caller can still omit `r` whatever the type says.
   if (dleq.r === undefined)
     throw new CTSError('verifyDLEQProof_reblind: Undefined blinding factor');
-  const Y = hashToCurve(secret);
+  return verifyDLEQProofForY(hashToCurve(secret), dleq, C, A);
+};
+
+/**
+ * As {@link verifyDLEQProof_reblind}, for a secret already hashed to the curve.
+ *
+ * @internal
+ */
+export const verifyDLEQProofForY = (
+  Y: WeierstrassPoint<bigint>,
+  dleq: ProofDLEQ,
+  C: WeierstrassPoint<bigint>,
+  A: WeierstrassPoint<bigint>,
+) => {
+  if (dleq.r === undefined)
+    throw new CTSError('verifyDLEQProof_reblind: Undefined blinding factor');
   const C_ = C.add(A.multiply(dleq.r)); // Re-blind the e-cash signature
   const bG = secp256k1.Point.BASE.multiply(dleq.r);
   const B_ = Y.add(bG); // Re-blind the message

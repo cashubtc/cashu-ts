@@ -12,19 +12,13 @@ import {
   verifyUnblindedSignatureBls,
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
-import {
-  buildNutrootSecret,
-  parseNutrootLeaf,
-  recoverLeafKeySecretKeys,
-  recoverReceiverKeyedSecretKey,
-  type NutrootLeaf,
-  type NutrootConditionLeaf,
-} from '../../src/crypto/nutroot';
+import { buildNutrootSecret, type NutrootLeaf } from '../../src/crypto/nutroot';
 import { Amount } from '../../src/model/Amount';
 import { CTSError } from '../../src/model/Errors';
 import { OutputData } from '../../src/model/OutputData';
 import type { HasKeysetKeys, SerializedBlindedSignature } from '../../src/model/types';
 import { deriveKeysetId } from '../../src/utils';
+import { V4_ENABLED } from '../consts';
 
 // v4 (BLS12-381) round-trip through OutputData -> simulated mint sign -> toProof -> pairing verify.
 //
@@ -69,8 +63,12 @@ function signWithMint(
   return { id: blind.id, amount, C_: blind.C_.toHex(true) };
 }
 
-describe('OutputData v4 round-trip (BLS12-381)', () => {
-  const { keyset, privKeys, G2PubKeys } = makeV4Keyset();
+// v4 is held back: these run only with the version cap raised to 0x03.
+describe.skipIf(!V4_ENABLED)('OutputData v4 round-trip (BLS12-381)', () => {
+  // The factory still runs when skipped, so the keyset is only built when v4 is accepted.
+  const { keyset, privKeys, G2PubKeys } = V4_ENABLED
+    ? makeV4Keyset()
+    : { keyset: { id: '', keys: {} }, privKeys: {}, G2PubKeys: {} };
 
   // v3 secrets are 33-byte compressed points: the key behind the point signs the
   // spend witness, so outputs are built from a real keypair.
@@ -358,7 +356,7 @@ describe('OutputData v4 round-trip (BLS12-381)', () => {
   });
 });
 
-describe('OutputData v4: Nutshell PR #999 deterministic test vector', () => {
+describe.skipIf(!V4_ENABLED)('OutputData v4: Nutshell PR #999 deterministic test vector', () => {
   // Cross-check the integration path against the locked Nutshell vector (secret="test_message",
   // r=3, mint scalar a=2). This is the same vector as test/crypto/bls.test.ts but exercised
   // through the OutputData factory + toProof path, so any future regression in the path
@@ -393,81 +391,5 @@ describe('OutputData v4: Nutshell PR #999 deterministic test vector', () => {
     const proof = od.toProof(sig, { id, keys: { '1': K2Hex } });
     expect(proof.C).toBe(NUTSHELL_C_HEX);
     expect(proof.secret).toBe(SECRET);
-  });
-});
-
-describe('OutputData.createNutrootData (receiver-keyed, NUT-28)', () => {
-  const { keyset, privKeys } = makeV4Keyset();
-  const bobPriv = bytesToHex(randomBytes(32));
-  const bobPub = bytesToHex(secp256k1.getPublicKey(hexToBytes(bobPriv), true));
-
-  test('one fresh ephemeral per output, and the payee recovers each key', () => {
-    const outputs = OutputData.createNutrootData({ receiverKey: bobPub }, 7, keyset);
-    expect(outputs.map((o) => o.blindedMessage.amount.toString()).sort()).toEqual(['1', '2', '4']);
-    // Fresh e per output (NUT-28): distinct ephemerals, so distinct secrets.
-    const ephemerals = outputs.map((o) => o.spendInfo?.E);
-    expect(new Set(ephemerals).size).toBe(3);
-    expect(new Set(outputs.map((o) => new TextDecoder().decode(o.secret))).size).toBe(3);
-    for (const out of outputs) {
-      const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
-      // Spend info travels onto the proof, and Bob trial-matches it.
-      expect(proof.spend_info?.E).toBe(out.spendInfo?.E);
-      expect(proof.spend_info?.tree).toBeUndefined();
-      const hit = recoverReceiverKeyedSecretKey(proof.secret, proof.spend_info!.E!, bobPriv);
-      expect(hit).toBeDefined();
-      expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(hit!.secretKey), true))).toBe(
-        proof.secret,
-      );
-    }
-  });
-
-  test('a requested tree travels with each output, with blind-me keys blinded', () => {
-    const alicePriv = bytesToHex(randomBytes(32));
-    const alicePub = bytesToHex(secp256k1.getPublicKey(hexToBytes(alicePriv), true));
-    const leaves: NutrootLeaf[] = [{ type: 'after', n: 1, keys: [alicePub], time: 4102444800 }];
-    const [out] = OutputData.createNutrootData(
-      { receiverKey: bobPub, leaves, blindKeys: [alicePub] },
-      1,
-      keyset,
-    );
-    const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
-    const tree = proof.spend_info!.tree!;
-    expect(tree).toHaveLength(1);
-    // The leaf key is not Alice's key verbatim, but Alice still finds it at slot 1.
-    expect((parseNutrootLeaf(hexToBytes(tree[0])) as NutrootConditionLeaf).keys[0]).not.toBe(
-      alicePub,
-    );
-    expect(recoverLeafKeySecretKeys(tree, proof.spend_info!.E, [alicePriv])).toEqual([
-      { leafIndex: 0, keyIndex: 0, slot: 1, secretKey: expect.any(String), blinded: true },
-    ]);
-    // And Bob's key path still reconstructs the tweaked secret over that tree.
-    const hit = recoverReceiverKeyedSecretKey(proof.secret, proof.spend_info!.E!, bobPriv, tree);
-    expect(hit).toBeDefined();
-  });
-
-  test('createLockedData encodes for the keyset and refuses what it cannot express', () => {
-    const secpKeyset = { id: '00ad268c4d1f5826', keys: { '1': '02'.padEnd(66, 'a') } };
-    const [v3] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, keyset);
-    expect(v3.spendInfo?.E).toBeDefined();
-    const [legacy] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, secpKeyset);
-    expect(new TextDecoder().decode(legacy.secret)).toMatch(/^\["P2PK"/);
-    expect(() =>
-      OutputData.createLockedData(
-        { mainKeys: [bobPub], additionalTags: [['memo', 'x']] },
-        1,
-        keyset,
-      ),
-    ).toThrow(/Extra tags do not fit a nutroot lock/);
-    const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
-    expect(() => OutputData.createLockedData({ leaves }, 1, secpKeyset)).toThrow(
-      /Leaf locks need a v3 keyset/,
-    );
-  });
-
-  test('nutroot outputs are refused on a pre-v3 keyset', () => {
-    const secpKeyset = { id: '00ad268c4d1f5826', keys: { '1': '02'.padEnd(66, 'a') } };
-    expect(() => OutputData.createNutrootData({ receiverKey: bobPub }, 1, secpKeyset)).toThrow(
-      /v3 keyset/,
-    );
   });
 });

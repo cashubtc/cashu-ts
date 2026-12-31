@@ -337,16 +337,13 @@ describe('unsupported proof state versions', () => {
     for (const version of ['03', '04']) {
       expect(() => hashToCurveHexForKeyset('test', version + '11'.repeat(32))).toThrow(/Upgrade/);
     }
-    const secp = [
-      'I2yN+iRYfkzT',
-      '00bd033559de27d0',
-      '01' + '11'.repeat(32),
-      '02' + '11'.repeat(32),
-    ];
-    for (const id of secp) {
-      expect(hashToCurveHexForKeyset('test', id)).toBe(
-        hashToCurve(new TextEncoder().encode('test')).toHex(true),
-      );
+    const legacyY = hashToCurve(new TextEncoder().encode('test')).toHex(true);
+    for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
+      expect(hashToCurveHexForKeyset('test', id)).toBe(legacyY);
     }
+    // A v3 keyset hashes under its own tag, so the same secret gives another Y.
+    const v3Y = hashToCurveHexForKeyset('test', '02' + '11'.repeat(32));
+    expect(v3Y).toMatch(/^0[23][0-9a-f]{64}$/);
+    expect(v3Y).not.toBe(legacyY);
   });
 });

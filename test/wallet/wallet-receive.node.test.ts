@@ -168,6 +168,20 @@ describe('receive', () => {
           });
           return HttpResponse.json({ signatures });
         }),
+        http.post(mintUrl + '/v1/restore', async ({ request }) => {
+          const { outputs } = (await request.json()) as { outputs: SwapBody['outputs'] };
+          const signatures = outputs.map((o) => {
+            const B_ = pointFromHex(o.B_);
+            const { e, s } = createDLEQProof(B_, mintKey);
+            return {
+              id: o.id,
+              amount: 1,
+              C_: createBlindSignature(B_, mintKey, o.id).C_.toHex(true),
+              ...(withDleq && { dleq: { e: bytesToHex(e), s: bytesToHex(s) } }),
+            };
+          });
+          return HttpResponse.json({ outputs, signatures });
+        }),
       );
     };
     const bearer = () => ({
@@ -217,6 +231,28 @@ describe('receive', () => {
         expect.objectContaining({ keysetId: id }),
       );
       warn.mockRestore();
+    });
+
+    test('restore applies the same rule to a replayed signature with no DLEQ', async () => {
+      serve(false);
+      const seed = hexToBytes('11'.repeat(64));
+      const warn = vi.spyOn(logger, 'warn');
+      const lenient = new Wallet(mint, { unit, logger, bip39seed: seed });
+      await lenient.loadMint();
+      const { proofs } = await lenient.restore(0, 2, { keysetId: id });
+      expect(proofs).toHaveLength(2);
+      expect(proofs.every((p) => p.dleq === undefined)).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/v3 signature without a DLEQ proof/),
+        expect.objectContaining({ keysetId: id }),
+      );
+      warn.mockRestore();
+
+      const strict = new Wallet(mint, { unit, bip39seed: seed, requireSigDleq: true });
+      await strict.loadMint();
+      await expect(strict.restore(0, 2, { keysetId: id })).rejects.toThrow(
+        /v3 signature without DLEQ proof/,
+      );
     });
 
     test('requireSigDleq refuses it, whether or not the mint advertises NUT-12', async () => {

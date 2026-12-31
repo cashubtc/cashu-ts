@@ -34,8 +34,8 @@ const OTHER = bytesToHex(getPubKeyFromPrivKey(hexToBytes('22'.repeat(32))));
 const LEAF: NutrootLeaf = { type: 'threshold', n: 1, keys: [PUB] };
 const SECRET = `02${'33'.repeat(32)}`;
 const inputs = inputsForPayload({
-  inputs: [{ amount: 1, id: KEYSET, secret: SECRET, C: 'aa'.repeat(48) }],
-  outputs: [{ amount: 1, id: KEYSET, B_: 'bb'.repeat(48) }],
+  inputs: [{ amount: 1, id: KEYSET, secret: SECRET, C: '02' + 'aa'.repeat(32) }],
+  outputs: [{ amount: 1, id: KEYSET, B_: '02' + 'bb'.repeat(32) }],
 });
 const MESSAGE = inputs.transactionMessage;
 const { inputContainer: CONTAINER, digest: DIGEST } = inputs.proofs.get(
@@ -156,7 +156,7 @@ describe('CashuNip07', () => {
   test('quoteSigner signs a v3 quote through signTransaction and a legacy one through signSchnorr', async () => {
     const quote = inputsForPayload({
       mintQuotes: [{ quoteId: 'q1', amount: 1, lockKey: `02${'11'.repeat(32)}`, issued: 0 }],
-      outputs: [{ amount: 1, id: KEYSET, B_: 'bb'.repeat(48) }],
+      outputs: [{ amount: 1, id: KEYSET, B_: '02' + 'bb'.repeat(32) }],
     });
     const { digest, inputContainer } = quote.quotes.get('q1')!;
     const v3 = {
@@ -188,7 +188,7 @@ describe('CashuNip07', () => {
   test('quoteSigner rejects a signer that hashed something else', async () => {
     const quote = inputsForPayload({
       mintQuotes: [{ quoteId: 'q1', amount: 1, lockKey: `02${'11'.repeat(32)}`, issued: 0 }],
-      outputs: [{ amount: 1, id: KEYSET, B_: 'bb'.repeat(48) }],
+      outputs: [{ amount: 1, id: KEYSET, B_: '02' + 'bb'.repeat(32) }],
     });
     const { digest, inputContainer } = quote.quotes.get('q1')!;
     const liar: Nip07Like = {

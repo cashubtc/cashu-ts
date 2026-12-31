@@ -2,7 +2,12 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { bech32 } from '@scure/base';
 
-import { isLegacyKeysetId, isNutrootKeyset, isNutrootSecret } from '../crypto';
+import {
+  isLegacyKeysetId,
+  isNutrootKeyset,
+  isNutrootSecret,
+  MAX_SUPPORTED_KEYSET_VERSION_BYTE,
+} from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { PaymentRequest } from '../model/PaymentRequest';
@@ -747,6 +752,9 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
     return b64.slice(0, 12);
   }
 
+  if (versionByte > MAX_SUPPORTED_KEYSET_VERSION_BYTE) {
+    throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
+  }
   switch (versionByte) {
     case 0: {
       const pubkeysConcat = mergeUInt8Arrays(

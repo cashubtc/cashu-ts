@@ -31,10 +31,7 @@ export type Proof = {
   /**
    * The unblinded signature for this secret, signed by the mints private key.
    *
-   * Hex length depends on the keyset version (id prefix):
-   *
-   * - V1/v2/v3 (`00…` / `01…` / `02…`): 66 hex chars (secp256k1 compressed).
-   * - V4 (`03…`): 96 hex chars (BLS12-381 G1 compressed).
+   * 66 hex chars (secp256k1 compressed).
    */
   C: string;
   /**

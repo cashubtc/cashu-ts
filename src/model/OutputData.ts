@@ -5,9 +5,10 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import {
   asBlsG1Point,
   assertNutrootSecret,
+  assertSpendableVersion,
   asSecpPoint,
-  blindMessage,
   blindMessageBls,
+  blindPoint,
   buildP2PKTags,
   constructUnblindedSignatureBls,
   createSecretAndBlindingFactorDeriver,
@@ -20,12 +21,12 @@ import {
   isNutrootKeyset,
   normalizeP2PKOptions,
   normalizeSecpPubkey,
-  pointFromHex,
   pointFromHexAuto,
   pointFromHexG1,
   pointFromHexG2,
   pointToHex,
-  secretHashInput,
+  secpHashToCurveForKeyset,
+  secpPointForKeyset,
   verifyDLEQProof,
   verifyUnblindedSignatureBls,
   type CurvePoint,
@@ -176,6 +177,7 @@ export class OutputData implements OutputDataLike {
     if (sig.id !== keyset.id) {
       throw new CTSError(`Mint signature keyset id ${sig.id} does not match keys for ${keyset.id}`);
     }
+    assertSpendableVersion(sig.id);
 
     // Blanks (amount=0, e.g. NUT-08 fee change, NUT-09 restore) declare neither amount nor
     // keyset up front; the mint's choice is authoritative for both, including one rotated in
@@ -245,8 +247,8 @@ export class OutputData implements OutputDataLike {
       if (!AHex) {
         throw new CTSError(`Amount ${sig.amount.toString()} not in keyset`);
       }
-      A = pointFromHex(AHex);
-      C_ = pointFromHex(sig.C_);
+      A = secpPointForKeyset(AHex, sig.id);
+      C_ = secpPointForKeyset(sig.C_, sig.id);
       // NUT-12: the mint issues `{e, s}`, the wallet completes it with the `r` it blinded with.
       if (sig.dleq) {
         dleq = {
@@ -264,18 +266,17 @@ export class OutputData implements OutputDataLike {
     // Verify the DLEQ proof if present. A signature without one is kept unverified: the inputs
     // are already spent, so refusing it could only lose a good proof.
     if (dleq) {
-      let bAuto: CurvePoint;
+      // A malformed scalar or point throws inside the curve library: that is a failed proof too.
+      let holds: boolean;
       try {
-        bAuto = pointFromHexAuto(this.blindedMessage.B_);
+        const bAuto = pointFromHexAuto(this.blindedMessage.B_);
+        // A v3 output that is not a secp256k1 point has no DLEQ to check, so nothing vouches for it.
+        holds =
+          bAuto.kind === 'secp' ? verifyDLEQProof(dleq, bAuto.pt, C_, A) : !isNutrootKeyset(sig.id);
       } catch (e) {
         throw new CTSError('DLEQ verification failed on mint response', { cause: e });
       }
-      if (bAuto.kind === 'secp') {
-        if (!verifyDLEQProof(dleq, bAuto.pt, C_, A)) {
-          throw new CTSError('DLEQ verification failed on mint response');
-        }
-      } else if (isNutrootKeyset(sig.id)) {
-        // A v3 output that is not a secp256k1 point has no DLEQ to check, so nothing vouches for it.
+      if (!holds) {
         throw new CTSError('DLEQ verification failed on mint response');
       }
     }
@@ -673,11 +674,12 @@ function blindMessageForKeyset(
   keysetId: string,
   r?: bigint,
 ): { r: bigint; B_: CurvePoint } {
+  assertSpendableVersion(keysetId);
   if (isNutrootKeyset(keysetId)) assertNutrootSecret(secret);
   if (isBlsKeyset(keysetId)) {
     const out = blindMessageBls(secret, r);
     return { r: out.r, B_: asBlsG1Point(out.B_) };
   }
-  const out = blindMessage(secretHashInput(secret, keysetId), r);
+  const out = blindPoint(secpHashToCurveForKeyset(secret, keysetId), r);
   return { r: out.r, B_: asSecpPoint(out.B_) };
 }

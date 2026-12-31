@@ -14,9 +14,10 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/
 
 import { deriveSecretAndBlindingFactor } from '../src/crypto';
 import {
-  blindMessage,
+  blindPoint,
   createBlindSignature,
   getPubKeyFromPrivKey,
+  hashToCurveNutroot,
   pointFromHex,
 } from '../src/crypto/curve_secp';
 import { createDLEQProof } from '../src/crypto/NUT12';
@@ -213,8 +214,8 @@ d.transcript.mint.tx.mint_quote_inputs[0].lock_pubkey = d.nut13_v3.quote_locks[0
 d.transcript.mint.tx.mint_quote_inputs[0].issued = 0;
 // A request's outputs are the NUT-13 counter 3 and 2 outputs, so no request repeats a B_.
 const outputB_ = (index: number) =>
-  blindMessage(
-    hexToBytes(d.nut13_v3.outputs[index].secret),
+  blindPoint(
+    hashToCurveNutroot(hexToBytes(d.nut13_v3.outputs[index].secret)),
     BigInt('0x' + d.nut13_v3.outputs[index].blinding_factor),
   ).B_.toHex(true);
 for (const name of ['swap', 'mint', 'melt_with_change'] as const) {

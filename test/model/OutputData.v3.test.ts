@@ -4,23 +4,38 @@ import { randomBytes } from '@noble/hashes/utils.js';
 import { describe, expect, test } from 'vitest';
 
 import {
+  blindPoint,
   createBlindSignature,
   createDLEQProof,
   deriveSecretAndBlindingFactor,
   hashToCurve,
+  hashToCurveNutroot,
   pointFromHex,
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
-import { buildNutrootSecret, type NutrootLeaf } from '../../src/crypto/nutroot';
+import {
+  buildNutrootSecret,
+  parseNutrootLeaf,
+  recoverLeafKeySecretKeys,
+  recoverReceiverKeyedSecretKey,
+  type NutrootConditionLeaf,
+  type NutrootLeaf,
+} from '../../src/crypto/nutroot';
 import { Amount } from '../../src/model/Amount';
 import { CTSError } from '../../src/model/Errors';
 import { OutputData } from '../../src/model/OutputData';
 import type { HasKeysetKeys, Proof, SerializedBlindedSignature } from '../../src/model/types';
-import { deriveKeysetId, verifyMintSignatures, verifyReceivedProofs } from '../../src/utils';
+import {
+  deriveKeysetId,
+  getDecodedToken,
+  verifyMintSignatures,
+  verifyReceivedProofs,
+} from '../../src/utils';
+import { V4_ENABLED } from '../consts';
 
 // v3 round-trip through OutputData -> simulated mint sign -> toProof -> DLEQ verify. A v3 keyset is
 // BDHKE on secp256k1 with nutroot secrets: the mint's DLEQ is the wallet's only check that `C_` is
-// a real signature, so it is mandatory at unblinding (NUT-00).
+// a real signature (NUT-00).
 
 const AMOUNTS = [1, 2, 4, 8];
 
@@ -67,14 +82,16 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
     for (const key of Object.values(keyset.keys)) expect(key).toMatch(/^0[23][0-9a-f]{64}$/);
   });
 
-  test('a v3 output blinds the hash of its raw 33 secret bytes', () => {
+  test('a v3 output blinds the nutroot hash of its raw 33 secret bytes', () => {
     const secret = randomPoint();
     const out = v3Output(1, secret);
     expect(out.blindedMessage.B_).toMatch(/^0[23][0-9a-f]{64}$/);
     const rG = secp256k1.Point.BASE.multiply(out.blindingFactor);
     const Y = pointFromHex(out.blindedMessage.B_).subtract(rG);
-    expect(Y.toHex(true)).toBe(hashToCurve(hexToBytes(secret)).toHex(true));
+    expect(Y.toHex(true)).toBe(hashToCurveNutroot(hexToBytes(secret)).toHex(true));
+    // Neither pre-v3 reading of the secret, as text or as the same raw bytes, gives this Y.
     expect(Y.toHex(true)).not.toBe(hashToCurve(new TextEncoder().encode(secret)).toHex(true));
+    expect(Y.toHex(true)).not.toBe(hashToCurve(hexToBytes(secret)).toHex(true));
   });
 
   test('toProof verifies the DLEQ, unblinds, and keeps the DLEQ with its blinding factor', () => {
@@ -122,11 +139,36 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
     expect(() => out.toProof(forged, keyset)).toThrow(/DLEQ verification failed/);
   });
 
+  test.each([
+    ['a zero challenge', { e: '00'.repeat(32) }],
+    ['a short response', { s: 'ab'.repeat(31) }],
+    ['a response above the curve order', { s: 'ff'.repeat(32) }],
+  ])('toProof reports %s as a failed DLEQ, not a raw error', (_, bad) => {
+    const out = v3Output(2);
+    const sig = signWithMint(out, privKeys, keyset.id);
+    expect(() => out.toProof({ ...sig, dleq: { ...sig.dleq, ...bad } }, keyset)).toThrow(
+      new CTSError('DLEQ verification failed on mint response'),
+    );
+  });
+
+  test('toProof refuses a v3 signature that is uppercase or uncompressed', () => {
+    const out = v3Output(2);
+    const sig = signWithMint(out, privKeys, keyset.id);
+    const uncompressed = pointFromHex(sig.C_).toHex(false);
+    for (const C_ of [sig.C_.toUpperCase(), uncompressed]) {
+      expect(() => out.toProof({ ...sig, C_ }, keyset)).toThrow(/invalid signature or amount/);
+    }
+  });
+
   test('toProof refuses a v3 output whose B_ is not a secp256k1 point', () => {
     const out = v3Output(2);
     const sig = signWithMint(out, privKeys, keyset.id);
     const foreign = new OutputData(
-      { ...out.blindedMessage, B_: 'ab'.repeat(48) },
+      // A valid BLS12-381 G1 point: it decodes, so the refusal is for the curve.
+      {
+        ...out.blindedMessage,
+        B_: '8e88c5f6a93f653784a66b033a00e52128499e18b095c2a56f080d1c2a937ffc9ef4600804a48d087bbd1f662f6b068f',
+      },
       out.blindingFactor,
       out.secret,
     );
@@ -149,6 +191,19 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
     // The same blank answered on its own keyset is fine.
     const own = { ...sig, id: keyset.id };
     expect(blank.toProof(own, keyset).id).toBe(keyset.id);
+  });
+
+  test('refuses a NUT-10 P2PK output on a v3 keyset', () => {
+    // P2PK is a NUT-10 well-known secret, which belongs to legacy/v1/v2 keysets.
+    // The v3 way to lock to a key is a point secret, tweaked or bare.
+    const secpPubkey = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    expect(() =>
+      OutputData.createSingleP2PKData(
+        { kind: 'P2PK', data: secpPubkey, blindKeys: true },
+        1,
+        keyset.id,
+      ),
+    ).toThrow(CTSError);
   });
 
   test('createSingleRandomData gives a v3 output a real keypair', () => {
@@ -241,6 +296,35 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
       expect((await verifyMintSignatures([wrong], lookup)).invalid).toHaveLength(0);
     });
 
+    test('a C that is uppercase or uncompressed is refused, with or without a DLEQ', async () => {
+      const proof = minted(1);
+      const { dleq, ...bare } = proof;
+      expect(dleq).toBeDefined();
+      const uncompressed = pointFromHex(proof.C).toHex(false);
+      for (const C of [proof.C.toUpperCase(), uncompressed]) {
+        for (const p of [
+          { ...proof, C },
+          { ...bare, C },
+        ]) {
+          const { invalid } = await verifyReceivedProofs([p], lookup);
+          expect(invalid[0].error.message).toMatch(/C is not a compressed point/);
+        }
+      }
+    });
+
+    test.skipIf(V4_ENABLED)(
+      'a proof on a v4 keyset is never valid: the version is held back',
+      async () => {
+        const proof = { ...minted(1), id: '03' + keyset.id.slice(2) };
+        const { valid, invalid } = await verifyReceivedProofs([proof], () => ({
+          ...keyset,
+          id: proof.id,
+        }));
+        expect(valid).toHaveLength(0);
+        expect(invalid[0].error.message).toMatch(/Upgrade/);
+      },
+    );
+
     test('a secret that is not a point is refused on a v3 keyset', async () => {
       const { spend_info, ...bare } = minted(1);
       // With spend info the cascade names it; without, the secret form check does.
@@ -254,5 +338,135 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
       expect(invalid).toHaveLength(1);
       expect(invalid[0].error.message).toMatch(/secret is not a point/);
     });
+  });
+});
+
+describe('OutputData.createNutrootData (receiver-keyed, NUT-28)', () => {
+  const { keyset, privKeys } = makeV3Keyset();
+  const bobPriv = bytesToHex(randomBytes(32));
+  const bobPub = bytesToHex(secp256k1.getPublicKey(hexToBytes(bobPriv), true));
+
+  test('one fresh ephemeral per output, and the payee recovers each key', () => {
+    const outputs = OutputData.createNutrootData({ receiverKey: bobPub }, 7, keyset);
+    expect(outputs.map((o) => o.blindedMessage.amount.toString()).sort()).toEqual(['1', '2', '4']);
+    // Fresh e per output (NUT-28): distinct ephemerals, so distinct secrets.
+    const ephemerals = outputs.map((o) => o.spendInfo?.E);
+    expect(new Set(ephemerals).size).toBe(3);
+    expect(new Set(outputs.map((o) => new TextDecoder().decode(o.secret))).size).toBe(3);
+    for (const out of outputs) {
+      const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
+      // Spend info travels onto the proof, and Bob trial-matches it.
+      expect(proof.spend_info?.E).toBe(out.spendInfo?.E);
+      expect(proof.spend_info?.tree).toBeUndefined();
+      const hit = recoverReceiverKeyedSecretKey(proof.secret, proof.spend_info!.E!, bobPriv);
+      expect(hit).toBeDefined();
+      expect(bytesToHex(secp256k1.getPublicKey(hexToBytes(hit!.secretKey), true))).toBe(
+        proof.secret,
+      );
+    }
+  });
+
+  test('a requested tree travels with each output, with blind-me keys blinded', () => {
+    const alicePriv = bytesToHex(randomBytes(32));
+    const alicePub = bytesToHex(secp256k1.getPublicKey(hexToBytes(alicePriv), true));
+    const leaves: NutrootLeaf[] = [{ type: 'after', n: 1, keys: [alicePub], time: 4102444800 }];
+    const [out] = OutputData.createNutrootData(
+      { receiverKey: bobPub, leaves, blindKeys: [alicePub] },
+      1,
+      keyset,
+    );
+    const proof = out.toProof(signWithMint(out, privKeys, keyset.id), keyset);
+    const tree = proof.spend_info!.tree!;
+    expect(tree).toHaveLength(1);
+    // The leaf key is not Alice's key verbatim, but Alice still finds it at slot 1.
+    expect((parseNutrootLeaf(hexToBytes(tree[0])) as NutrootConditionLeaf).keys[0]).not.toBe(
+      alicePub,
+    );
+    expect(recoverLeafKeySecretKeys(tree, proof.spend_info!.E, [alicePriv])).toEqual([
+      { leafIndex: 0, keyIndex: 0, slot: 1, secretKey: expect.any(String), blinded: true },
+    ]);
+    // And Bob's key path still reconstructs the tweaked secret over that tree.
+    const hit = recoverReceiverKeyedSecretKey(proof.secret, proof.spend_info!.E!, bobPriv, tree);
+    expect(hit).toBeDefined();
+  });
+
+  test('createLockedData encodes for the keyset and refuses what it cannot express', () => {
+    const secpKeyset = { id: '00ad268c4d1f5826', keys: { '1': '02'.padEnd(66, 'a') } };
+    const [v3] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, keyset);
+    expect(v3.spendInfo?.E).toBeDefined();
+    const [legacy] = OutputData.createLockedData({ mainKeys: [bobPub] }, 1, secpKeyset);
+    expect(new TextDecoder().decode(legacy.secret)).toMatch(/^\["P2PK"/);
+    expect(() =>
+      OutputData.createLockedData(
+        { mainKeys: [bobPub], additionalTags: [['memo', 'x']] },
+        1,
+        keyset,
+      ),
+    ).toThrow(/Extra tags do not fit a nutroot lock/);
+    const leaves: NutrootLeaf[] = [{ type: 'threshold', n: 1, keys: [bobPub] }];
+    expect(() => OutputData.createLockedData({ leaves }, 1, secpKeyset)).toThrow(
+      /Leaf locks need a v3 keyset/,
+    );
+  });
+
+  test('nutroot outputs are refused on a pre-v3 keyset', () => {
+    const secpKeyset = { id: '00ad268c4d1f5826', keys: { '1': '02'.padEnd(66, 'a') } };
+    expect(() => OutputData.createNutrootData({ receiverKey: bobPub }, 1, secpKeyset)).toThrow(
+      /v3 keyset/,
+    );
+  });
+});
+
+// nuts tests/00-tests.md "BDHKE round-trip": the cross-implementation pin for the nutroot hash,
+// the blinding, the DLEQ hash and its deterministic nonce, and the token form of a carried DLEQ.
+describe('NUT-00 BDHKE round-trip vector', () => {
+  const V = {
+    keysetId: '02ae658de850edb6c577cabf95bcada9c75094b60ffde4b10b8424fda9a8f40871',
+    secret: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+    a: '0000000000000000000000000000000000000000000000000000000000000007',
+    Y: '0230848d48aa8bbcd7d53e73b242a52d9471cfcd012da717dcfbecb23b07a5a0ab',
+    K: '025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc',
+    B_: '03d2a30953470794b541adb5a82e0d927c3bb3347d9f3a06e5805e8262081ef32e',
+    C_: '03db343b2009605aed9b93af919b3f30b9f718fbb31ce3986e3ed3e45a09262ad7',
+    e: 'd408ad5f48e6e7a062231ea6d099507fd4d9d15d28004e7b432916b4426fbaa7',
+    s: '3d95314be677c1edc8f1b9a8777ff4982d237991e08354cf5f301ec7fd665b46',
+    C: '023365d35f92bb9b860f6e9cb2c8c86e05c4ebb47656445d41f3430e0b10bb1dc4',
+    token:
+      'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAKuZY3oUO22YXCBpWFhAWFzeEIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5ZjI4MTViMTZmODE3OThhY1ghAjNl01-Su5uGD26cssjIbgXE67R2VkRdQfNDDgsQux3EYWSjYWVYINQIrV9I5uegYiMeptCZUH_U2dFdKABOe0MpFrRCb7qnYXNYID2VMUvmd8HtyPG5qHd_9JgtI3mR4INUz18wHsf9ZltGYXJYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYnNpoWFrWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
+    badToken:
+      'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAKuZY3oUO22YXCBpWFhAWFzeEIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5ZjI4MTViMTZmODE3OThhY1ghAjNl01-Su5uGD26cssjIbgXE67R2VkRdQfNDDgsQux3EYWSjYWVYINQIrV9I5uegYiMeptCZUH_U2dFdKABOe0MpFrRCb7qnYXNYID2VMUvmd8HtyPG5qHd_9JgtI3mR4INUz18wHsf9ZltHYXJYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYnNpoWFrWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
+  };
+  const keyset = { id: V.keysetId, keys: { '1': V.K } };
+
+  test('hash, blinding, signature and DLEQ reproduce the vector', () => {
+    const Y = hashToCurveNutroot(hexToBytes(V.secret));
+    expect(Y.toHex(true)).toBe(V.Y);
+    const { B_ } = blindPoint(Y, 3n);
+    expect(B_.toHex(true)).toBe(V.B_);
+    const a = hexToBytes(V.a);
+    expect(createBlindSignature(B_, a, V.keysetId).C_.toHex(true)).toBe(V.C_);
+    const dleq = createDLEQProof(B_, a);
+    expect(bytesToHex(dleq.e)).toBe(V.e);
+    expect(bytesToHex(dleq.s)).toBe(V.s);
+  });
+
+  test('toProof unblinds the vector signature to its C', () => {
+    const out = new OutputData(
+      { amount: Amount.from(1), id: V.keysetId, B_: V.B_ },
+      3n,
+      new TextEncoder().encode(V.secret),
+    );
+    const sig = { id: V.keysetId, amount: Amount.from(1), C_: V.C_, dleq: { e: V.e, s: V.s } };
+    expect(out.toProof(sig, keyset).C).toBe(V.C);
+  });
+
+  test('the token carrying the DLEQ verifies, and the one with a flipped bit does not', async () => {
+    const good = getDecodedToken(V.token, [V.keysetId]).proofs;
+    expect(good[0].dleq).toEqual({ e: V.e, s: V.s, r: '00'.repeat(31) + '03' });
+    const ok = await verifyReceivedProofs(good, () => keyset, { requireDleq: true });
+    expect(ok.invalid).toHaveLength(0);
+    const bad = getDecodedToken(V.badToken, [V.keysetId]).proofs;
+    const res = await verifyReceivedProofs(bad, () => keyset);
+    expect(res.invalid).toHaveLength(1);
   });
 });

@@ -4,14 +4,15 @@ import {
   type G1Point,
   type G2Point,
   assertNutrootSecret,
+  assertSpendableVersion,
   batchVerifyUnblindedSignatureBls,
   isBlsKeyset,
   isNutrootKeyset,
-  pointFromHex,
   pointFromHexG1,
   pointFromHexG2,
-  secretHashInput,
-  verifyDLEQProof_reblind,
+  secpHashToCurveForKeyset,
+  secpPointForKeyset,
+  verifyDLEQProofForY,
   verifyUnblindedSignatureBls,
 } from '../crypto';
 import { verifyNutrootSpendInfo } from '../crypto/nutroot';
@@ -34,8 +35,7 @@ export type ProofVerification<T> = {
 
 export type VerifyProofsOptions = {
   /**
-   * When true, a secp256k1 (v0 to v3) proof without a DLEQ is invalid. The default accepts it
-   * ("verify if present"). Ignored for v4, which always pairing-verifies.
+   * When true, a proof without a DLEQ is invalid. The default accepts it ("verify if present").
    */
   requireDleq?: boolean;
   /**
@@ -113,11 +113,11 @@ function dleqHolds(p: Proof, key: string, require: boolean): boolean {
   // re-blinded, and a zero blinding factor would assert the message was never blinded at all.
   if (p.dleq.r == undefined) return false;
   try {
-    return verifyDLEQProof_reblind(
-      secretHashInput(new TextEncoder().encode(p.secret), p.id),
+    return verifyDLEQProofForY(
+      secpHashToCurveForKeyset(new TextEncoder().encode(p.secret), p.id),
       { e: hexToBytes(p.dleq.e), s: hexToBytes(p.dleq.s), r: hexToNumber(p.dleq.r) },
-      pointFromHex(p.C),
-      pointFromHex(key),
+      secpPointForKeyset(p.C, p.id),
+      secpPointForKeyset(key, p.id),
     );
   } catch {
     return false;
@@ -125,6 +125,18 @@ function dleqHolds(p: Proof, key: string, require: boolean): boolean {
 }
 
 type Failure = CTSError | undefined;
+
+/**
+ * A keyset version this build does not read cannot be verified, so it is never valid.
+ */
+function versionError(keysetId: string): Failure {
+  try {
+    assertSpendableVersion(keysetId);
+    return undefined;
+  } catch (e) {
+    return new CTSError(messageOf(e), { cause: e });
+  }
+}
 
 function failFor(require: boolean) {
   const failMsg = require
@@ -176,12 +188,17 @@ function verifySecp(
   const found = keyFor(n.p, getKeyset);
   if ('error' in found) return found.error;
   if (v3) {
+    const where = `(keyset ${n.p.id}, amount ${n.p.amount.toString()})`;
     try {
       assertNutrootSecret(n.p.secret);
     } catch {
-      return new CTSError(
-        `Token contains a v3 proof whose secret is not a point (keyset ${n.p.id}, amount ${n.p.amount.toString()})`,
-      );
+      return new CTSError(`Token contains a v3 proof whose secret is not a point ${where}`);
+    }
+    // NUT-00: checked here too, so a proof with no DLEQ still has a well-formed signature.
+    try {
+      secpPointForKeyset(n.p.C, n.p.id);
+    } catch {
+      return new CTSError(`Token contains a v3 proof whose C is not a compressed point ${where}`);
     }
   }
   return dleqHolds(n.p, found.key, opts.require) ? undefined : failFor(opts.require)(n.p);
@@ -277,7 +294,7 @@ async function verify<T extends ProofLike>(
   const secp: number[] = [];
   const bls: number[] = [];
   proofs.forEach((p, i) => {
-    errors[i] = shapeError(p);
+    errors[i] = shapeError(p) ?? versionError(p.id);
     if (!errors[i]) (isBlsKeyset(p.id) ? bls : secp).push(i);
   });
   const malformed = total - secp.length - bls.length;
@@ -325,7 +342,7 @@ async function verify<T extends ProofLike>(
 }
 
 /**
- * Checks that the mint signed each proof: DLEQ on v0 to v3, pairing on v4.
+ * Checks that the mint signed each proof, by its DLEQ.
  *
  * @remarks
  * For signatures the mint just returned, or a store audit. Runs in chunks that yield to the event
@@ -344,7 +361,7 @@ export function verifyMintSignatures<T extends ProofLike>(
 
 /**
  * Verifies proofs that arrived from outside: the mint signature where the proof carries the means
- * to check it, and the nutroot spend-info cascade on v3 and v4 proofs.
+ * to check it, and the nutroot spend-info cascade on v3 proofs.
  *
  * @remarks
  * A secp256k1 proof (v0 to v3) with no DLEQ is not checked against the mint key unless

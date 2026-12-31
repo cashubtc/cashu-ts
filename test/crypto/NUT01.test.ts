@@ -7,7 +7,7 @@ import {
   blindMessage,
   createBlindSignature,
   createNewMintKeys,
-  hashToCurve,
+  hashToCurveNutroot,
   hashToCurveBls,
   serializeMintKeys,
   deserializeMintKeys,
@@ -16,7 +16,7 @@ import {
 } from '../../src/crypto';
 import { CTSError } from '../../src/model/Errors';
 import { hexToNumber } from '../../src/utils';
-import { PUBKEYS, TEST_PRIV_KEY_PUBS } from '../consts';
+import { PUBKEYS, TEST_PRIV_KEY_PUBS, V4_ENABLED } from '../consts';
 
 describe('test blind sig', () => {
   test('blind sig', async () => {
@@ -50,7 +50,7 @@ describe('new mint keys', () => {
   test.each([
     { versionByte: 1, path: "m/0'/0'/0'/0" },
     { versionByte: 2, path: "m/0'/0'/0'/102'/0'" },
-    { versionByte: 3, path: "m/0'/0'/0'/0'/0'" },
+    ...(V4_ENABLED ? [{ versionByte: 3, path: "m/0'/0'/0'/0'/0'" }] : []),
   ])('reports the missing private key at $path', ({ versionByte, path }) => {
     const seed = new Uint8Array(32);
     const publicOnly = HDKey.fromMasterSeed(seed).wipePrivateData();
@@ -89,7 +89,7 @@ describe('v3 mint keys', () => {
     expect(keysetId).toMatch(/^02[0-9a-f]{64}$/);
     // A hardened branch of its own: no key is shared with another version over the same seed.
     const v3Keys = Object.values(pubKeys).map((k) => bytesToHex(k));
-    for (const versionByte of [1, 3]) {
+    for (const versionByte of V4_ENABLED ? [1, 3] : [1]) {
       const other = Object.values(createNewMintKeys(4, seed, { versionByte }).pubKeys);
       for (const key of other) expect(v3Keys).not.toContain(bytesToHex(key));
     }
@@ -97,7 +97,7 @@ describe('v3 mint keys', () => {
   });
 });
 
-describe('v4 (BLS) mint keys', () => {
+describe.skipIf(!V4_ENABLED)('v4 (BLS) mint keys', () => {
   test('versionByte=3 produces 96-byte G2 pubkeys and a 03-prefixed id', () => {
     const { pubKeys, privKeys, keysetId } = createNewMintKeys(
       4,
@@ -154,7 +154,7 @@ describe('v4 (BLS) mint keys', () => {
   });
 });
 
-describe('verifyUnblindedSignature: BLS scalar guards', () => {
+describe.skipIf(!V4_ENABLED)('verifyUnblindedSignature: BLS scalar guards', () => {
   // A nutroot keyset signs point secrets only.
   const secret = new TextEncoder().encode(
     '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
@@ -189,7 +189,7 @@ describe('verifyUnblindedSignature: v3 secret bytes', () => {
   const utf8 = new TextEncoder().encode(secret);
 
   test('a v3 proof verifies against the hash of its raw 33 secret bytes', () => {
-    const C = hashToCurve(hexToBytes(secret)).multiply(7n);
+    const C = hashToCurveNutroot(hexToBytes(secret)).multiply(7n);
     expect(verifyUnblindedSignature({ id: `02${'ab'.repeat(32)}`, secret: utf8, C }, key)).toBe(
       true,
     );
@@ -200,7 +200,7 @@ describe('verifyUnblindedSignature: v3 secret bytes', () => {
 
   test('the raw 33 bytes sent as the secret do not stand in for the point secret', () => {
     const raw = hexToBytes(secret);
-    const C = hashToCurve(raw).multiply(7n);
+    const C = hashToCurveNutroot(raw).multiply(7n);
     const proof = { id: `02${'ab'.repeat(32)}`, secret: raw, C };
     expect(verifyUnblindedSignature(proof, key)).toBe(false);
   });

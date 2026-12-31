@@ -896,7 +896,7 @@ describe('nutroot edge cases', () => {
       id,
       amount: Amount.from(1),
       secret,
-      C: 'aa'.repeat(48),
+      C: '02' + 'aa'.repeat(32),
       spend_info: { K: pub(2), tree },
     };
     const loaded = (leaves: string[]) => {
@@ -947,7 +947,7 @@ describe('nutroot edge cases', () => {
       id,
       amount: Amount.from(1),
       secret: bytesToHex(nutrootTweakPubkey(K, root)),
-      C: 'aa'.repeat(48),
+      C: '02' + 'aa'.repeat(32),
       spend_info: { K: bytesToHex(K), u, tree },
     };
     const report = (w: Wallet) => w.spendOptions([proof], { privkey: priv(1) })[0];

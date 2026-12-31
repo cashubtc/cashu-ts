@@ -19,6 +19,7 @@ import {
   createHTLCsecret,
 } from '../../src';
 import { MAX_SECRET_LENGTH } from '../../src/utils/limits';
+import { V4_ENABLED } from '../consts';
 
 import { useTestServer, mint, mintUrl, unit, logger, mintInfoResp } from './_setup';
 
@@ -171,7 +172,7 @@ describe('sendOffline witness normalization', () => {
       id: v3Id,
       amount: Amount.from(1),
       secret: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       witness: JSON.stringify({ signatures: ['00'.repeat(64)] }),
       spend_info: { k: '00'.repeat(31) + '01' },
     };
@@ -381,18 +382,21 @@ describe('sendOffline requireDleq', () => {
     );
   }
 
-  test('accepts v4 proofs even when requireDleq is true (pairing replaces DLEQ)', async () => {
-    mockV3Keyset(v4Id);
-    const wallet = new Wallet(mint, { unit });
-    await wallet.loadMint();
+  test.skipIf(!V4_ENABLED)(
+    'accepts v4 proofs even when requireDleq is true (pairing replaces DLEQ)',
+    async () => {
+      mockV3Keyset(v4Id);
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
 
-    const v4Proofs: Proof[] = [{ id: v4Id, amount: Amount.from(1), secret: v3Secret, C: v3C }];
+      const v4Proofs: Proof[] = [{ id: v4Id, amount: Amount.from(1), secret: v3Secret, C: v3C }];
 
-    const { send } = wallet.sendOffline(1, v4Proofs, { requireDleq: true });
-    expect(send).toHaveLength(1);
-    expect(send[0].id).toBe(v4Id);
-    expect(send[0].dleq).toBeUndefined();
-  });
+      const { send } = wallet.sendOffline(1, v4Proofs, { requireDleq: true });
+      expect(send).toHaveLength(1);
+      expect(send[0].id).toBe(v4Id);
+      expect(send[0].dleq).toBeUndefined();
+    },
+  );
 
   test('a v3 proof needs its DLEQ when requireDleq is true', async () => {
     mockV3Keyset();

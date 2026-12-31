@@ -118,19 +118,14 @@ describe('transaction transcript (vectors)', () => {
     });
     expect(bytesToHex(bySecret)).toBe(transcript);
     expect(bytesToHex(byY)).toBe(transcript);
-    // A Y of the wrong curve for its keyset is refused by shape: 48 bytes on v3, 33 on v4 (BLS).
-    const secpY = '029ef117210f475254efd911de93a9d22d471e356f5b1e3f00df8c24bbb37bd3ae';
+    // A Y or C of the wrong width for its keyset is refused by shape.
     const v3Input = tx.proofInputs![0];
-    const v4Input = { ...v3Input, keysetId: '03' + v3Input.keysetId.slice(2) };
-    for (const wrong of [
-      { ...v3Input, Y: 'ab'.repeat(48) },
-      { ...v4Input, Y: secpY },
-    ]) {
-      expect(() => buildTransactionTranscript({ ...tx, proofInputs: [wrong] })).toThrow(/Y/);
-    }
     expect(() =>
-      buildTransactionTranscript({ ...tx, proofInputs: [{ ...v4Input, Y: 'ab'.repeat(48) }] }),
-    ).not.toThrow();
+      buildTransactionTranscript({ ...tx, proofInputs: [{ ...v3Input, Y: 'ab'.repeat(48) }] }),
+    ).toThrow(/Y/);
+    expect(() =>
+      buildTransactionTranscript({ ...tx, proofInputs: [{ ...v3Input, C: 'ab'.repeat(48) }] }),
+    ).toThrow(/C must be a 33-byte/);
   });
 
   test.each(['swap', 'mint', 'melt', 'melt_with_change'] as const)(
@@ -504,9 +499,9 @@ describe('amounts are normalized at the transcript boundary', () => {
   const input = {
     keysetId: '0200',
     Y: '02'.padEnd(66, 'a'),
-    C: 'aa'.repeat(48),
+    C: '02' + 'aa'.repeat(32),
   };
-  const output = { amount: 1n, keysetId: '0200', B_: 'bb'.repeat(48) };
+  const output = { amount: 1n, keysetId: '0200', B_: '02' + 'bb'.repeat(32) };
 
   test('an Amount, a number and a bigint all digest the same', () => {
     // Types are erased at the JS boundary. Before normalization an Amount instance encoded to
@@ -547,9 +542,9 @@ describe('keyset ids in the transcript', () => {
       '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9',
       '0088553333aabbcc',
     ),
-    C: 'aa'.repeat(48),
+    C: '02' + 'aa'.repeat(32),
   };
-  const out = { amount: 1n, keysetId: '0088553333aabbcc', B_: 'bb'.repeat(48) };
+  const out = { amount: 1n, keysetId: '0088553333aabbcc', B_: '02' + 'bb'.repeat(32) };
 
   test('a legacy base64 keyset id contributes its utf8 bytes, not an exception', () => {
     // Mixed transactions are normative (NUT-10), and a pre-v1 keyset id is base64. Hex-decoding it
@@ -674,8 +669,13 @@ describe('request transcript with a query string (NUT-22 vector)', () => {
 });
 
 describe('transcript input guards', () => {
-  const input = { amount: 1n, keysetId: '0200', Y: '02'.padEnd(66, 'a'), C: 'aa'.repeat(48) };
-  const out = { amount: 1n, keysetId: '0200', B_: 'bb'.repeat(48) };
+  const input = {
+    amount: 1n,
+    keysetId: '0200',
+    Y: '02'.padEnd(66, 'a'),
+    C: '02' + 'aa'.repeat(32),
+  };
+  const out = { amount: 1n, keysetId: '0200', B_: '02' + 'bb'.repeat(32) };
 
   test('a negative amount cannot enter the transcript', () => {
     // Amount.from refuses first; the transcript's own guard is defense-in-depth behind it.
@@ -723,7 +723,7 @@ describe('transcript input guards', () => {
     expect(
       buildTransactionTranscript({
         proofInputs: [input],
-        blindedOutputs: [out, { ...out, B_: 'cc'.repeat(48) }],
+        blindedOutputs: [out, { ...out, B_: '02' + 'cc'.repeat(32) }],
         meltQuoteOutputs: [quote, { ...quote, quoteId: 'q2' }],
       }).length,
     ).toBeGreaterThan(0);
