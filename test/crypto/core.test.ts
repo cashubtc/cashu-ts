@@ -9,7 +9,6 @@ import {
   asBlsG1Point,
   asSecpPoint,
   hashToCurve,
-  hashToCurveBls,
   hashToCurveHexForKeyset,
   pointFromHex,
   pointFromHexAuto,
@@ -24,6 +23,7 @@ import {
   getValidSigners,
   hash_e,
   isBlsKeyset,
+  isNutrootKeyset,
   meetsSignerThreshold,
   pointFromBytes,
   schnorrSignDigest,
@@ -212,24 +212,28 @@ describe('CurvePoint helpers', () => {
 });
 
 describe('isBlsKeyset', () => {
-  test('v3 (`02…`) full-form (66 char) is BLS', () => {
-    expect(isBlsKeyset('02ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d')).toBe(
+  test('v4 (`03…`) full-form (66 char) is BLS', () => {
+    expect(isBlsKeyset('03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d')).toBe(
       true,
     );
   });
-  test('v3 (`02…`) short-form (16 char) is BLS — tokens carry this form', () => {
-    expect(isBlsKeyset('02ce4c47836fd0e6')).toBe(true);
+  test('v4 (`03…`) short-form (16 char) is BLS, the form tokens carry', () => {
+    expect(isBlsKeyset('03ce4c47836fd0e6')).toBe(true);
   });
-  test('v1 (`00…`) and v2 (`01…`) hex keysets are not BLS', () => {
+  test('v1 (`00…`), v2 (`01…`) and v3 (`02…`) hex keysets are not BLS', () => {
     expect(isBlsKeyset('00bd033559de27d0')).toBe(false);
     expect(isBlsKeyset('01ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d')).toBe(
       false,
     );
+    expect(isBlsKeyset('02ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d')).toBe(
+      false,
+    );
+    expect(isBlsKeyset('02ce4c47836fd0e6')).toBe(false);
   });
-  test('strict: unknown version bytes (`03…`, `0a…`, `ff…`) return false', () => {
+  test('strict: unknown version bytes (`04…`, `0a…`, `ff…`) return false', () => {
     // Fails closed on unknown versions. Must be widened deliberately alongside
     // `getDerivationKind` when a new BLS-based version lands.
-    expect(isBlsKeyset('03abcdef01234567')).toBe(false);
+    expect(isBlsKeyset('04abcdef01234567')).toBe(false);
     expect(isBlsKeyset('0abcdef012345678')).toBe(false); // v=0x0a
     expect(isBlsKeyset('1eabcdef01234567')).toBe(false); // v=0x1e
     expect(isBlsKeyset('ffabcdef01234567')).toBe(false); // v=0xff
@@ -246,10 +250,10 @@ describe('isBlsKeyset', () => {
     expect(isBlsKeyset('aabbccddeeff')).toBe(false);
   });
   test('non-canonical lengths (not 16 or 66) return false', () => {
-    expect(isBlsKeyset('02')).toBe(false); // 2
-    expect(isBlsKeyset('02abcdef')).toBe(false); // 8
-    expect(isBlsKeyset('02abcdef0123456')).toBe(false); // 15 (length-16 boundary)
-    expect(isBlsKeyset('02abcdef012345678')).toBe(false); // 17
+    expect(isBlsKeyset('03')).toBe(false); // 2
+    expect(isBlsKeyset('03abcdef')).toBe(false); // 8
+    expect(isBlsKeyset('03abcdef0123456')).toBe(false); // 15 (length-16 boundary)
+    expect(isBlsKeyset('03abcdef012345678')).toBe(false); // 17
   });
   test('empty / short / non-hex input returns false', () => {
     expect(isBlsKeyset('')).toBe(false);
@@ -312,6 +316,22 @@ describe('schnorrVerifyDigest', () => {
   });
 });
 
+describe('isNutrootKeyset', () => {
+  test('v3 (`02…`) and v4 (`03…`) ids take nutroot rules, in either form', () => {
+    for (const version of ['02', '03']) {
+      expect(isNutrootKeyset(version + 'ce4c47836fd0e6')).toBe(true);
+      expect(isNutrootKeyset(version + '11'.repeat(32))).toBe(true);
+    }
+  });
+  test('pre-v3, unknown versions and non-canonical ids do not', () => {
+    expect(isNutrootKeyset('00bd033559de27d0')).toBe(false);
+    expect(isNutrootKeyset('01' + '11'.repeat(32))).toBe(false);
+    expect(isNutrootKeyset('04abcdef01234567')).toBe(false);
+    expect(isNutrootKeyset('02abcdef')).toBe(false);
+    expect(isNutrootKeyset('22aabbccddee')).toBe(false);
+  });
+});
+
 describe('hashToCurveHexForKeyset', () => {
   test.each(['\uD800', '\uDC00'])('rejects an unpaired surrogate %j on either curve', (secret) => {
     for (const id of ['00bd033559de27d0', '02' + '11'.repeat(32)]) {
@@ -327,7 +347,23 @@ describe('hashToCurveHexForKeyset', () => {
       hashToCurve(bytes).toHex(true),
     );
     expect(hashToCurveHexForKeyset(secret, '02' + '11'.repeat(32))).toBe(
-      hashToCurveBls(bytes).toHex(true),
+      hashToCurve(bytes).toHex(true),
+    );
+  });
+
+  test('refuses a v4 (BLS) keyset id: the version is held back', () => {
+    expect(() => hashToCurveHexForKeyset('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
+  });
+
+  test('a point secret hashes as its raw 33 bytes on a nutroot keyset, as text before v3', () => {
+    const secret = '0240c186f3e19f6f8cd00db81c5266d5c74ddca48ff848efd0e3e125b2846f30d9';
+    const raw = hexToBytes(secret);
+    const text = new TextEncoder().encode(secret);
+    expect(hashToCurveHexForKeyset(secret, '02' + '11'.repeat(32))).toBe(
+      hashToCurve(raw).toHex(true),
+    );
+    expect(hashToCurveHexForKeyset(secret, '01' + '11'.repeat(32))).toBe(
+      hashToCurve(text).toHex(true),
     );
   });
 });

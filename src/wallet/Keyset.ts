@@ -137,9 +137,9 @@ export class Keyset {
 
       const isDeprecatedBase64 = isLegacyKeysetId(keys.id);
       const versionByte = !isDeprecatedBase64 && isValidHex(keys.id) ? hexToBytes(keys.id)[0] : 0;
-      // NUT-00: BLS point hex is lowercase only, and a v3 id is derived from the key bytes, so it
-      // cannot tell spellings apart.
-      if (versionByte === 2 && Object.values(keys.keys).some((k) => k !== k.toLowerCase())) {
+      // NUT-00: v3 and v4 point hex is lowercase only, and the id is derived from the key bytes, so
+      // it cannot tell spellings apart.
+      if (versionByte >= 2 && Object.values(keys.keys).some((k) => k !== k.toLowerCase())) {
         return false;
       }
       const derivedId = deriveKeysetId(keys.keys, {

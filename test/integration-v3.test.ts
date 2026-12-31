@@ -1,5 +1,4 @@
-// Nutroot v3 integration tests. Require a nutshell mint with a BLS (v3)
-// keyset on port 3338: `DEV=1 make nutshell-bls-down nutshell-bls-up`.
+// Nutroot v3 integration tests. Require a mint with a v3 (02) keyset on port 3338.
 
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -18,7 +17,7 @@ import {
   Wallet,
   getDecodedToken,
   getEncodedToken,
-  isBlsKeyset,
+  isNutrootKeyset,
   sumProofs,
 } from '../src';
 import { hashToCurveHexForKeyset } from '../src/crypto/curves';
@@ -61,7 +60,7 @@ async function lockedMintQuote(wallet: Wallet, amount: number): Promise<LockedQu
 // Point at another mint with MINT_URL, eg https://bls.cashu.dev.
 const mintUrl = globalThis.process?.env.MINT_URL ?? 'http://127.0.0.1:3338';
 
-// The v3 suite needs a mint serving a BLS (02) keyset. CI also runs this file against
+// The v3 suite needs a mint serving a v3 (02) keyset. CI also runs this file against
 // stock nutshell and CDK mints, which have none; skip there rather than fail.
 type KeysetSummary = { id: string; unit: string; active: boolean };
 const mintKeysets = await fetch(`${mintUrl}/v1/keysets`)
@@ -72,15 +71,15 @@ const describeV3 = hasV3Keyset ? describe : describe.skip;
 // Mixed-keyset tests need a pre-v3 keyset that still issues. A mint with one active keyset
 // per unit (eg CDK) retires it on upgrade, so they skip there.
 const hasPreV3Keyset = mintKeysets.some(
-  (k) => k.unit === 'sat' && k.active && !k.id.startsWith('02'),
+  (k) => k.unit === 'sat' && k.active && !isNutrootKeyset(k.id),
 );
 const describeMixed = hasV3Keyset && hasPreV3Keyset ? describe : describe.skip;
 
 describeV3('v3 keyset bring-up', () => {
-  test('mint advertises an active BLS (v3) keyset and serves its keys', async () => {
+  test('mint advertises an active v3 keyset and serves its keys', async () => {
     const mint = new Mint(mintUrl);
     const { keysets } = await mint.getKeySets();
-    const v3 = keysets.filter((k) => isBlsKeyset(k.id) && k.active);
+    const v3 = keysets.filter((k) => k.id.startsWith('02') && k.active);
     expect(v3.length).toBeGreaterThan(0);
     expect(v3[0].id.startsWith('02')).toBe(true);
 
@@ -89,8 +88,8 @@ describeV3('v3 keyset bring-up', () => {
     expect(keys).toBeDefined();
     const pubkeys = Object.values(keys!.keys);
     expect(pubkeys.length).toBeGreaterThan(0);
-    // BLS12-381 G2 compressed pubkeys: 96 bytes, 192 hex chars
-    pubkeys.forEach((pk) => expect(pk).toMatch(/^[0-9a-f]{192}$/));
+    // secp256k1 compressed pubkeys: 33 bytes, 66 hex chars
+    pubkeys.forEach((pk) => expect(pk).toMatch(/^0[23][0-9a-f]{64}$/));
   });
 });
 
@@ -271,7 +270,7 @@ describeV3('M2 roundtrip', () => {
       const wallet = new Wallet(mintUrl, { bip39seed: seed });
       await wallet.loadMint();
       const keysetId = wallet.keyChain.getCheapestKeyset().id;
-      expect(isBlsKeyset(keysetId)).toBe(true);
+      expect(isNutrootKeyset(keysetId)).toBe(true);
 
       // Mint
       const quote = await lockedMintQuote(wallet, 6000);
@@ -777,7 +776,7 @@ describeV3('M6 leaf-key blinding through the wallet', () => {
       const { send } = await payer.ops.sendToRequest(pr, funds).run();
       expect(send.length).toBeGreaterThan(0);
       for (const proof of send) {
-        expect(isBlsKeyset(proof.id)).toBe(true);
+        expect(isNutrootKeyset(proof.id)).toBe(true);
         const tree = proof.spend_info?.tree;
         expect(tree).toHaveLength(1);
         // The leaf carries a blinded key, not Alice's key verbatim.
@@ -814,7 +813,9 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
     // NUT-10: rules follow the proof's keyset and verification is per input, so a legacy input
     // alongside a v3 one must not excuse the v3 input from carrying a witness.
     const { keysets } = await new Mint(mintUrl).getKeySets();
-    const legacyKeyset = keysets.find((k) => k.unit === 'sat' && k.active && !isBlsKeyset(k.id));
+    const legacyKeyset = keysets.find(
+      (k) => k.unit === 'sat' && k.active && !isNutrootKeyset(k.id),
+    );
     expect(legacyKeyset, 'mint must serve a pre-v3 keyset for this test').toBeDefined();
 
     const seed = randomBytes(64);
@@ -833,8 +834,8 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
     });
 
     const v3KeysetId = v3Proofs[0].id;
-    expect(isBlsKeyset(v3KeysetId)).toBe(true);
-    expect(isBlsKeyset(legacyProofs[0].id)).toBe(false);
+    expect(isNutrootKeyset(v3KeysetId)).toBe(true);
+    expect(isNutrootKeyset(legacyProofs[0].id)).toBe(false);
 
     // 64 in, 2 inputs at 100 ppk = 1 sat of fees, so 63 out.
     const outputs = [32n, 16n, 8n, 4n, 2n, 1n].map((a) =>
@@ -873,12 +874,12 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
   });
 
   /**
-   * The mint serves a v3 (BLS) keyset beside a pre-v3 one; both are active for sat.
+   * The mint serves a v3 keyset beside a pre-v3 one; both are active for sat.
    */
   async function keysetPair() {
     const { keysets } = await new Mint(mintUrl).getKeySets();
-    const v3 = keysets.find((k) => k.unit === 'sat' && k.active && isBlsKeyset(k.id));
-    const legacy = keysets.find((k) => k.unit === 'sat' && k.active && !isBlsKeyset(k.id));
+    const v3 = keysets.find((k) => k.unit === 'sat' && k.active && isNutrootKeyset(k.id));
+    const legacy = keysets.find((k) => k.unit === 'sat' && k.active && !isNutrootKeyset(k.id));
     expect(v3, 'mint must serve a v3 keyset').toBeDefined();
     expect(legacy, 'mint must serve a pre-v3 keyset').toBeDefined();
     return { v3: v3!.id, legacy: legacy!.id };
@@ -906,13 +907,13 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
     const seed = randomBytes(64);
     const v3Side = await fund(v3, 32, seed);
     const legacySide = await fund(legacy, 32, seed);
-    expect(legacySide.proofs.every((p) => !isBlsKeyset(p.id))).toBe(true);
+    expect(legacySide.proofs.every((p) => !isNutrootKeyset(p.id))).toBe(true);
 
     const mixed = [...v3Side.proofs, ...legacySide.proofs];
     const { send, keep } = await v3Side.wallet.send(48, mixed);
     // Every output landed on the v3 keyset and carries a point secret.
     for (const proof of [...send, ...keep]) {
-      expect(isBlsKeyset(proof.id)).toBe(true);
+      expect(isNutrootKeyset(proof.id)).toBe(true);
       expect(proof.secret).toMatch(/^0[23][0-9a-f]{64}$/);
     }
     // Value is conserved net of the input fee over BOTH keysets.
@@ -935,7 +936,7 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
     const { send, keep } = await legacySide.wallet.send(48, mixed);
     // Outputs are pre-v3, so they carry ordinary random string secrets.
     for (const proof of [...send, ...keep]) {
-      expect(isBlsKeyset(proof.id)).toBe(false);
+      expect(isNutrootKeyset(proof.id)).toBe(false);
       expect(proof.secret).not.toMatch(/^0[23][0-9a-f]{64}$/);
     }
     const fee = legacySide.wallet.getFeesForProofs(mixed);
@@ -971,7 +972,7 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
       const received = await bob.receive(mixed, { privkey: bobPriv });
       const fee = bob.getFeesForProofs(mixed);
       expect(sumProofs(received).toBigInt()).toBe(sumProofs(mixed).toBigInt() - fee.toBigInt());
-      expect(received.every((p) => isBlsKeyset(p.id))).toBe(true);
+      expect(received.every((p) => isNutrootKeyset(p.id))).toBe(true);
       const states = await bob.checkProofsStates(mixed);
       expect(states.every((s) => s.state === CheckStateEnum.SPENT)).toBe(true);
     },
@@ -993,7 +994,7 @@ describeMixed('M7 mixed-keyset transactions through the wallet API', () => {
     const result = await v3Side.wallet.meltProofsBolt11(quote, mixed);
     expect(result.quote.state).toBe('PAID');
     // Change comes back on the wallet's own (v3) keyset, whatever the inputs were.
-    expect(result.change.every((p) => isBlsKeyset(p.id))).toBe(true);
+    expect(result.change.every((p) => isNutrootKeyset(p.id))).toBe(true);
     const states = await v3Side.wallet.checkProofsStates(mixed);
     expect(states.every((s) => s.state === CheckStateEnum.SPENT)).toBe(true);
   });
@@ -1075,7 +1076,7 @@ describeV3('M8 tokens end to end with spend_info', () => {
       await receiver.loadMint();
       const received = await receiver.receive(token);
       expect(sumProofs(received).toBigInt()).toBeGreaterThan(0n);
-      expect(received.every((p) => isBlsKeyset(p.id))).toBe(true);
+      expect(received.every((p) => isNutrootKeyset(p.id))).toBe(true);
     },
   );
 

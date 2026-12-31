@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { bech32 } from '@scure/base';
 
-import { isBlsKeyset, isLegacyKeysetId, isNutrootSecret } from '../crypto';
+import { isLegacyKeysetId, isNutrootKeyset, isNutrootSecret } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { PaymentRequest } from '../model/PaymentRequest';
@@ -302,7 +302,7 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * does travel. Which rules apply follows the keyset (NUT-10), the same rule the transcript uses.
  */
 function isV3TransactionWitness(keysetId: string, secret: string): boolean {
-  return isBlsKeyset(keysetId) && isNutrootSecret(secret);
+  return isNutrootKeyset(keysetId) && isNutrootSecret(secret);
 }
 
 /**
@@ -785,11 +785,12 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
       const hashHex = bytesToHex(hash);
       return '01' + hashHex;
     }
-    case 2: {
+    case 2:
+    case 3: {
       if (!unit) {
-        throw new CTSError(`Cannot compute keyset ID version 02: unit is required.`);
+        throw new CTSError(`Cannot compute keyset ID version 0${versionByte}: unit is required.`);
       }
-      // Per NUT-02 V3: length-framed preimage over raw bytes; unit MUST match
+      // Per NUT-02 V3 (and V4, which shares it): length-framed preimage over raw bytes; unit MUST match
       // [a-z0-9_-]+ and final_expiry is not committed to the id.
       if (!KEYSET_UNIT_RE.test(unit)) {
         throw new CTSError(`Invalid keyset unit: ${unit}`);
@@ -808,7 +809,7 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
         len32Framed(utf8ToBytes(unit)),
         len32Framed(minimalBytesBE(BigInt(input_fee_ppk ?? 0))),
       );
-      return '02' + bytesToHex(sha256(preimage));
+      return `0${versionByte}` + bytesToHex(sha256(preimage));
     }
     default:
       throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
@@ -837,10 +838,10 @@ function len32Framed(b: Uint8Array): Uint8Array {
 }
 
 /**
- * True if the proof lives on a BLS (v3) keyset, so nutroot rules apply.
+ * True if the proof lives on a nutroot keyset (v3 or v4), so nutroot rules apply.
  */
-export function isBlsProof(proof: Pick<Proof, 'id'>): boolean {
-  return isBlsKeyset(proof.id);
+export function isNutrootProof(proof: Pick<Proof, 'id'>): boolean {
+  return isNutrootKeyset(proof.id);
 }
 
 /**

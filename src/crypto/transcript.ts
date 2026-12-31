@@ -44,7 +44,7 @@ export type TranscriptProofInput = {
    */
   Y: string;
   /**
-   * The mint signature `C` hex (BLS G1 under v3 keysets).
+   * The mint signature `C` hex (BLS G1 under v4 keysets).
    */
   C: string;
 };
@@ -75,7 +75,7 @@ export type TranscriptBlindedOutput = {
   amount: bigint;
   keysetId: string;
   /**
-   * The blinded message `B_` hex (BLS G1 under v3 keysets).
+   * The blinded message `B_` hex (BLS G1 under v4 keysets).
    */
   B_: string;
 };

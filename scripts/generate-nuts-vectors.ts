@@ -1,8 +1,10 @@
-// One-shot generator for nuts repo test vectors (NUT-00 BLS round-trip + batch, NUT-02 V3 keysets).
+// One-shot generator for nuts repo test vectors: the NUT-00 v3 round-trip with its DLEQ, the
+// NUT-02 V3 keysets, and the v4 (BLS) round-trip, batch and keyset.
 // Run from repo root: npx tsx scripts/generate-nuts-vectors.ts
 
 import { bls12_381 } from '@noble/curves/bls12-381.js';
-import { bytesToHex, numberToBytesBE } from '@noble/curves/utils.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { bytesToHex, hexToBytes, numberToBytesBE } from '@noble/curves/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
@@ -16,6 +18,13 @@ import {
   type G1Point,
   type G2Point,
 } from '../src/crypto/curve_bls';
+import {
+  blindMessage,
+  createBlindSignature,
+  hashToCurve,
+  unblindSignature,
+} from '../src/crypto/curve_secp';
+import { createDLEQProof, verifyDLEQProof } from '../src/crypto/NUT12';
 import { deriveKeysetId } from '../src/utils/core';
 
 const G2 = bls12_381.G2.Point.BASE;
@@ -29,7 +38,38 @@ function hex(p: { toBytes: (compressed: boolean) => Uint8Array }): string {
 }
 
 // ---------------------------------------------------------------------------
-// 1. NUT-00 v3 round-trip: existing vector is secret="test_message", r=3, a=2.
+// 1. NUT-00 v3 round-trip: BDHKE on secp256k1 over a point secret's raw 33 bytes, with the
+//    mint's DLEQ. secret = 1*G, r=3, a=2.
+// ---------------------------------------------------------------------------
+function nut00V3RoundTrip() {
+  const secret = secp256k1.Point.BASE.toHex(true);
+  const r = 3n;
+  const a = numberToBytesBE(2n, 32);
+
+  const Y = hashToCurve(hexToBytes(secret));
+  const K = secp256k1.Point.BASE.multiply(2n);
+  const { B_ } = blindMessage(hexToBytes(secret), r);
+  const { C_ } = createBlindSignature(B_, a, 'test');
+  const dleq = createDLEQProof(B_, a);
+  if (!verifyDLEQProof(dleq, B_, C_, K)) throw new Error('DLEQ verify failed');
+  const C = unblindSignature(C_, r, K);
+  if (!C.equals(Y.multiply(2n))) throw new Error('round-trip verify failed');
+
+  return {
+    secret,
+    r: bytesToHex(numberToBytesBE(r, 32)),
+    a: bytesToHex(a),
+    Y: Y.toHex(true),
+    K: K.toHex(true),
+    B_: B_.toHex(true),
+    C_: C_.toHex(true),
+    dleq: { e: bytesToHex(dleq.e), s: bytesToHex(dleq.s) },
+    C: C.toHex(true),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 1b. v4 (BLS) round-trip: secret="test_message", r=3, a=2.
 // ---------------------------------------------------------------------------
 function nut00RoundTrip() {
   const secret = utf8ToBytes('test_message');
@@ -59,28 +99,32 @@ function nut00RoundTrip() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. NUT-02 V3 keysets: distinct G2 pubkeys per amount.
+// 2. NUT-02 V3 keysets (secp256k1 keys) and the V4 keyset (G2 keys): distinct pubkeys per amount.
 //    Test vectors exercise keyset ID derivation, not key derivation, so the keys are arbitrary
-//    distinct G2 points. Using small prime scalars keeps regeneration reproducible without
+//    distinct points. Using small prime scalars keeps regeneration reproducible without
 //    suggesting any protocol-level relationship between amount and key.
 // ---------------------------------------------------------------------------
-const KEY_SCALARS = [7n, 13n, 29n, 71n];
+const KEY_SCALARS = [7n, 13n, 29n, 71n, 173n];
 
 function nut02V3Keyset(
   amounts: number[],
   unit: string,
   input_fee_ppk?: number,
   final_expiry?: number,
+  versionByte: 2 | 3 = 2,
 ) {
   if (amounts.length > KEY_SCALARS.length) {
     throw new Error(`extend KEY_SCALARS beyond ${KEY_SCALARS.length} entries`);
   }
   const keys: Record<string, string> = {};
   amounts.forEach((amt, i) => {
-    keys[amt.toString()] = hex(g2PubFromScalar(KEY_SCALARS[i]));
+    keys[amt.toString()] =
+      versionByte === 3
+        ? hex(g2PubFromScalar(KEY_SCALARS[i]))
+        : secp256k1.Point.BASE.multiply(KEY_SCALARS[i]).toHex(true);
   });
   const id = deriveKeysetId(keys, {
-    versionByte: 2,
+    versionByte,
     unit,
     input_fee_ppk,
     expiry: final_expiry,
@@ -202,11 +246,15 @@ function nut00Batch() {
 // Output
 // ---------------------------------------------------------------------------
 const out = {
-  nut00_round_trip: nut00RoundTrip(),
+  nut00_v3_round_trip: nut00V3RoundTrip(),
   nut02_v3: {
-    vector_1: nut02V3Keyset([1, 2], 'sat'),
+    vector_1: nut02V3Keyset([1, 2, 4, 8], 'sat'),
     vector_2: nut02V3Keyset([1, 2, 4, 8], 'sat', 100, 2000000000),
+    vector_3: nut02V3Keyset([1, 2, 4, 8, 16], 'sat'),
+    vector_4: nut02V3Keyset([1], 'auth'),
   },
-  nut00_batch: nut00Batch(),
+  v4_round_trip: nut00RoundTrip(),
+  v4_batch: nut00Batch(),
+  v4_keyset: nut02V3Keyset([1, 2, 4, 8], 'sat', undefined, undefined, 3),
 };
 console.log(JSON.stringify(out, null, 2));

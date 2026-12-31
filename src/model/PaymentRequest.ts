@@ -22,7 +22,7 @@ import {
   hexToBytes,
   encodeCBOR,
   getEncodedToken,
-  isBlsProof,
+  isNutrootProof,
   isRecord,
   encodeUint8ToBase64UrlPadded,
   normalizeMintUrl,
@@ -274,7 +274,7 @@ function readPayloadLegacy(
       throw new CTSError(`invalid payment payload: short keyset id at index ${i}`);
     }
     // NUT-18: v3 proofs travel only in the token form.
-    if (isBlsProof(p as Pick<Proof, 'id'>)) {
+    if (isNutrootProof(p as Pick<Proof, 'id'>)) {
       throw new CTSError(`invalid payment payload: v3 proof at index ${i} must be sent as a token`);
     }
     const amount = (p as Record<string, unknown>).amount;

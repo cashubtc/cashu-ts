@@ -4,7 +4,7 @@ import { bech32 } from '@scure/base';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Amount, CheckStateEnum, CTSError, HttpResponseError } from '../../src';
-import { hashToCurve, hashToCurveBls, hashToCurveHexForKeyset } from '../../src/crypto';
+import { hashToCurve, hashToCurveHexForKeyset } from '../../src/crypto';
 import type { Proof } from '../../src/model/types';
 import type { KeyChainCache } from '../../src/model/types/keyset';
 import { type OperationCounters } from '../../src/wallet';
@@ -465,7 +465,7 @@ describe('WalletEvents', () => {
       // computeY gates the curve, so a subscription that could only ever watch the wrong Y must
       // be refused before any socket is opened.
       const proofs: Proof[] = [
-        { amount: Amount.from(2), id: '03' + '11'.repeat(32), secret: 's1', C: 'test' },
+        { amount: Amount.from(2), id: '04' + '11'.repeat(32), secret: 's1', C: 'test' },
       ];
       await expect(events.proofStateUpdates(proofs, vi.fn(), vi.fn())).rejects.toThrow(/Upgrade/);
       expect(mock.mint.connectWebSocket).not.toHaveBeenCalled();
@@ -1065,13 +1065,15 @@ describe('WalletEvents', () => {
     });
 
     it.each([CheckStateEnum.UNSPENT, CheckStateEnum.SPENT])(
-      'polls the same secret on different curves independently (second proof %s)',
+      'polls the same secret on keysets that hash it differently independently (second proof %s)',
       async (secondState) => {
         vi.useFakeTimers();
         mock.getMintInfo.mockReturnValue(nut17([]));
+        // A point secret hashes as text before v3 and as its raw 33 bytes on v3.
+        const shared = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
         const refs = [
-          { id: '00bd033559de27d0', secret: 'shared' },
-          { id: '02' + '11'.repeat(32), secret: 'shared' },
+          { id: '00bd033559de27d0', secret: shared },
+          { id: '02' + '11'.repeat(32), secret: shared },
         ];
         mock.checkProofsStates.mockResolvedValue(
           refs.map(({ secret, id }, i) => ({
@@ -2018,16 +2020,16 @@ describe('WalletEvents', () => {
     });
   });
 
-  describe('BLS keyset proofs', () => {
-    it('derives the subscription filter from the compressed BLS point', async () => {
-      const secret = 's-bls';
+  describe('v3 keyset proofs', () => {
+    it('derives the subscription filter from the raw secret bytes', async () => {
+      const secret = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
       const proofs: Proof[] = [{ amount: Amount.from(1), id: '0200000000000000', secret, C: 'c' }];
       const cb = vi.fn();
       await events.proofStateUpdates(proofs, cb, vi.fn());
 
       const ws = mock.mint.webSocketConnection!;
       const [Y] = ws.firstFilters('proof_state');
-      const expected = hashToCurveBls(new TextEncoder().encode(secret)).toHex(true);
+      const expected = hashToCurve(hexToBytes(secret)).toHex(true);
       expect(Y).toBe(expected);
 
       ws.emitProof({ Y, state: 0 });

@@ -26,7 +26,7 @@ import { OutputData } from '../../src/model/OutputData';
 import type { HasKeysetKeys, SerializedBlindedSignature } from '../../src/model/types';
 import { deriveKeysetId } from '../../src/utils';
 
-// v3 (BLS12-381) round-trip through OutputData → simulated mint sign → toProof → pairing verify.
+// v4 (BLS12-381) round-trip through OutputData -> simulated mint sign -> toProof -> pairing verify.
 //
 // Mint side is simulated with createBlindSignatureBls: there is no live mint, but the curve math
 // is identical to what Nutshell PR #999 runs, so a successful pairing equality at the end is
@@ -34,7 +34,7 @@ import { deriveKeysetId } from '../../src/utils';
 
 const AMOUNTS = [1, 2, 4, 8, 16, 32, 64];
 
-function makeV3Keyset(): {
+function makeV4Keyset(): {
   keyset: HasKeysetKeys;
   privKeys: Record<string, Uint8Array>;
   G2PubKeys: Record<string, ReturnType<typeof bls12_381.G2.Point.BASE.multiply>>;
@@ -53,7 +53,7 @@ function makeV3Keyset(): {
     G2PubKeys[String(a)] = K2;
     keys[String(a)] = bytesToHex(K2.toBytes(true));
   }
-  const id = deriveKeysetId(keys, { versionByte: 2, unit: 'sat' });
+  const id = deriveKeysetId(keys, { versionByte: 3, unit: 'sat' });
   return { keyset: { id, keys }, privKeys, G2PubKeys };
 }
 
@@ -69,8 +69,8 @@ function signWithMint(
   return { id: blind.id, amount, C_: blind.C_.toHex(true) };
 }
 
-describe('OutputData v3 round-trip (BLS12-381)', () => {
-  const { keyset, privKeys, G2PubKeys } = makeV3Keyset();
+describe('OutputData v4 round-trip (BLS12-381)', () => {
+  const { keyset, privKeys, G2PubKeys } = makeV4Keyset();
 
   // v3 secrets are 33-byte compressed points: the key behind the point signs the
   // spend witness, so outputs are built from a real keypair.
@@ -81,11 +81,11 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
       keyset.id,
     );
 
-  test('keyset id is a valid v3 id (prefix 02, 66 hex chars)', () => {
-    expect(keyset.id).toMatch(/^02[0-9a-f]{64}$/);
+  test('keyset id is a valid v4 id (prefix 03, 66 hex chars)', () => {
+    expect(keyset.id).toMatch(/^03[0-9a-f]{64}$/);
   });
 
-  test('a v3 output produces a 96-hex G1 B_', () => {
+  test('a v4 output produces a 96-hex G1 B_', () => {
     const out = v3Output(1);
     expect(out.blindedMessage.B_).toMatch(/^[0-9a-f]{96}$/);
     expect(out.blindedMessage.id).toBe(keyset.id);
@@ -358,7 +358,7 @@ describe('OutputData v3 round-trip (BLS12-381)', () => {
   });
 });
 
-describe('OutputData v3 — Nutshell PR #999 deterministic test vector', () => {
+describe('OutputData v4: Nutshell PR #999 deterministic test vector', () => {
   // Cross-check the integration path against the locked Nutshell vector (secret="test_message",
   // r=3, mint scalar a=2). This is the same vector as test/crypto/bls.test.ts but exercised
   // through the OutputData factory + toProof path, so any future regression in the path
@@ -375,7 +375,7 @@ describe('OutputData v3 — Nutshell PR #999 deterministic test vector', () => {
     const { B_, r } = blindMessageBls(secretBytes, 3n);
     expect(bytesToHex(B_.toBytes(true))).toBe(NUTSHELL_B_HEX);
 
-    const id = '02' + '00'.repeat(32); // arbitrary v3-shaped id — toProof dispatches on prefix only
+    const id = '03' + '00'.repeat(32); // arbitrary v4-shaped id: toProof dispatches on prefix only
     // Construct the OutputData directly (not via deserialize, which requires a v3 point secret)
     // so we can lock r=3 exactly against this plain-text cross-implementation vector.
     const od = new OutputData({ amount: Amount.from(1), B_: B_.toHex(true), id }, r, secretBytes);
@@ -397,7 +397,7 @@ describe('OutputData v3 — Nutshell PR #999 deterministic test vector', () => {
 });
 
 describe('OutputData.createNutrootData (receiver-keyed, NUT-28)', () => {
-  const { keyset, privKeys } = makeV3Keyset();
+  const { keyset, privKeys } = makeV4Keyset();
   const bobPriv = bytesToHex(randomBytes(32));
   const bobPub = bytesToHex(secp256k1.getPublicKey(hexToBytes(bobPriv), true));
 

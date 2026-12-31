@@ -7,28 +7,24 @@
 // update both copies of the vector file in the same commit set.
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
 import { deriveSecretAndBlindingFactor } from '../src/crypto';
-import { getPubKeyFromPrivKey } from '../src/crypto/curve_secp';
+import {
+  blindMessage,
+  createBlindSignature,
+  getPubKeyFromPrivKey,
+  pointFromHex,
+} from '../src/crypto/curve_secp';
+import { createDLEQProof } from '../src/crypto/NUT12';
 import {
   deriveNutrootLeafKey,
   deriveNutrootNumsOffset,
   deriveQuoteLockKey,
 } from '../src/crypto/NUT13';
-import {
-  BLS_FR_ORDER,
-  blindMessageBls,
-  createBlindSignatureBls,
-  hashToCurveBls,
-  pointFromHexG1,
-  pointFromHexG2,
-  verifyUnblindedSignatureBls,
-} from '../src/crypto/curve_bls';
 import { hashToCurveHexForKeyset } from '../src/crypto/curves';
 import {
   buildTransactionTranscript,
@@ -69,12 +65,10 @@ const buildSecret = (...args: Parameters<typeof buildNutrootSecret>) => {
 const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
 
 // NUT-02 V3 vectors 1 and 4 (nuts tests/02-tests.md): the mint scalar per amount, no fee.
-const G2 = bls12_381.G2.Point.BASE;
+const G = secp256k1.Point.BASE;
 const MINT_SCALARS: Record<string, bigint> = { '1': 7n, '2': 13n, '4': 29n, '8': 71n };
 const mintKeys = (amounts: string[]) =>
-  Object.fromEntries(
-    amounts.map((a) => [a, bytesToHex(G2.multiply(MINT_SCALARS[a]).toBytes(true))]),
-  );
+  Object.fromEntries(amounts.map((a) => [a, G.multiply(MINT_SCALARS[a]).toHex(true)]));
 const VEC1_KEYS = mintKeys(['1', '2', '4', '8']);
 const KEYSET_ID = deriveKeysetId(VEC1_KEYS, { versionByte: 2, unit: 'sat' });
 const AUTH_KEYS = mintKeys(['1']);
@@ -102,7 +96,7 @@ for (const o of d.nut13_v3.outputs) {
   o.secret_key = bytesToHex(secretKey);
   o.secret = bytesToHex(secret);
   o.blinding_factor = bytesToHex(blindingFactor);
-  if ('Y' in o) o.Y = hashToCurveBls(hexToBytes(o.secret)).toHex(true);
+  if ('Y' in o) o.Y = hashToCurveHexForKeyset(o.secret, KEYSET_ID);
 }
 
 // The other derivation types over the same counters, so a mismatch in the framed message shows up
@@ -151,9 +145,9 @@ function acceptAttempt(
 }
 const counters = d.nut13_v3.outputs.map((o: any) => o.counter);
 const keyAttempts = counters.map((c: number) => acceptAttempt(c, 0, SECP256K1_N));
-const bfAttempts = counters.map((c: number) => acceptAttempt(c, 1, BLS_FR_ORDER));
-const summary = `Key derivation (0x00) accepts at attempts ${keyAttempts.join(', ')} and blinding factors (0x01) at attempts ${bfAttempts.join(', ')} for counters ${counters.join(', ')}, exercising the rejection loop.`;
-const claim = /Key derivation \(0x00\)[^]*?exercising the rejection loop\./;
+const bfAttempts = counters.map((c: number) => acceptAttempt(c, 1, SECP256K1_N));
+const summary = `Key derivation (0x00) accepts at attempts ${keyAttempts.join(', ')} and blinding factors (0x01) at attempts ${bfAttempts.join(', ')} for counters ${counters.join(', ')}.`;
+const claim = /Key derivation \(0x00\) accepts[^.]*\./;
 if (!claim.test(d.nut13_v3.comment))
   throw new Error('attempt-summary sentence not found in comment');
 d.nut13_v3.comment = d.nut13_v3.comment.replace(claim, summary);
@@ -165,22 +159,23 @@ d.keysets = {
   auth: { id: AUTH_KEYSET_ID, unit: 'auth', keys: AUTH_KEYS },
 };
 const bigTo32 = (x: bigint) => hexToBytes(x.toString(16).padStart(64, '0'));
-const mintSign = (amount: number, B_: string) => ({
-  amount,
-  id: KEYSET_ID,
-  C_: createBlindSignatureBls(
-    pointFromHexG1(B_),
-    bigTo32(MINT_SCALARS[amount]),
-    KEYSET_ID,
-  ).C_.toHex(true),
-});
-// A proof's real signature C = scalar * Y, checked by the pairing against the published key.
-const mintC = (amount: number, secret: string) => {
-  const C = hashToCurveBls(hexToBytes(secret)).multiply(MINT_SCALARS[amount]);
-  const K = pointFromHexG2(VEC1_KEYS[amount]);
-  if (!verifyUnblindedSignatureBls(K, C, hexToBytes(secret))) throw new Error('C does not verify');
-  return C.toHex(true);
+// NUT-00: a v3 blind signature carries its DLEQ proof.
+const mintSign = (amount: number, B_: string) => {
+  const a = bigTo32(MINT_SCALARS[amount]);
+  const B = pointFromHex(B_);
+  const { e, s } = createDLEQProof(B, a);
+  return {
+    amount,
+    id: KEYSET_ID,
+    C_: createBlindSignature(B, a, KEYSET_ID).C_.toHex(true),
+    dleq: { e: bytesToHex(e), s: bytesToHex(s) },
+  };
 };
+// A proof's real signature C = scalar * Y.
+const mintC = (amount: number, secret: string) =>
+  pointFromHex(hashToCurveHexForKeyset(secret, KEYSET_ID))
+    .multiply(MINT_SCALARS[amount])
+    .toHex(true);
 
 // --- transcript -------------------------------------------------------------
 function fromVectorTx(tx: any): TransactionShape {
@@ -216,13 +211,17 @@ function fromVectorTx(tx: any): TransactionShape {
 // The mint vector's quote is locked to NUT-13 quote lock 0, like the partial mint's.
 d.transcript.mint.tx.mint_quote_inputs[0].lock_pubkey = d.nut13_v3.quote_locks[0].pubkey;
 d.transcript.mint.tx.mint_quote_inputs[0].issued = 0;
-// A request's second output is the NUT-13 counter 2 output, so no request repeats a B_.
-const SECOND_B_ = blindMessageBls(
-  hexToBytes(d.nut13_v3.outputs[2].secret),
-  BigInt('0x' + d.nut13_v3.outputs[2].blinding_factor),
-).B_.toHex(true);
+// A request's outputs are the NUT-13 counter 3 and 2 outputs, so no request repeats a B_.
+const outputB_ = (index: number) =>
+  blindMessage(
+    hexToBytes(d.nut13_v3.outputs[index].secret),
+    BigInt('0x' + d.nut13_v3.outputs[index].blinding_factor),
+  ).B_.toHex(true);
+for (const name of ['swap', 'mint', 'melt_with_change'] as const) {
+  d.transcript[name].tx.blinded_outputs[0].B_ = outputB_(3);
+}
 for (const name of ['swap', 'melt_with_change'] as const) {
-  d.transcript[name].tx.blinded_outputs[1].B_ = SECOND_B_;
+  d.transcript[name].tx.blinded_outputs[1].B_ = outputB_(2);
 }
 // The change quote is 5 with a fee reserve of 3, so its melt quote output still commits 8.
 d.transcript.melt_with_change.tx.melt_quote_outputs[0].quote_id = 'quote-melt-0002';

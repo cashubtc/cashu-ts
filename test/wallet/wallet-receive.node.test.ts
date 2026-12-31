@@ -16,7 +16,9 @@ import {
   createHTLCsecret,
   getPubKeyFromPrivKey,
 } from '../../src';
-import { getG2PubKeyFromPrivKey, hashToCurveBls } from '../../src/crypto/curve_bls';
+import { createBlindSignature, pointFromHex } from '../../src/crypto/curve_secp';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
+import { createDLEQProof } from '../../src/crypto/NUT12';
 import { deriveKeysetId } from '../../src/utils';
 import { PUBKEYS } from '../consts';
 
@@ -100,7 +102,7 @@ describe('receive', () => {
   ])('drops an incoming v3 witness before building the receive swap', async (witness) => {
     const secret = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
     const mintKey = hexToBytes('00'.repeat(31) + '02');
-    const keys = { '1': bytesToHex(getG2PubKeyFromPrivKey(mintKey)) };
+    const keys = { '1': bytesToHex(getPubKeyFromPrivKey(mintKey)) };
     const id = deriveKeysetId(keys, { versionByte: 2, unit, input_fee_ppk: 0 });
     const keyset = {
       id,
@@ -121,7 +123,7 @@ describe('receive', () => {
       id,
       amount: Amount.from(1),
       secret,
-      C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(2n).toHex(true),
+      C: pointFromHex(hashToCurveHexForKeyset(secret, id)).multiply(2n).toHex(true),
       witness,
       spend_info: { k: '00'.repeat(31) + '01' },
     };
@@ -130,6 +132,100 @@ describe('receive', () => {
 
     expect(preview.inputs[0].witness).toBeUndefined();
     expect(proof.witness).toBe(witness);
+  });
+
+  describe('v3 receive against a signing mint', () => {
+    // A mint that signs each output with its key and, unless told not to, the DLEQ.
+    const secret = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    const mintKey = hexToBytes('00'.repeat(31) + '02');
+    const keys = { '1': bytesToHex(getPubKeyFromPrivKey(mintKey)) };
+    const id = deriveKeysetId(keys, { versionByte: 2, unit, input_fee_ppk: 0 });
+    const keyset = { id, unit, active: true, input_fee_ppk: 0, final_expiry: null, keys };
+    type SwapBody = {
+      inputs: Array<{ secret: string; witness?: string; dleq?: unknown; spend_info?: unknown }>;
+      outputs: Array<{ amount: number; id: string; B_: string }>;
+    };
+    const bodies: SwapBody[] = [];
+
+    const serve = (withDleq: boolean) => {
+      bodies.length = 0;
+      server.use(
+        http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [keyset] })),
+        http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [keyset] })),
+        http.get(mintUrl + '/v1/keys/' + id, () => HttpResponse.json({ keysets: [keyset] })),
+        http.post(mintUrl + '/v1/swap', async ({ request }) => {
+          const body = (await request.json()) as SwapBody;
+          bodies.push(body);
+          const signatures = body.outputs.map((o) => {
+            const B_ = pointFromHex(o.B_);
+            const { e, s } = createDLEQProof(B_, mintKey);
+            return {
+              id: o.id,
+              amount: o.amount,
+              C_: createBlindSignature(B_, mintKey, o.id).C_.toHex(true),
+              ...(withDleq && { dleq: { e: bytesToHex(e), s: bytesToHex(s) } }),
+            };
+          });
+          return HttpResponse.json({ signatures });
+        }),
+      );
+    };
+    const bearer = () => ({
+      id,
+      amount: Amount.from(1),
+      secret,
+      C: pointFromHex(hashToCurveHexForKeyset(secret, id)).multiply(2n).toHex(true),
+      spend_info: { k: '00'.repeat(31) + '01' },
+    });
+
+    test('signs the input, verifies each DLEQ and keeps it on the new proof', async () => {
+      serve(true);
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+
+      const [proof] = await wallet.receive([bearer()]);
+
+      expect(proof.id).toBe(id);
+      expect(proof.C).toMatch(/^0[23][0-9a-f]{64}$/);
+      expect(proof.dleq?.r).toBeDefined();
+      expect(proof.spend_info?.k).toBeDefined();
+      // The new proof's signature is the mint key times the hash of its raw secret bytes.
+      expect(proof.C).toBe(
+        pointFromHex(hashToCurveHexForKeyset(proof.secret, id)).multiply(2n).toHex(true),
+      );
+      // The mint saw a witnessed input with the wallet-side fields stripped.
+      const [input] = bodies[0].inputs;
+      expect(input.dleq).toBeUndefined();
+      expect(input.spend_info).toBeUndefined();
+      expect(JSON.parse(input.witness!).signatures).toHaveLength(1);
+    });
+
+    test('keeps a v3 signature that arrives without its DLEQ, with a warning', async () => {
+      serve(false);
+      const warn = vi.spyOn(logger, 'warn');
+      const wallet = new Wallet(mint, { unit, logger });
+      await wallet.loadMint();
+
+      const [proof] = await wallet.receive([bearer()]);
+
+      expect(proof.dleq).toBeUndefined();
+      expect(proof.C).toBe(
+        pointFromHex(hashToCurveHexForKeyset(proof.secret, id)).multiply(2n).toHex(true),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/v3 signature without a DLEQ proof/),
+        expect.objectContaining({ keysetId: id }),
+      );
+      warn.mockRestore();
+    });
+
+    test('requireSigDleq refuses it, whether or not the mint advertises NUT-12', async () => {
+      serve(false);
+      const wallet = new Wallet(mint, { unit, requireSigDleq: true });
+      await wallet.loadMint();
+
+      await expect(wallet.receive([bearer()])).rejects.toThrow(/v3 signature without DLEQ proof/);
+    });
   });
 
   test('receive Proof[] - unknown keyset ID throws', async () => {

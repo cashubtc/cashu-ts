@@ -215,7 +215,9 @@ describe('scanProfile', () => {
     // v0 (BIP32) as hex or base64
     expect(scanProfile('00bd033559de27d0')).toEqual({ batchSize: 200, poolSize: 2 });
     expect(scanProfile('I2yN+iRYfkzT')).toEqual({ batchSize: 200, poolSize: 2 });
-    expect(scanProfile(`02${'ab'.repeat(32)}`)).toEqual({ batchSize: 300, poolSize: 2 });
+    expect(scanProfile(`02${'ab'.repeat(32)}`)).toEqual({ batchSize: 500, poolSize: 2 });
+    // v4 (BLS): the pure JS hash-to-curve dominates, so batches are smaller
+    expect(scanProfile(`03${'ab'.repeat(32)}`)).toEqual({ batchSize: 300, poolSize: 2 });
   });
 });
 

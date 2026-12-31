@@ -1,6 +1,6 @@
 import { utf8ToBytes } from '@noble/hashes/utils.js';
 
-import { isBlsKeyset } from '../crypto/curves';
+import { isNutrootKeyset } from '../crypto/curves';
 import { requestDigest, signTransactionInput } from '../crypto/transcript';
 import { type Logger, NULL_LOGGER } from '../logger';
 import { Amount } from '../model/Amount';
@@ -75,7 +75,7 @@ type BlindAuthMintResponse = {
  *
  * - Owns CAT lifecycle (stores, optional refresh via attached OIDCAuth)
  * - Mints and serves BATs (NUT-22)
- * - Verifies minted BATs (NUT-12 DLEQ on v0/v1/v2; BLS pairing on v3 keysets)
+ * - Verifies minted BATs (DLEQ on v0 to v3; BLS pairing on v4 keysets)
  * - Supplies serialized BATs for 'Blind-auth' and CAT for 'Clear-auth'
  */
 export class AuthManager implements AuthProvider {
@@ -322,7 +322,7 @@ export class AuthManager implements AuthProvider {
       // A version 02 BAT without its signing key can never be presented (eg a
       // serializer stripped spend_info): purge before counting, so one bad
       // proof neither drains the pool one throw at a time nor wedges it.
-      const unusable = this.pool.filter((p) => isBlsKeyset(p.id) && !p.spend_info?.k);
+      const unusable = this.pool.filter((p) => isNutrootKeyset(p.id) && !p.spend_info?.k);
       if (unusable.length > 0) {
         this.logger.warn('AuthManager: discarding version 02 BATs missing their signing key', {
           count: unusable.length,
@@ -341,7 +341,7 @@ export class AuthManager implements AuthProvider {
       // on the pooled proof's spend info from mint time. The target is the path
       // relative to the mint URL (NUT-10), so a mint URL subpath is not signed.
       let witness: string | undefined;
-      if (isBlsKeyset(proof.id)) {
+      if (isNutrootKeyset(proof.id)) {
         const k = proof.spend_info?.k;
         /* v8 ignore next 3 -- unreachable: the purge above removed keyless BATs */
         if (!k) {
@@ -374,7 +374,7 @@ export class AuthManager implements AuthProvider {
       if (!p || !p.secret || !p.C || !p.id) continue; // shape check
       // A version 02 BAT without its signing key can never be presented (eg a
       // serializer stripped spend_info): importing it just schedules an error.
-      if (isBlsKeyset(p.id) && !p.spend_info?.k) continue;
+      if (isNutrootKeyset(p.id) && !p.spend_info?.k) continue;
       if (!seen.has(p.secret)) {
         this.pool.push(p);
         seen.set(p.secret, p);
@@ -547,9 +547,9 @@ export class AuthManager implements AuthProvider {
     }));
     const proofs = outputs.map((d, i) => d.toProof(signatures[i], keys));
     try {
-      // v3 BATs: redundant with the pairing check inside toProof (~1 extra pairing per BAT,
+      // v4 BATs: redundant with the pairing check inside toProof (~1 extra pairing per BAT,
       // only on top-up). Kept for the secp branch where it enforces DLEQ-must-be-present —
-      // toProof's DLEQ check is conditional on the field being sent.
+      // before v3, toProof's DLEQ check is conditional on the field being sent.
       const { invalid } = await verifyReceivedProofs(proofs, () => keys, { requireDleq: true });
       if (invalid.length > 0) throw invalid[0].error;
     } catch (err) {

@@ -7,14 +7,14 @@ import { CTSError } from '../model/Errors';
 import { decodeBase64ToUint8Legacy, hexToNumber, isBase64String, isValidHex } from '../utils';
 import { hasLoneSurrogate } from '../utils/bytes';
 
-import { type G1Point, hashToCurveBls, pointFromHexG1 } from './curve_bls';
+import { type G1Point, hashToCurveBls, nutrootSecretHashInput, pointFromHexG1 } from './curve_bls';
 import { hashToCurve } from './curve_secp';
 
 /**
  * Tagged-union point covering both keyset curves on the wallet output / proof path.
  *
- * - `secp`: secp256k1 compressed point (33 bytes, 66 hex) — v0/v1/v2 keysets.
- * - `blsG1`: BLS12-381 G1 compressed point (48 bytes, 96 hex) — v3 keysets.
+ * - `secp`: secp256k1 compressed point (33 bytes, 66 hex), v0/v1/v2/v3 keysets.
+ * - `blsG1`: BLS12-381 G1 compressed point (48 bytes, 96 hex), v4 keysets.
  */
 export type CurvePoint =
   { kind: 'secp'; pt: WeierstrassPoint<bigint> } | { kind: 'blsG1'; pt: G1Point };
@@ -45,11 +45,12 @@ export function pointToHex(p: CurvePoint): string {
 }
 
 /**
- * Highest keyset id version byte this build can spend: 0x02, the v3 BLS keysets.
+ * Highest keyset id version byte this build can spend: 0x02, the v3 keysets.
  *
  * @remarks
  * Keysets above this are refused before binding, loading keys, or computing `Y`. Bump it only with
- * the curve and derivation dispatch a new version needs.
+ * the curve and derivation dispatch a new version needs. The v4 (0x03, BLS12-381) dispatch exists
+ * but is held back: raise this to 0x03 to exercise it.
  * @internal
  */
 export const MAX_SUPPORTED_KEYSET_VERSION_BYTE = 0x02;
@@ -86,23 +87,51 @@ export function assertSpendableVersion(keysetId: string, logger?: Logger): void 
   );
 }
 
-/**
- * True if `keysetId` is a v3 BLS12-381 keyset id (modern hex, version byte 0x02).
- *
- * @remarks
- * Strict version gate: does not assume future keyset versions are BLS.
- */
-export function isBlsKeyset(keysetId: string): boolean {
+function hasVersionByte(keysetId: string, ...versions: string[]): boolean {
   if (keysetId.length !== 16 && keysetId.length !== 66) return false;
   if (!isValidHex(keysetId)) return false;
-  return keysetId.startsWith('02');
+  return versions.some((v) => keysetId.startsWith(v));
+}
+
+/**
+ * True if `keysetId` is a v4 BLS12-381 keyset id (modern hex, version byte 0x03).
+ *
+ * @remarks
+ * Picks the curve only. Whether nutroot rules apply is {@link isNutrootKeyset}.
+ */
+export function isBlsKeyset(keysetId: string): boolean {
+  return hasVersionByte(keysetId, '03');
+}
+
+/**
+ * True if the keyset takes nutroot secrets and the transaction signing rule: v3 (version byte 0x02,
+ * secp256k1) or v4 (0x03, BLS12-381).
+ *
+ * @remarks
+ * Strict version gate: does not assume future keyset versions are nutroot.
+ */
+export function isNutrootKeyset(keysetId: string): boolean {
+  return hasVersionByte(keysetId, '02', '03');
+}
+
+/**
+ * The bytes `hash_to_curve` takes for a secret on this keyset.
+ *
+ * @remarks
+ * NUT-00: a point secret on a nutroot keyset hashes as its raw 33 bytes. Any other secret hashes as
+ * its UTF-8 bytes.
+ * @internal
+ */
+export function secretHashInput(secretUtf8: Uint8Array, keysetId: string): Uint8Array {
+  return isNutrootKeyset(keysetId) ? nutrootSecretHashInput(secretUtf8) : secretUtf8;
 }
 
 /**
  * `Y = hash_to_curve(secret)` as compressed hex, on the curve the keyset id selects.
  *
  * @remarks
- * The secret string is hashed as UTF-8, hex secrets included.
+ * The secret string is hashed as UTF-8, except a point secret on a nutroot keyset, which hashes as
+ * its raw 33 bytes.
  */
 export function hashToCurveHexForKeyset(secret: string, keysetId: string): string {
   assertSpendableVersion(keysetId);
@@ -110,7 +139,9 @@ export function hashToCurveHexForKeyset(secret: string, keysetId: string): strin
     throw new CTSError('Secret must be well-formed UTF-16');
   }
   const msg = new TextEncoder().encode(secret);
-  return (isBlsKeyset(keysetId) ? hashToCurveBls(msg) : hashToCurve(msg)).toHex(true);
+  return (
+    isBlsKeyset(keysetId) ? hashToCurveBls(msg) : hashToCurve(secretHashInput(msg, keysetId))
+  ).toHex(true);
 }
 
 /**

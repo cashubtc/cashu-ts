@@ -3,9 +3,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { utf8ToBytes } from '@noble/hashes/utils.js';
 
 import { schnorrSignDigest } from '../crypto/core';
-import { hashToCurveBls } from '../crypto/curve_bls';
 import { getPubKeyFromPrivKey } from '../crypto/curve_secp';
-import { isBlsKeyset } from '../crypto/curves';
+import { hashToCurveHexForKeyset, isNutrootKeyset } from '../crypto/curves';
 import {
   assertPreimageOpensLeaf,
   buildScriptPathWitness,
@@ -197,7 +196,7 @@ function buildPackage(
   }
   const spends = plans.map((plan) => {
     // Proof inputs are the transcript's first containers, in request order (NUT-00).
-    const input = inputs.findIndex((p) => p.secret === plan.secret && isBlsKeyset(p.id));
+    const input = inputs.findIndex((p) => p.secret === plan.secret && isNutrootKeyset(p.id));
     if (input < 0) {
       throw new CTSError('Script path plan names a secret not in this transaction');
     }
@@ -270,7 +269,7 @@ function mintQuoteInputs(preview: AnyMintPreview) {
 
 function mintTranscript(preview: AnyMintPreview): Uint8Array {
   const outputs = outputsForWire(preview.outputData);
-  if (!outputs.every((o) => isBlsKeyset(o.id))) {
+  if (!outputs.every((o) => isNutrootKeyset(o.id))) {
     throw new CTSError('A mint signing package needs outputs on a v3 keyset');
   }
   return messageForPayload({ mintQuotes: mintQuoteInputs(preview), outputs });
@@ -463,7 +462,7 @@ function assertSpendNamesInput(spend: ScriptPathSpendRequest, container: Uint8Ar
     return;
   }
   const keysetId = bytesToHex(fields.get(0x02) ?? new Uint8Array());
-  if (!isBlsKeyset(keysetId) || hashToCurveBls(utf8ToBytes(secret)).toHex(true) !== field03) {
+  if (!isNutrootKeyset(keysetId) || hashToCurveHexForKeyset(secret, keysetId) !== field03) {
     throw new CTSError('Signing package spend secret does not match its v3 input');
   }
 }
@@ -688,7 +687,7 @@ function applyWitnesses(
   const witnessed = [...inputs];
   pkg.spends.forEach((spend, i) => {
     const proof = inputs[spend.input];
-    if (!proof || !isBlsKeyset(proof.id)) {
+    if (!proof || !isNutrootKeyset(proof.id)) {
       throw new CTSError('Signing package spend does not name a v3 proof input');
     }
     const witness = spendWitness(spend, proof, digests[i], preimages.get(proof.secret));

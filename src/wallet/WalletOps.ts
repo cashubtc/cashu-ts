@@ -1,4 +1,4 @@
-import { attachHTLCPreimage, isBlsKeyset } from '../crypto';
+import { attachHTLCPreimage, isNutrootKeyset } from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import {
@@ -142,7 +142,7 @@ export class WalletOps {
     const nutroot = pr.toNutrootOptions();
 
     // NUT-18: each proof follows the option for its keyset.
-    if (isBlsKeyset(keysetId)) {
+    if (isNutrootKeyset(keysetId)) {
       if (nutroot) return send('nutroot').asLocked(nutrootToLockOptions(nutroot));
       if (pr.nut10) {
         throw new CTSError(
@@ -426,7 +426,7 @@ export class SendBuilder {
     // The lock encoding was negotiated for one family (NUT-18); the other would re-encode it.
     const terms = requestTerms.get(this);
     const family = terms?.lockFamily;
-    if (family && (isBlsKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
+    if (family && (isNutrootKeyset(id) ? 'nutroot' : 'p2pk') !== family) {
       throw new CTSError(
         `keyset ${id} is not in the family this payment request was negotiated for`,
       );

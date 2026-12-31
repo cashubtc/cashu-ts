@@ -13,7 +13,7 @@ import { mintInfoResp, useTestServer } from './_setup';
 const server = useTestServer();
 const mintUrl = 'http://localhost:3338';
 const MINT_PUBKEY: string = mintInfoResp.pubkey;
-const BLS_ID = `02${'ab'.repeat(32)}`;
+const V3_ID = `02${'ab'.repeat(32)}`;
 const POINT = `02${'cd'.repeat(32)}`;
 
 describe('Wallet._normalizeWitness', () => {
@@ -24,7 +24,12 @@ describe('Wallet._normalizeWitness', () => {
     );
 
   test('keeps a v3 transaction witness, serializing object forms', () => {
-    const base: Proof = { id: BLS_ID, amount: Amount.from(1), secret: POINT, C: '00'.repeat(48) };
+    const base: Proof = {
+      id: V3_ID,
+      amount: Amount.from(1),
+      secret: POINT,
+      C: '02' + '00'.repeat(32),
+    };
     expect(normalize({ ...base, witness: '{"signatures":["ab"]}' })).toBe('{"signatures":["ab"]}');
     expect(normalize({ ...base, witness: { signatures: ['ab'] } })).toBe('{"signatures":["ab"]}');
     expect(normalize(base)).toBeUndefined();
@@ -269,7 +274,7 @@ describe('Wallet quote lock keys', () => {
 });
 
 describe('Wallet v3 mint preparation', () => {
-  const v3Keyset = { id: BLS_ID, hasHexId: true, active: true, keys: { 1: 'aa'.repeat(48) } };
+  const v3Keyset = { id: V3_ID, hasHexId: true, active: true, keys: { 1: '02' + 'aa'.repeat(32) } };
   const withV3Keyset = () => {
     const wallet = new Wallet(mintUrl, { unit: 'sat' });
     vi.spyOn(

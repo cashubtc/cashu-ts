@@ -35,7 +35,7 @@ import {
 import type { CosignRequest } from '../../src/wallet/types';
 import vectors from '../vectors/nutroot-v3.json';
 
-const KEYSET = vectors.nut13_v3.keyset_id; // a BLS (v3) keyset id
+const KEYSET = vectors.nut13_v3.keyset_id; // a v3 keyset id
 
 // Deterministic key material, independent of any seed derivation.
 const PRIV_A = '11'.repeat(32);

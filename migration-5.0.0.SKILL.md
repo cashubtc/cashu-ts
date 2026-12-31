@@ -61,7 +61,7 @@ A v3 secret is a bare public key: its conditions are hidden inside it. Code that
 grep -rnE "secret\.(includes|startsWith|indexOf)|JSON\.parse\([^)]*secret|getSecretKind|parseSecret" src/
 ```
 
-Fix: branch on the keyset first. `isBlsProof(proof)` is true for a v3 proof. For v3, use `wallet.spendOptions(proofs, { privkey })` to see who can spend it and how, or `classifyNutrootSpendInfo(proof)` for the key path shape. Keep the existing NUT-10 parsing for pre-v3 proofs only.
+Fix: branch on the keyset first. `isNutrootProof(proof)` is true for a v3 proof. For v3, use `wallet.spendOptions(proofs, { privkey })` to see who can spend it and how, or `classifyNutrootSpendInfo(proof)` for the key path shape. Keep the existing NUT-10 parsing for pre-v3 proofs only.
 
 ---
 

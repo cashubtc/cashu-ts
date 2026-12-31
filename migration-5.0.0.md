@@ -20,11 +20,13 @@ The wallet stores no quote lock keys and recovers nothing implicitly: a seedless
 
 ---
 
-## What's new: BLS12-381 v3 keysets
+## What's new: v3 keysets
 
-v5 introduces support for **v3 keysets**, identified by a `02` prefix on the keyset id. v3 keysets use BLS12-381 instead of secp256k1 for the BDHKE blinding curve, with multiplicative blinding and pairing-based verification replacing DLEQ. Wire-compatible with Nutshell PR #999.
+v5 introduces support for **v3 keysets**, identified by a `02` prefix on the keyset id. A v3 proof's secret is a secp256k1 public key (a nutroot secret), and spending it takes a signature over the whole transaction. Blinding is the BDHKE on secp256k1 that earlier keysets use, and every v3 signature carries the mint's DLEQ, which cashu-ts verifies when unblinding.
 
-Existing v0 (legacy base64), v1 (`00…`), and v2 (`01…`) keysets continue to work unchanged. The breaking change below was prompted by adding v3 support but is independent of which curve you target.
+Existing v0 (legacy base64), v1 (`00…`), and v2 (`01…`) keysets continue to work unchanged. The breaking change below was prompted by adding v3 support but is independent of which keyset version you target.
+
+`isNutrootKeyset(id)` tells whether a keyset takes nutroot secrets. Keysets above v3 are refused: the BLS12-381 code in this release is not reachable from a wallet.
 
 v3 inputs sign the whole transaction, so if you persist swap previews for NUT-19 replay, sign them first with `wallet.signSwapPreview(preview)`. An unsigned preview still completes, but a replay after a restart signs afresh and misses the mint's cache. See [Crash-safe send](./docs-src/wallet_ops/send.md#2-crash-safe-send-persist-the-preview).
 
@@ -505,7 +507,7 @@ If you implement the interface, also note:
 - The wallet refuses a creator missing any of the four methods when it is constructed.
 - It checks what a creator returns (keyset, amounts, and that a lock is the one asked for) and refuses anything else.
 - `createDeterministicData` returns output `i` for `counter + i`. `createSingleDeterministicData` is now called by `batchRestore`, and must return the NUT-13 secret for its counter.
-- Every method now receives v3 keysets as well (`isBlsKeyset(keyset.id)`), where each output must carry `spendInfo`. Delegate those to the `OutputData` statics until your creator supports them.
+- Every method now receives v3 keysets as well (`isNutrootKeyset(keyset.id)`), where each output must carry `spendInfo`. Delegate those to the `OutputData` statics until your creator supports them.
 
 ---
 
@@ -531,7 +533,7 @@ A custom `CounterSource` that validates its keys as keyset ids, or joins them ag
 
 `Wallet.checkProofsStates` previously accepted `Array<Pick<Proof, 'secret'>>` — only `secret` was required. v5 requires both `id` and `secret`: `Array<Pick<Proof, 'secret' | 'id'>>`.
 
-The `id` selects the hash-to-curve variant used to compute the NUT-07 lookup point `Y` — secp256k1 for v0/v1/v2 keysets, BLS12-381 G1 for v3 (`02…`). Without it, v3 proofs silently miscompute `Y` and the state check returns nothing.
+The `id` selects the hash-to-curve variant used to compute the NUT-07 lookup point `Y`: the secret string for v0/v1/v2 keysets, the secret's raw 33 bytes for v3 (`02…`). Without it, v3 proofs silently miscompute `Y` and the state check returns nothing.
 
 ### Migration
 
@@ -618,7 +620,7 @@ const payload = wallet.decodePaymentPayload(body);
 `Wallet.batchRestore(gapLimit?, batchSize?, counter?, keysetId?)` is now `batchRestore(config?: BatchRestoreConfig)`. Behavior changes ride along:
 
 - Batches are fetched through a bounded request pool (2 in flight), cutting restore wall-clock; the request count is nearly unchanged.
-- `batchSize` now defaults by keyset kind (500 for HMAC, 200 for BIP32, 300 for BLS; was a fixed 300), capped at the mint's advertised `max_array_length` (NUT-06). `checkProofsStates` batches by that limit, or 500 when the mint advertises none.
+- `batchSize` now defaults by keyset kind (500 for HMAC, 200 for BIP32; was a fixed 300), capped at the mint's advertised `max_array_length` (NUT-06). `checkProofsStates` batches by that limit, or 500 when the mint advertises none.
 - Spent proofs are dropped by default via a NUT-07 state check before returning; pending proofs are kept. The raw NUT-09 replay of a range is `restore(start, count)`. `lastCounterWithSignature` always reflects all found signatures, so counter advancement is unaffected by filtering.
 - `gapLimit` is now a floor rather than an exact ceiling: batches already in flight when the gap closes are still processed, so proofs sitting shortly past the gap limit may still be recovered.
 - New `maxCounter` option: an inclusive scan ceiling, nothing above it is probed. Combine with `gapLimit: Infinity` to fetch a known counter range wall to wall; `gapLimit: Infinity` without it is rejected.
@@ -646,7 +648,7 @@ await wallet.batchRestore();
 
 ## `hasValidDleq` and `verifyDleqIfPresent` replaced by `verifyMintSignatures`; `verifyProofsForReceive` is now `verifyReceivedProofs`
 
-Both are removed. One async engine replaces them, chunked so a large batch yields to the event loop, and named for what is checked rather than the mechanism: v3 proofs have no DLEQ, the pairing stands in.
+Both are removed. One async engine replaces them, chunked so a large batch yields to the event loop, and named for what is checked rather than the mechanism.
 
 - `verifyMintSignatures(proofs, getKeyset, opts?)`: did the mint sign each proof. For signatures the mint just returned, or a store audit. `Wallet.verifyMintSignatures(proofs, opts?)` is the same with the wallet's keysets loaded on demand.
 - `verifyReceivedProofs(proofs, getKeyset, opts?)`: the same plus the nutroot spend-info cascade on v3 proofs. What `receive` runs.
@@ -896,7 +898,7 @@ type P2PKOptions = SpendingConditionsBase & P2PKConditions & { kind: 'P2PK' | 'H
 
 ## Locks are semantic: `LockBuilder`, `CashuLockOptions`, `asLocked()`
 
-v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 (BLS) keysets. In v5 you no longer author an encoding. You state the spending conditions as `CashuLockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
+v5 serves two keyset generations, and each has its own lock encoding: NUT-11/14 tag secrets on pre-v3 keysets, nutroot trees on v3 keysets. In v5 you no longer author an encoding. You state the spending conditions as `CashuLockOptions`, and the wallet encodes them for whichever keyset is active. A lock built for a mint that later rotates to v3 keeps working; shapes an encoding cannot express refuse loudly at build time, naming the reason, instead of failing at the mint.
 
 ```ts
 type CashuLockOptions = {
@@ -1271,7 +1273,7 @@ const oidc = OIDCAuth.fromMintInfo(await mint.fetchMintInfo(), opts);
 
 ## Lock families are named by encoding, not version
 
-`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`: `nutroot` runs the BLS keyset encoder, `p2pk` the NUT-10 one. It also throws the first refusal instead of returning a `CTSError[]`, as `wallet.validateLock` does.
+`LockBuilder.validate` takes `'nutroot' | 'p2pk'` (exported as `LockFamily`) instead of `'v3' | 'pre-v3'`: `nutroot` runs the v3 keyset encoder, `p2pk` the NUT-10 one. It also throws the first refusal instead of returning a `CTSError[]`, as `wallet.validateLock` does.
 
 ```ts
 // Before

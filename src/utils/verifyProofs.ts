@@ -6,9 +6,11 @@ import {
   assertNutrootSecret,
   batchVerifyUnblindedSignatureBls,
   isBlsKeyset,
+  isNutrootKeyset,
   pointFromHex,
   pointFromHexG1,
   pointFromHexG2,
+  secretHashInput,
   verifyDLEQProof_reblind,
   verifyUnblindedSignatureBls,
 } from '../crypto';
@@ -32,8 +34,8 @@ export type ProofVerification<T> = {
 
 export type VerifyProofsOptions = {
   /**
-   * When true, a v0/v1/v2 proof without a DLEQ is invalid. The NUT-12 default accepts it ("verify
-   * if present"). Ignored for v3, which always pairing-verifies.
+   * When true, a secp256k1 (v0 to v3) proof without a DLEQ is invalid. The default accepts it
+   * ("verify if present"). Ignored for v4, which always pairing-verifies.
    */
   requireDleq?: boolean;
   /**
@@ -112,7 +114,7 @@ function dleqHolds(p: Proof, key: string, require: boolean): boolean {
   if (p.dleq.r == undefined) return false;
   try {
     return verifyDLEQProof_reblind(
-      new TextEncoder().encode(p.secret),
+      secretHashInput(new TextEncoder().encode(p.secret), p.id),
       { e: hexToBytes(p.dleq.e), s: hexToBytes(p.dleq.s), r: hexToNumber(p.dleq.r) },
       pointFromHex(p.C),
       pointFromHex(key),
@@ -143,18 +145,50 @@ function normalize(raw: ProofLike): { p: Proof } | { error: CTSError } {
 }
 
 /**
- * One v0/v1/v2 proof: keyset, denomination, then the DLEQ.
+ * NUT-00 receive-time check 1: spend info that names a field must reconstruct the secret.
  */
-function verifySecp(raw: ProofLike, getKeyset: Lookup, require: boolean): Failure {
-  const n = normalize(raw);
-  if ('error' in n) return n.error;
-  const found = keyFor(n.p, getKeyset);
-  if ('error' in found) return found.error;
-  return dleqHolds(n.p, found.key, require) ? undefined : failFor(require)(n.p);
+function spendInfoError(p: Proof): Failure {
+  const si = p.spend_info;
+  // NUT-00: spend info naming none of the fields has nothing to reconstruct.
+  if (!si || ![si.k, si.E, si.K, si.u, si.tree].some((v) => v !== undefined)) return undefined;
+  try {
+    verifyNutrootSpendInfo(p.secret, si);
+    return undefined;
+  } catch (e) {
+    return new CTSError(`${messageOf(e)} (keyset ${p.id}, amount ${p.amount.toString()})`);
+  }
 }
 
 /**
- * One slice of v3 proofs: optional spend-info cascade, keyset, then one batched pairing.
+ * One secp256k1 proof (v0 to v3): optional spend-info cascade on v3, keyset, denomination, then the
+ * DLEQ.
+ */
+function verifySecp(
+  raw: ProofLike,
+  getKeyset: Lookup,
+  opts: { require: boolean; cascade: boolean },
+): Failure {
+  const n = normalize(raw);
+  if ('error' in n) return n.error;
+  const v3 = isNutrootKeyset(n.p.id);
+  const cascadeError = v3 && opts.cascade ? spendInfoError(n.p) : undefined;
+  if (cascadeError) return cascadeError;
+  const found = keyFor(n.p, getKeyset);
+  if ('error' in found) return found.error;
+  if (v3) {
+    try {
+      assertNutrootSecret(n.p.secret);
+    } catch {
+      return new CTSError(
+        `Token contains a v3 proof whose secret is not a point (keyset ${n.p.id}, amount ${n.p.amount.toString()})`,
+      );
+    }
+  }
+  return dleqHolds(n.p, found.key, opts.require) ? undefined : failFor(opts.require)(n.p);
+}
+
+/**
+ * One slice of v4 proofs: optional spend-info cascade, keyset, then one batched pairing.
  *
  * @remarks
  * The batch falls back to per-proof only when it fails, so a bad proof is named without paying a
@@ -166,7 +200,7 @@ function verifyBlsSlice(
   getKeyset: Lookup,
   opts: { cascade: boolean },
 ): Failure[] {
-  // fail helper: v3 proofs check pairing against the mint's signature itself.
+  // fail helper: v4 proofs check pairing against the mint's signature itself.
   const fail = (p: ProofLike) =>
     new CTSError(
       `Token contains a proof with an invalid mint signature (keyset ${p.id}, amount ${p.amount.toString()})`,
@@ -180,17 +214,10 @@ function verifyBlsSlice(
       return;
     }
     const p = n.p;
-    const si = p.spend_info;
-    // NUT-00: spend info naming none of the fields has nothing to reconstruct.
-    if (opts.cascade && si && [si.k, si.E, si.K, si.u, si.tree].some((v) => v !== undefined)) {
-      try {
-        verifyNutrootSpendInfo(p.secret, si);
-      } catch (e) {
-        errors[index] = new CTSError(
-          `${messageOf(e)} (keyset ${p.id}, amount ${p.amount.toString()})`,
-        );
-        return;
-      }
+    const cascadeError = opts.cascade ? spendInfoError(p) : undefined;
+    if (cascadeError) {
+      errors[index] = cascadeError;
+      return;
     }
     const found = keyFor(p, getKeyset);
     if ('error' in found) {
@@ -246,7 +273,7 @@ async function verify<T extends ProofLike>(
   let done = 0;
   const report = () => safeCallback(() => opts?.onProgress?.(done, total), undefined);
 
-  // v0/v1/v2: one DLEQ each, the helper yields on the time budget.
+  // secp256k1 (v0 to v3): one DLEQ each, the helper yields on the time budget.
   const secp: number[] = [];
   const bls: number[] = [];
   proofs.forEach((p, i) => {
@@ -254,7 +281,8 @@ async function verify<T extends ProofLike>(
     if (!errors[i]) (isBlsKeyset(p.id) ? bls : secp).push(i);
   });
   const malformed = total - secp.length - bls.length;
-  await mapInChunks(secp, (i) => (errors[i] = verifySecp(proofs[i], getKeyset, requireDleq)), {
+  const secpOpts = { require: requireDleq, cascade };
+  await mapInChunks(secp, (i) => (errors[i] = verifySecp(proofs[i], getKeyset, secpOpts)), {
     chunkSize: cap,
     budgetMs: budget,
     signal: opts?.signal,
@@ -264,7 +292,7 @@ async function verify<T extends ProofLike>(
     },
   });
 
-  // v3: a batched pairing per slice. A slice is one synchronous call, so its size is set from
+  // v4: a batched pairing per slice. A slice is one synchronous call, so its size is set from
   // the measured cost of the previous slice to fit the budget, within the cap.
   let sliceSize = Math.min(4, cap);
   for (let at = 0; at < bls.length;) {
@@ -297,7 +325,7 @@ async function verify<T extends ProofLike>(
 }
 
 /**
- * Checks that the mint signed each proof: DLEQ on v0/v1/v2 (NUT-12), pairing on v3.
+ * Checks that the mint signed each proof: DLEQ on v0 to v3, pairing on v4.
  *
  * @remarks
  * For signatures the mint just returned, or a store audit. Runs in chunks that yield to the event
@@ -315,12 +343,14 @@ export function verifyMintSignatures<T extends ProofLike>(
 }
 
 /**
- * Verifies proofs that arrived from outside: the mint signature on every proof, and the nutroot
- * spend-info cascade on v3 proofs.
+ * Verifies proofs that arrived from outside: the mint signature where the proof carries the means
+ * to check it, and the nutroot spend-info cascade on v3 and v4 proofs.
  *
  * @remarks
- * Same engine and options as {@link verifyMintSignatures}. A receive is all or nothing, so a caller
- * typically throws `invalid[0].error`, which names the offending keyset and amount.
+ * A secp256k1 proof (v0 to v3) with no DLEQ is not checked against the mint key unless
+ * `requireDleq` is set: set it for any proof you will hold without swapping. Same engine and
+ * options as {@link verifyMintSignatures}. A receive is all or nothing, so a caller typically throws
+ * `invalid[0].error`, which names the offending keyset and amount.
  * @throws {@link CTSError} If more proofs than the batch cap are passed.
  */
 export function verifyReceivedProofs<T extends ProofLike>(

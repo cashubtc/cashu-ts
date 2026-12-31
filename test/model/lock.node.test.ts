@@ -1,4 +1,3 @@
-import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -610,11 +609,11 @@ describe('Wallet.createOutputData lock chokepoint', () => {
 
 describe('wallet.validateLock', () => {
   const mintUrl = 'http://localhost:3338';
-  const blsKeys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
-  const V3 = deriveKeysetId(blsKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
+  const v3Keys = { '1': secp256k1.Point.BASE.multiply(5n).toHex(true) };
+  const V3 = deriveKeysetId(v3Keys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
   const legacyKeys = { '1': PUB_C };
   const LEGACY = deriveKeysetId(legacyKeys, { versionByte: 0 });
-  const retiredKeys = { '1': bls12_381.G2.Point.BASE.multiply(7n).toHex(true) };
+  const retiredKeys = { '1': secp256k1.Point.BASE.multiply(7n).toHex(true) };
   const RETIRED = deriveKeysetId(retiredKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
   const walletFor = (nuts: Record<string, { supported: boolean; leaves?: string[] }>) => {
     const w = new Wallet(mintUrl, { unit: 'sat', keysetId: V3 });
@@ -634,7 +633,7 @@ describe('wallet.validateLock', () => {
         mintUrl,
         savedAt: Date.now(),
         keysets: [
-          { id: V3, unit: 'sat', active: true, input_fee_ppk: 0, keys: blsKeys },
+          { id: V3, unit: 'sat', active: true, input_fee_ppk: 0, keys: v3Keys },
           { id: LEGACY, unit: 'sat', active: true, input_fee_ppk: 0, keys: legacyKeys },
           { id: RETIRED, unit: 'sat', active: false, input_fee_ppk: 0, keys: retiredKeys },
         ],

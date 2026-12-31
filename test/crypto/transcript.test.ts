@@ -118,18 +118,19 @@ describe('transaction transcript (vectors)', () => {
     });
     expect(bytesToHex(bySecret)).toBe(transcript);
     expect(bytesToHex(byY)).toBe(transcript);
-    // A Y of the wrong curve for its keyset is refused by shape.
+    // A Y of the wrong curve for its keyset is refused by shape: 48 bytes on v3, 33 on v4 (BLS).
+    const secpY = '029ef117210f475254efd911de93a9d22d471e356f5b1e3f00df8c24bbb37bd3ae';
+    const v3Input = tx.proofInputs![0];
+    const v4Input = { ...v3Input, keysetId: '03' + v3Input.keysetId.slice(2) };
+    for (const wrong of [
+      { ...v3Input, Y: 'ab'.repeat(48) },
+      { ...v4Input, Y: secpY },
+    ]) {
+      expect(() => buildTransactionTranscript({ ...tx, proofInputs: [wrong] })).toThrow(/Y/);
+    }
     expect(() =>
-      buildTransactionTranscript({
-        ...tx,
-        proofInputs: [
-          {
-            ...tx.proofInputs![0],
-            Y: '029ef117210f475254efd911de93a9d22d471e356f5b1e3f00df8c24bbb37bd3ae',
-          },
-        ],
-      }),
-    ).toThrow(/Y/);
+      buildTransactionTranscript({ ...tx, proofInputs: [{ ...v4Input, Y: 'ab'.repeat(48) }] }),
+    ).not.toThrow();
   });
 
   test.each(['swap', 'mint', 'melt', 'melt_with_change'] as const)(

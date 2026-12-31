@@ -1,4 +1,3 @@
-import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import {
@@ -11,8 +10,8 @@ import {
   deserializeMeltPreview,
   serializeMeltPreview,
 } from '../../src';
-import { hashToCurveBls } from '../../src/crypto/curve_bls';
-import { blindMessage, getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
+import { blindMessage, getPubKeyFromPrivKey, pointFromHex } from '../../src/crypto/curve_secp';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import {
   NUTROOT_NUMS_KEY,
   buildNutrootSecret,
@@ -53,7 +52,7 @@ const mintInfo = {
     '11': { supported: true },
   },
 };
-const keys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
+const keys = { '1': pub(5) };
 const id = deriveKeysetId(keys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
 const legacyKeys = { '1': pub(5) };
 const legacyId = deriveKeysetId(legacyKeys, { versionByte: 0 });
@@ -77,7 +76,7 @@ const proofFor = ({
   id,
   amount: Amount.from(1),
   secret,
-  C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(5n).toHex(true),
+  C: pointFromHex(hashToCurveHexForKeyset(secret, id)).multiply(5n).toHex(true),
   spend_info: spendInfo,
 });
 const requestFor = (receiverKey: string, leaves: NutrootLeaf[], blindKeys?: string[]) =>

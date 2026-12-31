@@ -325,7 +325,7 @@ describe('unsupported proof state versions', () => {
       const hash = vi.fn(() => '02' + 'ab'.repeat(32));
       const wallet = new Wallet(mint, custom ? { hashToCurve: hash } : undefined);
       await expect(
-        wallet.checkProofsStates([{ id: '03' + '11'.repeat(32), secret: 'test' }]),
+        wallet.checkProofsStates([{ id: '04' + '11'.repeat(32), secret: 'test' }]),
       ).rejects.toThrow(/Upgrade/);
       expect(check).not.toHaveBeenCalled();
       expect(hash).not.toHaveBeenCalled();
@@ -333,12 +333,20 @@ describe('unsupported proof state versions', () => {
   );
 
   test('the shared hash function refuses future ids and keeps supported curve dispatch', () => {
-    expect(() => hashToCurveHexForKeyset('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
-    for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
+    // v4 (BLS) is held back, so 03 is refused like any later version.
+    for (const version of ['03', '04']) {
+      expect(() => hashToCurveHexForKeyset('test', version + '11'.repeat(32))).toThrow(/Upgrade/);
+    }
+    const secp = [
+      'I2yN+iRYfkzT',
+      '00bd033559de27d0',
+      '01' + '11'.repeat(32),
+      '02' + '11'.repeat(32),
+    ];
+    for (const id of secp) {
       expect(hashToCurveHexForKeyset('test', id)).toBe(
         hashToCurve(new TextEncoder().encode('test')).toHex(true),
       );
     }
-    expect(hashToCurveHexForKeyset('test', '02' + '11'.repeat(32))).toHaveLength(96);
   });
 });
