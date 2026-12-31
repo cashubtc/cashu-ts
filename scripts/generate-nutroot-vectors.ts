@@ -34,7 +34,7 @@ import {
   buildTransactionTranscript,
   inputDigest,
   transactionDigest,
-  transcriptContainers,
+  readTranscriptContainers,
   verifyTransactionInputWitness,
 } from '../src/crypto/transcript';
 import type { TransactionShape } from '../src/crypto/transcript';
@@ -60,6 +60,12 @@ import { deriveKeysetId, getEncodedToken } from '../src/utils/core';
 import { taggedHash } from '../src/crypto/core';
 
 const PATH = 'test/vectors/nutroot-v3.json';
+
+// buildNutrootSecret with its spend info flattened beside the secret.
+const buildSecret = (...args: Parameters<typeof buildNutrootSecret>) => {
+  const { secret, spendInfo } = buildNutrootSecret(...args);
+  return { secret, ...spendInfo };
+};
 const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
 
 // NUT-02 V3 vectors 1 and 4 (nuts tests/02-tests.md): the mint scalar per amount, no fee.
@@ -102,25 +108,21 @@ for (const o of d.nut13_v3.outputs) {
 // The other derivation types over the same counters, so a mismatch in the framed message shows up
 // as a type that disagrees rather than one that is simply absent.
 for (const o of d.nut13_v3.outputs) {
-  o.nums_offset = bytesToHex(deriveNutrootNumsOffset(seed, KEYSET_ID, o.counter));
+  o.nums_offset = deriveNutrootNumsOffset(seed, KEYSET_ID, o.counter);
 }
 d.nut13_v3.leaf_keys = [0, 1, 2].map((index) => {
-  const privkey = deriveNutrootLeafKey(seed, KEYSET_ID, d.nut13_v3.outputs[0].counter, index);
+  const key = deriveNutrootLeafKey(seed, KEYSET_ID, d.nut13_v3.outputs[0].counter, index);
   return {
     counter: d.nut13_v3.outputs[0].counter,
     index,
-    privkey: bytesToHex(privkey),
-    pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)),
+    privkey: key.privkey,
+    pubkey: key.pubkey,
   };
 });
 d.nut13_v3.mint_identity = MINT_IDENTITY;
 d.nut13_v3.quote_locks = [0, 1].map((counter) => {
-  const privkey = deriveQuoteLockKey(seed, MINT_IDENTITY, counter);
-  return {
-    counter,
-    privkey: bytesToHex(privkey),
-    pubkey: bytesToHex(getPubKeyFromPrivKey(privkey)),
-  };
+  const key = deriveQuoteLockKey(seed, MINT_IDENTITY, counter);
+  return { counter, privkey: key.privkey, pubkey: key.pubkey };
 });
 
 // Recompute the attempt summary in the comment so it always states the current tuple.
@@ -270,8 +272,8 @@ tv.shapes.bearer_k.spend_info.k = d.nut13_v3.outputs[0].secret_key;
   const leaves = base.spend_info.tree.map((leaf: string) =>
     parseNutrootLeafHex(leaf),
   ) as NutrootLeaf[];
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, {
-    numsOffset: hexToBytes(d.nut13_v3.outputs[0].nums_offset),
+  const built = buildSecret(NUTROOT_NUMS_KEY, leaves, {
+    numsOffset: d.nut13_v3.outputs[0].nums_offset,
   });
   if (built.tree.join() !== base.spend_info.tree.join()) {
     throw new Error('script_only_u: tree did not round-trip through the leaf parser');
@@ -479,7 +481,7 @@ d.transcript.comment =
   const first = d.transcript.batch_mint.tx.mint_quote_inputs[0];
   const outputs = d.transcript.mint.tx.blinded_outputs;
   const containersOf = (quotes: unknown[]) =>
-    transcriptContainers(
+    readTranscriptContainers(
       buildTransactionTranscript(
         fromVectorTx({ mint_quote_inputs: quotes, blinded_outputs: outputs }),
       ),
@@ -645,7 +647,7 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
     parseNutrootLeafHex(d.leaf_forms.threshold_1of1),
     { type: 'commit', hash: commitHash },
   ];
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, leaves, { numsOffset: U7 });
+  const built = buildSecret(NUTROOT_NUMS_KEY, leaves, { numsOffset: bytesToHex(U7) });
   const [leafThreshold, leafCommit] = built.tree!;
   const hashes = [leafThreshold, leafCommit].map((l) =>
     taggedHash('Cashu_NutrootLeaf', hexToBytes(l)),
@@ -690,8 +692,8 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
 // offset u = 7 with threshold_1of1 (key 3), so the quote input spends through that leaf.
 {
   const leaf = d.leaf_forms.threshold_1of1;
-  const built = buildNutrootSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], {
-    numsOffset: U7,
+  const built = buildSecret(NUTROOT_NUMS_KEY, [parseNutrootLeafHex(leaf)], {
+    numsOffset: bytesToHex(U7),
   });
   const tx = structuredClone(d.transcript.mint.tx);
   tx.mint_quote_inputs[0].lock_pubkey = built.secret;
@@ -811,10 +813,10 @@ const commitHash = bytesToHex(sha256(utf8ToBytes('external data')));
   const refund = d.receiver_keyed_refund;
   const request = { k: NUTROOT_NUMS_KEY, l: [refund.leaf_after], b: [refund.alice_refund_pub] };
   const payerKey = bytesToHex(getPubKeyFromPrivKey(bigTo32(6n)));
-  const built = buildNutrootSecret(
+  const built = buildSecret(
     NUTROOT_NUMS_KEY,
     [parseNutrootLeafHex(refund.leaf_after.replace(refund.alice_refund_pub, payerKey))],
-    { numsOffset: U7 },
+    { numsOffset: bytesToHex(U7) },
   );
   const substituted = {
     E: refund.ephemeral_pub,
