@@ -1739,7 +1739,7 @@ describe('WalletEvents', () => {
 
       const ws = mock.mint.webSocketConnection!;
       const enc = new TextEncoder();
-      const Y = hashToCurve(enc.encode(proofs[0].secret)).toHex(true);
+      const Y = hashToCurve(enc.encode(proofs[0].secret), proofs[0].id).toHex(true);
 
       ws.emitProof({ Y, n: 1 }); // queued
       ws.emitProof({ Y, n: 2 }); // silently dropped (newest)

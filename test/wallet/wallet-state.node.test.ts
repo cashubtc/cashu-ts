@@ -168,7 +168,7 @@ describe('checkProofsStates batching', () => {
     // states come back in input order regardless of batch completion order
     const enc = new TextEncoder();
     many.forEach((p, i) => {
-      expect(states[i].Y).toBe(hashToCurve(enc.encode(p.secret)).toHex(true));
+      expect(states[i].Y).toBe(hashToCurve(enc.encode(p.secret), p.id).toHex(true));
     });
   });
 
@@ -337,7 +337,7 @@ describe('unsupported proof state versions', () => {
     for (const version of ['03', '04']) {
       expect(() => hashToCurveHexForKeyset('test', version + '11'.repeat(32))).toThrow(/Upgrade/);
     }
-    const legacyY = hashToCurve(new TextEncoder().encode('test')).toHex(true);
+    const legacyY = hashToCurve(new TextEncoder().encode('test'), '00bd033559de27d0').toHex(true);
     for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
       expect(hashToCurveHexForKeyset('test', id)).toBe(legacyY);
     }

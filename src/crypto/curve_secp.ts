@@ -2,16 +2,21 @@ import { type WeierstrassPoint } from '@noble/curves/abstract/weierstrass.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToNumberBE, numberToBytesBE } from '@noble/curves/utils.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, concatBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
 import { CTSError } from '../model/Errors';
 
-import type { BlindSignature, RawBlindedMessage, UnblindedSignature } from './core';
+import type { BlindSignature, UnblindedSignature } from './core';
 
 const DOMAIN_SEPARATOR = utf8ToBytes('Secp256k1_HashToCurve_Cashu_');
 const HASH_TO_CURVE_TAG = sha256(utf8ToBytes('Cashu_NutrootHashToCurve'));
 
-export function hashToCurve(secret: Uint8Array): WeierstrassPoint<bigint> {
+/**
+ * `hash_to_curve` for a pre-v3 secret: its UTF-8 bytes under the original domain separator.
+ *
+ * @internal
+ */
+export function hashToCurvePreV3(secret: Uint8Array): WeierstrassPoint<bigint> {
   return hashToCurveFrom(sha256(concatBytes(DOMAIN_SEPARATOR, secret)));
 }
 
@@ -159,31 +164,6 @@ export function createBlindSignature(
   const a = secp256k1.Point.Fn.fromBytes(privateKey);
   const C_: WeierstrassPoint<bigint> = assertSecpPoint(B_).multiply(a);
   return { C_, id };
-}
-
-/**
- * Creates a random blinded message.
- *
- * @remarks
- * The secret is a UTF-8 encoded 64-character lowercase hex string, generated from 32 random bytes
- * as recommended by NUT-00.
- * @returns A RawBlindedMessage: {B_, r, secret}
- */
-export function createRandomRawBlindedMessage(): RawBlindedMessage {
-  const secretStr = bytesToHex(randomBytes(32)); // 64 char ASCII hex string
-  const secretBytes = new TextEncoder().encode(secretStr); // UTF-8 of the hex
-  return blindMessage(secretBytes);
-}
-
-/**
- * Blind a secret message.
- *
- * @param secret A UTF-8 byte encoded string.
- * @param r Optional. Deterministic blinding scalar to use (eg: for testing / seeded)
- * @returns A RawBlindedMessage: {B_, r, secret}
- */
-export function blindMessage(secret: Uint8Array, r?: bigint): RawBlindedMessage {
-  return { ...blindPoint(hashToCurve(secret), r), secret };
 }
 
 /**

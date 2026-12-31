@@ -18,11 +18,15 @@ import { CTSError } from '../../src/model/Errors';
 import { hexToNumber } from '../../src/utils';
 import { PUBKEYS, TEST_PRIV_KEY_PUBS, V4_ENABLED } from '../consts';
 
+// Any pre-v3 keyset id: these exercise the original hash_to_curve.
+const PRE_V3_ID = '009a1f293253e41e';
+
 describe('test blind sig', () => {
   test('blind sig', async () => {
     const privKey = hexToBytes('0000000000000000000000000000000000000000000000000000000000000001');
     const { B_ } = blindMessage(
       new TextEncoder().encode('test_message'),
+      PRE_V3_ID,
       hexToNumber('0000000000000000000000000000000000000000000000000000000000000001'),
     );
     const { C_ } = createBlindSignature(B_, privKey, '0000000');

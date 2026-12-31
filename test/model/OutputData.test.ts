@@ -100,7 +100,7 @@ describe('OutputData secp round-trip (secp256k1 + NUT-12 DLEQ)', () => {
       // C is a compressed secp point (kills the toHex(true) -> toHex(false) mutant).
       expect(p.C).toMatch(/^0[23][0-9a-f]{64}$/);
       expect('p2pk_e' in p).toBe(false);
-      // Keyed unblind correctness: C must equal a·hashToCurve(secret).
+      // Keyed unblind correctness: C must equal a·hashToCurve(secret, '009a1f293253e41e').
       const C = pointFromHex(p.C);
       const secret = new TextEncoder().encode(p.secret);
       expect(verifyUnblindedSignature({ id: p.id, C, secret }, priv)).toBe(true);
@@ -192,7 +192,7 @@ describe('OutputData secp round-trip (secp256k1 + NUT-12 DLEQ)', () => {
   test('rejects a mint response that unblinds to a non-UTF-8 secret', () => {
     // Bypass the factories (which only ever build UTF-8 secrets) to exercise toProof's own guard.
     const secretBytes = Uint8Array.of(0xff);
-    const { r, B_ } = blindMessage(secretBytes);
+    const { r, B_ } = blindMessage(secretBytes, keyset.id);
     const out = new OutputData(
       { amount: Amount.from(1), B_: B_.toHex(true), id: keyset.id },
       r,
@@ -206,7 +206,7 @@ describe('OutputData secp round-trip (secp256k1 + NUT-12 DLEQ)', () => {
     // efbbbf61 is a UTF-8 BOM followed by 'a'; the mint hashes the UTF-8 bytes of the string it
     // receives, so the BOM must survive decoding or Y would no longer match.
     const secretBytes = Uint8Array.of(0xef, 0xbb, 0xbf, 0x61);
-    const { r, B_ } = blindMessage(secretBytes);
+    const { r, B_ } = blindMessage(secretBytes, keyset.id);
     const out = new OutputData(
       { amount: Amount.from(1), B_: B_.toHex(true), id: keyset.id },
       r,
@@ -504,7 +504,7 @@ describe('OutputData.deserialize', () => {
 
   test('rejects a zero blinding factor', () => {
     const secret = new TextEncoder().encode('output-secret');
-    const Y = hashToCurve(secret);
+    const Y = hashToCurve(secret, '009a1f293253e41e');
 
     expect(() =>
       OutputData.deserialize({
@@ -529,7 +529,7 @@ describe('OutputData.deserialize', () => {
 
   test('rejects secret bytes that cannot round-trip through a UTF-8 proof string', () => {
     const secret = Uint8Array.of(0xff);
-    const { B_, r } = blindMessage(secret, 1n);
+    const { B_, r } = blindMessage(secret, '009a1f293253e41e', 1n);
 
     expect(() =>
       OutputData.deserialize({
@@ -544,7 +544,7 @@ describe('OutputData.deserialize', () => {
     // efbbbf61 is a UTF-8 BOM followed by 'a'; the BOM is content, not framing, so the stored
     // bytes round-trip unchanged and still match B_.
     const secret = Uint8Array.of(0xef, 0xbb, 0xbf, 0x61);
-    const { B_, r } = blindMessage(secret, 1n);
+    const { B_, r } = blindMessage(secret, '009a1f293253e41e', 1n);
 
     const restored = OutputData.deserialize({
       blindedMessage: { amount: '1', B_: B_.toHex(true), id: '009a1f293253e41e' },

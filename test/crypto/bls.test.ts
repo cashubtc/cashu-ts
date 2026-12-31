@@ -636,6 +636,14 @@ describe('assertNutrootSecret', () => {
   test('rejects a well-shaped value that is not on the curve', () => {
     expect(() => assertNutrootSecret('02' + 'cd'.repeat(32))).toThrow(/nutroot secrets only/);
   });
+
+  test('takes a byte secret of exactly 66 bytes', () => {
+    const utf8 = new TextEncoder().encode(secret);
+    expect(() => assertNutrootSecret(utf8)).not.toThrow();
+    // A BOM is content, not framing: these bytes are another secret.
+    const withBom = Uint8Array.of(0xef, 0xbb, 0xbf, ...utf8);
+    expect(() => assertNutrootSecret(withBom)).toThrow(/nutroot secrets only/);
+  });
 });
 
 describe('hashToCurveBls binary-secret dispatch', () => {

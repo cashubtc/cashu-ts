@@ -10,8 +10,8 @@ import {
   deserializeMeltPreview,
   serializeMeltPreview,
 } from '../../src';
-import { blindMessage, getPubKeyFromPrivKey, pointFromHex } from '../../src/crypto/curve_secp';
-import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
+import { getPubKeyFromPrivKey, pointFromHex } from '../../src/crypto/curve_secp';
+import { blindMessage, hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import {
   NUTROOT_NUMS_KEY,
   buildNutrootSecret,
@@ -228,7 +228,7 @@ describe('nutroot edge cases', () => {
       const outputs = [0, 1].map(() => {
         if (family === 'v3') return OutputData.createSingleNutrootData(pub(4), 0, id);
         const secret = new TextEncoder().encode('same-secret');
-        const { B_, r } = blindMessage(secret);
+        const { B_, r } = blindMessage(secret, legacyId);
         return new OutputData(
           { amount: Amount.zero(), id: legacyId, B_: B_.toHex(true) },
           r,

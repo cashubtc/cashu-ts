@@ -109,6 +109,10 @@ export function isNutrootSecret(secret: string): boolean {
  * @throws {CTSError} If the secret is not a 33-byte compressed point.
  */
 export function assertNutrootSecret(secret: Uint8Array | string): void {
+  // One byte per hex character, so the bytes hashed are the string checked below.
+  if (typeof secret !== 'string' && secret.length !== 66) {
+    throw new CTSError('v3 keysets take nutroot secrets only');
+  }
   // Lossy on purpose: a U+FFFD from bad bytes fails the hex check below like any other non-hex.
   const hex = typeof secret === 'string' ? secret : bytesToUtf8(secret);
   // Lowercase is the canonical wire form. Upper-case hex would name the same point while hashing

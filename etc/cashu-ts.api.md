@@ -233,7 +233,7 @@ export type BatchRestoreConfig = {
 export type Bip32KeyPurpose = 'P2PK' | 'QuoteLock';
 
 // @public
-export function blindMessage(secret: Uint8Array, r?: bigint): RawBlindedMessage;
+export function blindMessage(secret: Uint8Array, keysetId: string, r?: bigint): RawBlindedMessage;
 
 // @public (undocumented)
 export type BlindSignature = {
@@ -459,7 +459,7 @@ export function createNewMintKeys(pow2height: IntRange<0, 65>, seed?: Uint8Array
 export function createP2PKsecret(pubkey: string, tags?: string[][]): string;
 
 // @public
-export function createRandomRawBlindedMessage(): RawBlindedMessage;
+export function createRandomRawBlindedMessage(keysetId: string): RawBlindedMessage;
 
 // @public (undocumented)
 export function createRandomSecretKey(): Uint8Array<ArrayBufferLike>;
@@ -775,8 +775,8 @@ export function hasCorrespondingKey(amount: AmountLike, keyset: Keys): boolean;
 // @public (undocumented)
 export function hash_e(pubkeys: Array<WeierstrassPoint<bigint>>): Uint8Array;
 
-// @public (undocumented)
-export function hashToCurve(secret: Uint8Array): WeierstrassPoint<bigint>;
+// @public
+export function hashToCurve(secret: Uint8Array, keysetId: string): WeierstrassPoint<bigint>;
 
 // @public
 export function hashToCurveHexForKeyset(secret: string, keysetId: string): string;
@@ -2900,10 +2900,11 @@ export class UnknownKeysetError extends CTSError {
 // @public (undocumented)
 export const verifyDLEQProof: (dleq: DLEQ, B_: WeierstrassPoint<bigint>, C_: WeierstrassPoint<bigint>, A: WeierstrassPoint<bigint>) => boolean;
 
-// @public (undocumented)
+// @public
 export const verifyDLEQProof_reblind: (secret: Uint8Array, // secret
 dleq: ProofDLEQ, C: WeierstrassPoint<bigint>, // unblinded e-cash signature point
-A: WeierstrassPoint<bigint>) => boolean;
+A: WeierstrassPoint<bigint>, // mint public key point
+keysetId: string) => boolean;
 
 // @public
 export function verifyHTLCHash(preimage: string, hash: string): boolean;

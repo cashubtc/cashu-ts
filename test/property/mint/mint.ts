@@ -36,6 +36,9 @@ import {
 } from '../../../src';
 import { bolt11AmountMsat } from '../../../src/utils/core';
 
+// Any pre-v3 keyset id: these exercise the original hash_to_curve.
+const PRE_V3_ID = '009a1f293253e41e';
+
 export const mintUrl = 'http://mint.test';
 export const unit = 'sat';
 
@@ -82,7 +85,8 @@ const verified = new Map<string, boolean>();
 
 export function proofY(secret: string): string {
   let Y = ys.get(secret);
-  if (Y === undefined) ys.set(secret, (Y = hashToCurve(utf8.encode(secret)).toHex(true)));
+  if (Y === undefined)
+    ys.set(secret, (Y = hashToCurve(utf8.encode(secret), PRE_V3_ID).toHex(true)));
   return Y;
 }
 

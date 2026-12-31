@@ -407,6 +407,28 @@ The entry point now exports only the names in its type definitions. Helpers tagg
 
 ---
 
+## `hashToCurve`, `blindMessage` and `verifyDLEQProof_reblind` require the keyset id
+
+A v3 secret hashes to the curve by a different rule than earlier secrets, so the rule follows the keyset. These functions used to assume the earlier rule. They now take the keyset id and use its rule, and throw without one.
+
+```ts
+// Before
+hashToCurve(secret);
+blindMessage(secret, r);
+createRandomRawBlindedMessage();
+verifyDLEQProof_reblind(secret, dleq, C, A);
+
+// After
+hashToCurve(secret, keysetId);
+blindMessage(secret, keysetId, r);
+createRandomRawBlindedMessage(keysetId);
+verifyDLEQProof_reblind(secret, dleq, C, A, keysetId);
+```
+
+`secret` is still the proof's secret string as UTF-8 bytes. `blindMessage` refuses a secret that is not a nutroot secret on a v3 keyset, and `createRandomRawBlindedMessage` refuses a v3 keyset: build v3 outputs with `OutputData`.
+
+---
+
 ## P2PK and HTLC signing functions take a digest, not a message string
 
 `signP2PKProofs`, `signP2PKProof`, `hasP2PKSignedProof`, `verifyP2PKSpendingConditions`, `isP2PKSpendAuthorised`, `verifyHTLCSpendingConditions`, `isHTLCSpendAuthorised`, `getValidSigners` and `meetsSignerThreshold` now take the 32-byte digest that is signed (`DigestInput`, hex or bytes) where they previously took a message string.

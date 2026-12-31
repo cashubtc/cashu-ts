@@ -4,13 +4,17 @@ import { randomBytes } from '@noble/hashes/utils.js';
 import { describe, expect, test } from 'vitest';
 
 import {
+  blindMessage,
   blindPoint,
   createBlindSignature,
   createDLEQProof,
+  createRandomRawBlindedMessage,
   deriveSecretAndBlindingFactor,
   hashToCurve,
   hashToCurveNutroot,
   pointFromHex,
+  verifyDLEQProof_reblind,
+  verifyDLEQProofForY,
 } from '../../src/crypto';
 import { verifyUnblindedSignature } from '../../src/crypto/NUT01';
 import {
@@ -90,8 +94,10 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
     const Y = pointFromHex(out.blindedMessage.B_).subtract(rG);
     expect(Y.toHex(true)).toBe(hashToCurveNutroot(hexToBytes(secret)).toHex(true));
     // Neither pre-v3 reading of the secret, as text or as the same raw bytes, gives this Y.
-    expect(Y.toHex(true)).not.toBe(hashToCurve(new TextEncoder().encode(secret)).toHex(true));
-    expect(Y.toHex(true)).not.toBe(hashToCurve(hexToBytes(secret)).toHex(true));
+    expect(Y.toHex(true)).not.toBe(
+      hashToCurve(new TextEncoder().encode(secret), '009a1f293253e41e').toHex(true),
+    );
+    expect(Y.toHex(true)).not.toBe(hashToCurve(hexToBytes(secret), '009a1f293253e41e').toHex(true));
   });
 
   test('toProof verifies the DLEQ, unblinds, and keeps the DLEQ with its blinding factor', () => {
@@ -172,7 +178,7 @@ describe('OutputData v3 round-trip (secp256k1 BDHKE)', () => {
       out.blindingFactor,
       out.secret,
     );
-    expect(() => foreign.toProof(sig, keyset)).toThrow(CTSError);
+    expect(() => foreign.toProof(sig, keyset)).toThrow(/DLEQ verification failed/);
   });
 
   test('toProof refuses a blank answered on a keyset with another secret form', () => {
@@ -435,6 +441,8 @@ describe('NUT-00 BDHKE round-trip vector', () => {
       'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAKuZY3oUO22YXCBpWFhAWFzeEIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5ZjI4MTViMTZmODE3OThhY1ghAjNl01-Su5uGD26cssjIbgXE67R2VkRdQfNDDgsQux3EYWSjYWVYINQIrV9I5uegYiMeptCZUH_U2dFdKABOe0MpFrRCb7qnYXNYID2VMUvmd8HtyPG5qHd_9JgtI3mR4INUz18wHsf9ZltGYXJYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYnNpoWFrWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
     badToken:
       'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAKuZY3oUO22YXCBpWFhAWFzeEIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5ZjI4MTViMTZmODE3OThhY1ghAjNl01-Su5uGD26cssjIbgXE67R2VkRdQfNDDgsQux3EYWSjYWVYINQIrV9I5uegYiMeptCZUH_U2dFdKABOe0MpFrRCb7qnYXNYID2VMUvmd8HtyPG5qHd_9JgtI3mR4INUz18wHsf9ZltHYXJYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYnNpoWFrWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
+    badRToken:
+      'cashuBo2FtcWh0dHBzOi8vbWludC50ZXN0YXVjc2F0YXSBomFpSAKuZY3oUO22YXCBpWFhAWFzeEIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5ZjI4MTViMTZmODE3OThhY1ghAjNl01-Su5uGD26cssjIbgXE67R2VkRdQfNDDgsQux3EYWSjYWVYINQIrV9I5uegYiMeptCZUH_U2dFdKABOe0MpFrRCb7qnYXNYID2VMUvmd8HtyPG5qHd_9JgtI3mR4INUz18wHsf9ZltGYXJYIP____________________66rtzmr0igO7_SXozQNkFEYnNpoWFrWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ',
   };
   const keyset = { id: V.keysetId, keys: { '1': V.K } };
 
@@ -468,5 +476,55 @@ describe('NUT-00 BDHKE round-trip vector', () => {
     const bad = getDecodedToken(V.badToken, [V.keysetId]).proofs;
     const res = await verifyReceivedProofs(bad, () => keyset);
     expect(res.invalid).toHaveLength(1);
+  });
+
+  test('the keyset id selects the hash rule in the keyset-taking primitives', () => {
+    const utf8 = new TextEncoder().encode(V.secret);
+    expect(hashToCurve(utf8, V.keysetId).toHex(true)).toBe(V.Y);
+    expect(blindMessage(utf8, V.keysetId, 3n).B_.toHex(true)).toBe(V.B_);
+    const dleq = { e: hexToBytes(V.e), s: hexToBytes(V.s), r: 3n };
+    const [C, K] = [pointFromHex(V.C), pointFromHex(V.K)];
+    expect(verifyDLEQProof_reblind(utf8, dleq, C, K, V.keysetId)).toBe(true);
+    // The same proof read under a pre-v3 keyset hashes to another Y.
+    expect(verifyDLEQProof_reblind(utf8, dleq, C, K, '009a1f293253e41e')).toBe(false);
+  });
+
+  test('the primitives refuse a missing keyset id and a v3 secret that is not a point', () => {
+    const utf8 = new TextEncoder().encode(V.secret);
+    // The pre-v5 call shapes, as a plain-JS caller would still write them.
+    const keysetFree = hashToCurve as unknown as (s: Uint8Array) => unknown;
+    expect(() => keysetFree(utf8)).toThrow(/keyset id required/);
+    const oldBlind = blindMessage as unknown as (s: Uint8Array, r: bigint) => unknown;
+    expect(() => oldBlind(utf8, 3n)).toThrow(/keyset id required/);
+    expect(() => hashToCurve(utf8, '03' + '11'.repeat(32))).toThrow(/Upgrade/);
+    expect(() => blindMessage(new TextEncoder().encode('text'), V.keysetId)).toThrow(CTSError);
+    expect(() => createRandomRawBlindedMessage(V.keysetId)).toThrow(CTSError);
+  });
+
+  test('verifyDLEQProof_reblind refuses a signed v3 secret that is not a point', () => {
+    const utf8 = new TextEncoder().encode('not-a-point');
+    const a = hexToBytes(V.a);
+    const Y = hashToCurve(utf8, V.keysetId);
+    const { B_, r } = blindPoint(Y, 3n);
+    const dleq = { ...createDLEQProof(B_, a), r };
+    const [C, K] = [Y.multiply(7n), pointFromHex(V.K)];
+    // The signature and its DLEQ are real, so only the secret's form refuses it.
+    expect(verifyDLEQProofForY(Y, dleq, C, K)).toBe(true);
+    expect(verifyDLEQProof_reblind(utf8, dleq, C, K, V.keysetId)).toBe(false);
+  });
+
+  test('a carried r that is short, zero or not below n fails the DLEQ', async () => {
+    const [good] = getDecodedToken(V.token, [V.keysetId]).proofs;
+    // The vector's r + n: the true blinding factor modulo n, so only a range check refuses it.
+    const outOfRange = getDecodedToken(V.badRToken, [V.keysetId]).proofs;
+    expect(outOfRange[0].dleq?.r).toBe(
+      'fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364144',
+    );
+    expect((await verifyReceivedProofs(outOfRange, () => keyset)).invalid).toHaveLength(1);
+    for (const r of ['03', '00'.repeat(32)]) {
+      const p = { ...good, dleq: { ...good.dleq!, r } };
+      const res = await verifyReceivedProofs([p], () => keyset);
+      expect(res.invalid).toHaveLength(1);
+    }
   });
 });

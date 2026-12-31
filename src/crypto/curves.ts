@@ -1,14 +1,22 @@
 import { type WeierstrassPoint } from '@noble/curves/abstract/weierstrass.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { bytesToNumberBE } from '@noble/curves/utils.js';
+import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 
 import { failIf, type Logger } from '../logger';
 import { CTSError } from '../model/Errors';
 import { decodeBase64ToUint8Legacy, hexToNumber, isBase64String, isValidHex } from '../utils';
 import { hasLoneSurrogate } from '../utils/bytes';
 
-import { type G1Point, hashToCurveBls, nutrootSecretHashInput, pointFromHexG1 } from './curve_bls';
-import { hashToCurve, hashToCurveNutroot, pointFromHex } from './curve_secp';
+import { type RawBlindedMessage } from './core';
+import {
+  assertNutrootSecret,
+  type G1Point,
+  hashToCurveBls,
+  nutrootSecretHashInput,
+  pointFromHexG1,
+} from './curve_bls';
+import { blindPoint, hashToCurveNutroot, hashToCurvePreV3, pointFromHex } from './curve_secp';
 
 /**
  * Tagged-union point covering both keyset curves on the wallet output / proof path.
@@ -148,7 +156,55 @@ export function secpHashToCurveForKeyset(
 ): WeierstrassPoint<bigint> {
   return isNutrootKeyset(keysetId)
     ? hashToCurveNutroot(nutrootSecretHashInput(secretUtf8))
-    : hashToCurve(secretUtf8);
+    : hashToCurvePreV3(secretUtf8);
+}
+
+/**
+ * The id is erased at runtime, so a plain-JS caller on the old keyset-free signature lands here.
+ */
+function assertSecpKeysetId(fn: string, keysetId: unknown): asserts keysetId is string {
+  if (typeof keysetId !== 'string') throw new CTSError(`${fn}: keyset id required`);
+  assertSpendableVersion(keysetId);
+  if (isBlsKeyset(keysetId)) throw new CTSError(`${fn}: not a secp256k1 keyset`);
+}
+
+/**
+ * `Y = hash_to_curve(secret)` on secp256k1, by the rule of the secret's keyset.
+ *
+ * @param secret The proof secret string as UTF-8 bytes.
+ * @throws {@link CTSError} If the keyset id is missing or its version is not supported.
+ */
+export function hashToCurve(secret: Uint8Array, keysetId: string): WeierstrassPoint<bigint> {
+  assertSecpKeysetId('hashToCurve', keysetId);
+  return secpHashToCurveForKeyset(secret, keysetId);
+}
+
+/**
+ * Blind a secret for an output on `keysetId`: `B_ = Y + r*G`.
+ *
+ * @param secret The proof secret string as UTF-8 bytes.
+ * @param r Optional. Deterministic blinding scalar to use (eg: for testing / seeded)
+ * @returns A RawBlindedMessage: {B_, r, secret}
+ * @throws {@link CTSError} If the keyset is v3 and the secret is not a nutroot secret.
+ */
+export function blindMessage(secret: Uint8Array, keysetId: string, r?: bigint): RawBlindedMessage {
+  assertSecpKeysetId('blindMessage', keysetId);
+  // NUT-00: a v3 keyset signs point secrets only, so any other secret would be unspendable.
+  if (isNutrootKeyset(keysetId)) assertNutrootSecret(secret);
+  return { ...blindPoint(secpHashToCurveForKeyset(secret, keysetId), r), secret };
+}
+
+/**
+ * Creates a random blinded message for a pre-v3 keyset.
+ *
+ * @remarks
+ * The secret is a UTF-8 encoded 64-character lowercase hex string, generated from 32 random bytes
+ * as recommended by NUT-00. A v3 secret is a key, so a v3 keyset is refused: use `OutputData`.
+ * @returns A RawBlindedMessage: {B_, r, secret}
+ */
+export function createRandomRawBlindedMessage(keysetId: string): RawBlindedMessage {
+  const secretStr = bytesToHex(randomBytes(32)); // 64 char ASCII hex string
+  return blindMessage(new TextEncoder().encode(secretStr), keysetId);
 }
 
 /**

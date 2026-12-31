@@ -462,7 +462,10 @@ describe('restore', () => {
     for (let c = 0; c <= 120; c++) {
       try {
         const derived = derive(c);
-        counterByY.set(hashToCurve(enc.encode(bytesToHex(derived.secret))).toHex(true), c);
+        counterByY.set(
+          hashToCurve(enc.encode(bytesToHex(derived.secret)), keysetId).toHex(true),
+          c,
+        );
         const out = OutputData.createSingleDeterministicData(0, seed, c, keysetId);
         counterByB_.set(out.blindedMessage.B_, c);
       } catch {

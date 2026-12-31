@@ -334,7 +334,7 @@ describe('OutputData.toProof across a keyset rotation', () => {
     const proof = output.toProof(sig, keysetB);
     expect(proof.id).toBe(keysetB.id);
     // and the unblinded C is k * hash_to_curve(secret), which is what the mint checks on redeem
-    const Y = hashToCurve(new TextEncoder().encode(proof.secret));
+    const Y = hashToCurve(new TextEncoder().encode(proof.secret), proof.id);
     const expectedC = Y.multiply(secp256k1.Point.Fn.fromBytes(mintPrivKey));
     expect(pointFromHex(proof.C).equals(expectedC)).toBe(true);
   });

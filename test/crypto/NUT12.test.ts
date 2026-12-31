@@ -18,6 +18,9 @@ import {
 import { Amount } from '../../src/model/Amount';
 import { OutputData } from '../../src/model/OutputData';
 
+// Any pre-v3 keyset id: these exercise the original hash_to_curve.
+const PRE_V3_ID = '009a1f293253e41e';
+
 describe('test hash_e', () => {
   test('test hash_e function', async () => {
     const C_ = pointFromHex('02a9acc1e48c25eeeb9289b5031cc57da9fe72f3fe2861d264bdc074209b107ba2');
@@ -48,7 +51,7 @@ describe('test DLEQ scheme', () => {
     const mintPubKey = pointFromBytes(secp256k1.getPublicKey(mintPrivKey, true));
 
     // Wallet(Alice)
-    const blindMessage = createRandomRawBlindedMessage();
+    const blindMessage = createRandomRawBlindedMessage(PRE_V3_ID);
 
     // Mint
     const blindSignature = createBlindSignature(blindMessage.B_, mintPrivKey, '');
@@ -63,7 +66,7 @@ describe('test DLEQ scheme', () => {
     const mintPubKey = pointFromBytes(secp256k1.getPublicKey(mintPrivKey, true));
 
     // Wallet(Alice)
-    const blindMessage = createRandomRawBlindedMessage();
+    const blindMessage = createRandomRawBlindedMessage(PRE_V3_ID);
 
     // Mint
     const blindSignature = createBlindSignature(blindMessage.B_, mintPrivKey, '');
@@ -80,7 +83,13 @@ describe('test DLEQ scheme', () => {
     const completed = { ...dleqProof, r: blindMessage.r };
 
     // Wallet(Carol)
-    const isValid = verifyDLEQProof_reblind(blindMessage.secret, completed, proof.C, mintPubKey);
+    const isValid = verifyDLEQProof_reblind(
+      blindMessage.secret,
+      completed,
+      proof.C,
+      mintPubKey,
+      PRE_V3_ID,
+    );
     expect(isValid).toBe(true);
   });
 });
@@ -124,13 +133,13 @@ describe('verifyDLEQProof rejects tampered proofs', () => {
 
   test('wrong blinded message B_ verifies false', () => {
     const proof = createDLEQProof(B_, a);
-    const wrongB_ = createRandomRawBlindedMessage().B_;
+    const wrongB_ = createRandomRawBlindedMessage(PRE_V3_ID).B_;
     expect(verifyDLEQProof(proof, wrongB_, C_, A)).toBe(false);
   });
 
   test('wrong blind signature C_ verifies false', () => {
     const proof = createDLEQProof(B_, a);
-    const wrongC_ = createRandomRawBlindedMessage().B_;
+    const wrongC_ = createRandomRawBlindedMessage(PRE_V3_ID).B_;
     expect(verifyDLEQProof(proof, B_, wrongC_, A)).toBe(false);
   });
 });
@@ -140,28 +149,30 @@ describe('verifyDLEQProof_reblind blinding factor guard', () => {
     // createDLEQProof returns { s, e } with no r; the reblind path requires it.
     const mintPrivKey = secp256k1.utils.randomSecretKey();
     const mintPubKey = pointFromBytes(secp256k1.getPublicKey(mintPrivKey, true));
-    const blindMsg = createRandomRawBlindedMessage();
+    const blindMsg = createRandomRawBlindedMessage(PRE_V3_ID);
     const blindSig = createBlindSignature(blindMsg.B_, mintPrivKey, '');
     const proof = constructUnblindedSignature(blindSig, blindMsg.r, blindMsg.secret, mintPubKey);
     const dleq = createDLEQProof(blindMsg.B_, mintPrivKey);
     expect('r' in dleq).toBe(false);
     // Deliberately malformed: the type forbids this, a plain-JS caller does not.
     const incomplete = dleq as ProofDLEQ;
-    expect(() => verifyDLEQProof_reblind(blindMsg.secret, incomplete, proof.C, mintPubKey)).toThrow(
-      'verifyDLEQProof_reblind: Undefined blinding factor',
-    );
+    expect(() =>
+      verifyDLEQProof_reblind(blindMsg.secret, incomplete, proof.C, mintPubKey, PRE_V3_ID),
+    ).toThrow('verifyDLEQProof_reblind: Undefined blinding factor');
   });
 
   test('wrong blinding factor r verifies false', () => {
     const mintPrivKey = secp256k1.utils.randomSecretKey();
     const mintPubKey = pointFromBytes(secp256k1.getPublicKey(mintPrivKey, true));
-    const blindMsg = createRandomRawBlindedMessage();
+    const blindMsg = createRandomRawBlindedMessage(PRE_V3_ID);
     const blindSig = createBlindSignature(blindMsg.B_, mintPrivKey, '');
     const proof = constructUnblindedSignature(blindSig, blindMsg.r, blindMsg.secret, mintPubKey);
     const dleq = createDLEQProof(blindMsg.B_, mintPrivKey);
     // completed with a blinding factor from an unrelated message
-    const wrong = { ...dleq, r: createRandomRawBlindedMessage().r };
-    expect(verifyDLEQProof_reblind(blindMsg.secret, wrong, proof.C, mintPubKey)).toBe(false);
+    const wrong = { ...dleq, r: createRandomRawBlindedMessage(PRE_V3_ID).r };
+    expect(verifyDLEQProof_reblind(blindMsg.secret, wrong, proof.C, mintPubKey, PRE_V3_ID)).toBe(
+      false,
+    );
   });
 });
 
@@ -191,7 +202,7 @@ describe('deterministic nonce derivation — spec test vectors', () => {
 describe('deterministic nonce derivation', () => {
   test('same key + same B_ always produces identical (e, s)', () => {
     const mintPrivKey = secp256k1.utils.randomSecretKey();
-    const blindMsg = createRandomRawBlindedMessage();
+    const blindMsg = createRandomRawBlindedMessage(PRE_V3_ID);
 
     const proof1 = createDLEQProof(blindMsg.B_, mintPrivKey);
     const proof2 = createDLEQProof(blindMsg.B_, mintPrivKey);
@@ -202,8 +213,8 @@ describe('deterministic nonce derivation', () => {
 
   test('different B_ produces different (e, s)', () => {
     const mintPrivKey = secp256k1.utils.randomSecretKey();
-    const blindMsg1 = createRandomRawBlindedMessage();
-    const blindMsg2 = createRandomRawBlindedMessage();
+    const blindMsg1 = createRandomRawBlindedMessage(PRE_V3_ID);
+    const blindMsg2 = createRandomRawBlindedMessage(PRE_V3_ID);
 
     const proof1 = createDLEQProof(blindMsg1.B_, mintPrivKey);
     const proof2 = createDLEQProof(blindMsg2.B_, mintPrivKey);
@@ -214,7 +225,7 @@ describe('deterministic nonce derivation', () => {
   test('different key produces different (e, s) for same B_', () => {
     const key1 = secp256k1.utils.randomSecretKey();
     const key2 = secp256k1.utils.randomSecretKey();
-    const blindMsg = createRandomRawBlindedMessage();
+    const blindMsg = createRandomRawBlindedMessage(PRE_V3_ID);
 
     const proof1 = createDLEQProof(blindMsg.B_, key1);
     const proof2 = createDLEQProof(blindMsg.B_, key2);
@@ -227,7 +238,7 @@ describe('OutputData.toProof DLEQ verification', () => {
   function mintSetup() {
     const mintPrivKey = secp256k1.utils.randomSecretKey();
     const mintPubKey = pointFromBytes(secp256k1.getPublicKey(mintPrivKey, true));
-    const blindMsg = createRandomRawBlindedMessage();
+    const blindMsg = createRandomRawBlindedMessage(PRE_V3_ID);
     const blindSig = createBlindSignature(blindMsg.B_, mintPrivKey, 'test-keyset');
     const dleq = createDLEQProof(blindMsg.B_, mintPrivKey);
     const keyset = {

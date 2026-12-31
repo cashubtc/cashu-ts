@@ -698,9 +698,9 @@ describe('test keyset derivation', () => {
     expect(utils.deriveKeysetId(five, { versionByte: 2, unit: 'sat' })).toBe(
       '02237a949cecc3b0dbb1df4727b403c55b436cb2561d530a5a483ca303e3a573f3',
     );
-    const auth = { '1': five['1'] };
+    const auth = { '1': '024bc4f845b6764692d0a9bfa81788809efc5e2aa9da5003bfb782bcf1d1ca4951' };
     expect(utils.deriveKeysetId(auth, { versionByte: 2, unit: 'auth' })).toBe(
-      '0214240702e5b0f536daf6a2ef9fbf62d78c7b70b681bb765651a4c41300c7a8a7',
+      '020eb1760a990955d6587997472f7025a091e092913a9a84c6ac045e9a08891a33',
     );
   });
 
@@ -1155,7 +1155,7 @@ describe('test zero-knowledge utilities', () => {
   // make up blinding factor
   const r = hexToNumber('123456'.padStart(64, '0'));
   // blind secret
-  const fakeBlindedMessage = blindMessage(fakeSecret, r);
+  const fakeBlindedMessage = blindMessage(fakeSecret, '009a1f293253e41e', r);
   // construct DLEQ
   const fakeDleq = createDLEQProof(fakeBlindedMessage.B_, privkey);
   // blind signature

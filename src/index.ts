@@ -123,7 +123,6 @@ export {
 } from './crypto/core';
 export { isNutrootSecret, assertNutrootSecret } from './crypto/curve_bls';
 export {
-  hashToCurve,
   hash_e,
   pointFromBytes,
   pointFromHex,
@@ -133,12 +132,17 @@ export {
   normalizeXOnlySecretKey,
   createRandomSecretKey,
   createBlindSignature,
-  createRandomRawBlindedMessage,
-  blindMessage,
   unblindSignature,
   constructUnblindedSignature,
 } from './crypto/curve_secp';
-export { isNutrootKeyset, hashToCurveHexForKeyset, getKeysetIdInt } from './crypto/curves';
+export {
+  isNutrootKeyset,
+  hashToCurve,
+  hashToCurveHexForKeyset,
+  blindMessage,
+  createRandomRawBlindedMessage,
+  getKeysetIdInt,
+} from './crypto/curves';
 export {
   type RawMintKeys,
   type SerializedMintKeys,

@@ -8,7 +8,9 @@ import { concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { CTSError } from '../model/Errors';
 
 import { type ProofDLEQ, type DLEQ } from './core';
-import { assertSecpPoint, hash_e, hashToCurve } from './curve_secp';
+import { assertNutrootSecret } from './curve_bls';
+import { assertSecpPoint, hash_e } from './curve_secp';
+import { hashToCurve, isNutrootKeyset } from './curves';
 
 const DST_R = utf8ToBytes('Cashu_DLEQ_R_v1');
 
@@ -48,16 +50,29 @@ export const verifyDLEQProof = (
   return equalBytes(hash, dleq.e);
 };
 
+/**
+ * Verify a proof's DLEQ from its secret and blinding factor, hashing by the rule of its keyset.
+ */
 export const verifyDLEQProof_reblind = (
   secret: Uint8Array, // secret
   dleq: ProofDLEQ,
   C: WeierstrassPoint<bigint>, // unblinded e-cash signature point
   A: WeierstrassPoint<bigint>, // mint public key point
+  keysetId: string,
 ) => {
   // Exported, so a plain-JS caller can still omit `r` whatever the type says.
   if (dleq.r === undefined)
     throw new CTSError('verifyDLEQProof_reblind: Undefined blinding factor');
-  return verifyDLEQProofForY(hashToCurve(secret), dleq, C, A);
+  const Y = hashToCurve(secret, keysetId);
+  // NUT-00: a v3 keyset signs point secrets only, so no other secret form verifies.
+  if (isNutrootKeyset(keysetId)) {
+    try {
+      assertNutrootSecret(secret);
+    } catch {
+      return false;
+    }
+  }
+  return verifyDLEQProofForY(Y, dleq, C, A);
 };
 
 /**
