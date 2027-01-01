@@ -131,7 +131,6 @@ writeFileSync(
         noEmit: true,
         declaration: false,
         emitDeclarationOnly: false,
-        baseUrl: '.',
         paths: { '@cashu/cashu-ts': ['../../lib/types/index.d.ts'] },
       },
       include: ['./*.ts', '../../scripts/docs-snippet-prelude.d.ts'],
