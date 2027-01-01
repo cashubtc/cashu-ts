@@ -153,25 +153,25 @@ const cashuA = token
   });
 
 describe('Amount', () => {
-  it('Amount.from returns a valid amount or rejects', () => {
-    fc.assert(
+  it('Amount.from returns a valid amount or rejects', async () => {
+    await fc.assert(
       fc.property(hostile, (v) => {
         expectValidOrRejected(() => Amount.from(v as never), expectAmount);
       }),
     );
   });
 
-  it('the Amount constructor builds a valid amount or rejects', () => {
+  it('the Amount constructor builds a valid amount or rejects', async () => {
     const AmountCtor = Amount as unknown as new (v: unknown) => Amount;
-    fc.assert(
+    await fc.assert(
       fc.property(hostile, (v) => {
         expectValidOrRejected(() => new AmountCtor(v), expectAmount);
       }),
     );
   });
 
-  it('the AmountWithUnit constructor builds a valid amount or rejects', () => {
-    fc.assert(
+  it('the AmountWithUnit constructor builds a valid amount or rejects', async () => {
+    await fc.assert(
       fc.property(hostile, text, (v, unit) => {
         expectValidOrRejected(
           () => new AmountWithUnit(v as Amount, unit),
@@ -190,48 +190,48 @@ function prefixed(...prefixes: string[]): fc.Arbitrary<string> {
 const anyString = fc.oneof(fc.string({ unit: 'binary' }), prefixed('cashuB', 'creqA'));
 
 describe('token decoders', () => {
-  it('getDecodedToken returns a well-formed token or rejects any string', () => {
-    fc.assert(
+  it('getDecodedToken returns a well-formed token or rejects any string', async () => {
+    await fc.assert(
       fc.property(anyString, keysetIdsOf, (v, ids) => {
         expectValidOrRejected(() => getDecodedToken(v, ids), expectWellFormedToken);
       }),
     );
   });
 
-  it('getDecodedToken returns a well-formed token or rejects any cashuA string', () => {
-    fc.assert(
+  it('getDecodedToken returns a well-formed token or rejects any cashuA string', async () => {
+    await fc.assert(
       fc.property(prefixed('cashuA'), keysetIdsOf, (v, ids) => {
         expectValidOrRejected(() => getDecodedToken(v, ids), expectWellFormedToken);
       }),
     );
   });
 
-  it('getDecodedToken rejects a value that is not a string', () => {
-    fc.assert(
+  it('getDecodedToken rejects a value that is not a string', async () => {
+    await fc.assert(
       fc.property(notString, keysetIdsOf, (v, ids) => {
         expectValidOrRejected(() => getDecodedToken(v as string, ids), expectWellFormedToken);
       }),
     );
   });
 
-  it('getDecodedToken returns a well-formed token or rejects a mutated cashuB token', () => {
-    fc.assert(
+  it('getDecodedToken returns a well-formed token or rejects a mutated cashuB token', async () => {
+    await fc.assert(
       fc.property(cashuB, ([encoded, ids]) => {
         expectValidOrRejected(() => getDecodedToken(encoded, ids), expectWellFormedToken);
       }),
     );
   });
 
-  it('getDecodedToken returns a well-formed token or rejects a mutated cashuA token', () => {
-    fc.assert(
+  it('getDecodedToken returns a well-formed token or rejects a mutated cashuA token', async () => {
+    await fc.assert(
       fc.property(cashuA, ([encoded, ids]) => {
         expectValidOrRejected(() => getDecodedToken(encoded, ids), expectWellFormedToken);
       }),
     );
   });
 
-  it('getDecodedTokenBinary returns a well-formed token or rejects any value', () => {
-    fc.assert(
+  it('getDecodedTokenBinary returns a well-formed token or rejects any value', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           hostile,
@@ -258,24 +258,24 @@ describe('payment request decoders', () => {
     .uint8Array({ maxLength: 200 })
     .map((b) => encodeBech32m('creqb', b).toUpperCase());
 
-  it('fromEncodedRequest returns a well-formed request or rejects any string', () => {
-    fc.assert(
+  it('fromEncodedRequest returns a well-formed request or rejects any string', async () => {
+    await fc.assert(
       fc.property(fc.oneof(anyString, creqB), (v) => {
         expectValidOrRejected(() => PaymentRequest.fromEncodedRequest(v), expectWellFormedRequest);
       }),
     );
   });
 
-  it('fromEncodedRequest returns a well-formed request or rejects any creqB string', () => {
-    fc.assert(
+  it('fromEncodedRequest returns a well-formed request or rejects any creqB string', async () => {
+    await fc.assert(
       fc.property(prefixed('creqb1'), (v) => {
         expectValidOrRejected(() => PaymentRequest.fromEncodedRequest(v), expectWellFormedRequest);
       }),
     );
   });
 
-  it('fromEncodedRequest rejects a value that is not a string', () => {
-    fc.assert(
+  it('fromEncodedRequest rejects a value that is not a string', async () => {
+    await fc.assert(
       fc.property(notString, (v) => {
         expectValidOrRejected(
           () => PaymentRequest.fromEncodedRequest(v as string),
@@ -285,8 +285,8 @@ describe('payment request decoders', () => {
     );
   });
 
-  it('fromEncodedRequest returns a well-formed request or rejects a mutated creqA request', () => {
-    fc.assert(
+  it('fromEncodedRequest returns a well-formed request or rejects a mutated creqA request', async () => {
+    await fc.assert(
       fc.property(creqA, (encoded) => {
         expectValidOrRejected(
           () => PaymentRequest.fromEncodedRequest(encoded),
@@ -296,8 +296,8 @@ describe('payment request decoders', () => {
     );
   });
 
-  it('toEncodedCreqB encodes or rejects a request of any size', () => {
-    fc.assert(
+  it('toEncodedCreqB encodes or rejects a request of any size', async () => {
+    await fc.assert(
       fc.property(creqBOptions, (o) => {
         expectValidOrRejected(
           () => new PaymentRequest(o).toEncodedCreqB(),
@@ -309,8 +309,8 @@ describe('payment request decoders', () => {
 });
 
 describe('message digest', () => {
-  it('computeMessageDigest hashes any well-formed string and rejects the rest', () => {
-    fc.assert(
+  it('computeMessageDigest hashes any well-formed string and rejects the rest', async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (v) => {
         expectValidOrRejected(
           () => computeMessageDigest(v),
@@ -320,8 +320,8 @@ describe('message digest', () => {
     );
   });
 
-  it('computeMessageDigest rejects a value that is not a string', () => {
-    fc.assert(
+  it('computeMessageDigest rejects a value that is not a string', async () => {
+    await fc.assert(
       fc.property(notString, (v) => {
         expectValidOrRejected(
           () => computeMessageDigest(v as string),

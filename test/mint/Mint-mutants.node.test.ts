@@ -7,13 +7,13 @@ import {
   MeltQuoteState,
   Mint,
   WSConnection,
-  injectWebSocketImpl,
   type Logger,
   type AuthProvider,
   type MintQuoteOnchainRequest,
   type RequestFn,
 } from '../../src';
 import { NULL_LOGGER } from '../../src/logger';
+import { injectMockWebSocket } from '../_mock-websocket';
 
 type ReqArgs = {
   endpoint: string;
@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  injectWebSocketImpl(WebSocket);
+  injectMockWebSocket(WebSocket);
 });
 
 describe('Mint mutation coverage', () => {
@@ -566,7 +566,7 @@ describe('Mint mutation coverage', () => {
 
   describe('websocket lifecycle', () => {
     it('reuses the existing WSConnection across connect calls', async () => {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
       vi.spyOn(WSConnection.prototype, 'ensureConnection').mockResolvedValue(undefined);
       const mint = new Mint('https://mint.example/cashu');
 
@@ -579,7 +579,7 @@ describe('Mint mutation coverage', () => {
     });
 
     it('closes and clears the socket when connection setup fails, keeping the cause', async () => {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
       const boom = new Error('boom');
       vi.spyOn(WSConnection.prototype, 'ensureConnection').mockRejectedValue(boom);
       const closeSpy = vi.spyOn(WSConnection.prototype, 'close').mockImplementation(() => {});
