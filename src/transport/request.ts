@@ -378,8 +378,8 @@ export type RequestOptions = RequestArgs &
   Omit<RequestInit, 'body' | 'headers'> &
   Partial<Nut19Policy> & {
     /**
-     * Per-attempt timeout in milliseconds, default 300000 (5 minutes). If a single fetch hangs
-     * longer than this (connecting, waiting, or reading the body), it is aborted and treated as a
+     * Per-attempt timeout in milliseconds, default 300000 (5 minutes). If a single fetch hangs longer
+     * than this (connecting, waiting, or reading the body), it is aborted and treated as a
      * NetworkError (triggering retry on cached endpoints). `Infinity` disables it.
      */
     requestTimeout?: number;
@@ -402,13 +402,13 @@ export type RequestOptions = RequestArgs &
     onResponseMeta?: (meta: ResponseMeta) => void;
     /**
      * Optional fetch-compatible transport for the default request implementation. Use this to route
-     * mint HTTP requests through transports such as OHTTP, Tor, native HTTP clients, or proxies
-     * while preserving cashu-ts JSON parsing, timeout handling, errors, and NUT-19 retry logic.
+     * mint HTTP requests through transports such as OHTTP, Tor, native HTTP clients, or proxies while
+     * preserving cashu-ts JSON parsing, timeout handling, errors, and NUT-19 retry logic.
      */
     fetch?: RequestFetch;
     /**
-     * Optional limiter awaited before each attempt, retries included; see {@link RequestLimiter}.
-     * Its wait does not count against `requestTimeout`.
+     * Optional limiter awaited before each attempt, retries included; see {@link RequestLimiter}. Its
+     * wait does not count against `requestTimeout`.
      */
     limiter?: RequestLimiter;
   };

@@ -5,7 +5,7 @@
  * 2. Proof checking — wallet-side signature verification:
  *
  *    - Secp: NUT-12 DLEQ re-blind verify (`verifyDLEQProof_reblind`), the path `hasValidDleq` /
- *         `verifyProofsForReceive` take for v0/v1/v2 proofs.
+ *      `verifyProofsForReceive` take for v0/v1/v2 proofs.
  *    - Bls per-proof: pairing equality (`verifyUnblindedSignatureBls`).
  *    - Bls batch: single multi-pairing (`batchVerifyUnblindedSignatureBls`).
  *

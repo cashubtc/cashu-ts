@@ -105,9 +105,9 @@ export type OutputType =
        * Deterministic outputs based on a counter.
        *
        * @remarks
-       * Counter: 0 means “auto-assign from wallet’s CounterSource”. Any positive value is used as
-       * the exact starting counter, and the range is claimed from the CounterSource. Negative
-       * values are invalid.
+       * Counter: 0 means “auto-assign from wallet’s CounterSource”. Any positive value is used as the
+       * exact starting counter, and the range is claimed from the CounterSource. Negative values are
+       * invalid.
        */
       type: 'deterministic';
       counter: number;
