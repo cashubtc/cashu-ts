@@ -1,10 +1,11 @@
 import { type Client, Server, WebSocket } from 'mock-socket';
 import { vi, test, describe, expect, afterAll } from 'vitest';
 
-import { WSConnection, injectWebSocketImpl } from '../../src';
+import { WSConnection } from '../../src';
 import type { Logger } from '../../src';
+import { injectMockWebSocket } from '../_mock-websocket';
 
-injectWebSocketImpl(WebSocket);
+injectMockWebSocket(WebSocket);
 
 const fakeUrl = 'ws://localhost:3338/v1/ws';
 const server = new Server(fakeUrl, { mock: false });
@@ -22,7 +23,7 @@ function createLogger() {
 }
 
 afterAll(() => {
-  injectWebSocketImpl(WebSocket);
+  injectMockWebSocket(WebSocket);
 });
 
 async function waitForSubscription(
@@ -231,7 +232,7 @@ describe('WSConnection – close and lifecycle', () => {
       }
     }
 
-    injectWebSocketImpl(FlakyWebSocket);
+    injectMockWebSocket(FlakyWebSocket);
     let conn: WSConnection | undefined;
     try {
       conn = new WSConnection(fakeUrl);
@@ -239,7 +240,7 @@ describe('WSConnection – close and lifecycle', () => {
       await expect(conn.connect()).resolves.toBeUndefined();
     } finally {
       conn?.close();
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -257,7 +258,7 @@ describe('WSConnection – close and lifecycle', () => {
       }
     }
 
-    injectWebSocketImpl(FlakyWebSocket);
+    injectMockWebSocket(FlakyWebSocket);
     let conn: WSConnection | undefined;
     try {
       conn = new WSConnection(url);
@@ -273,7 +274,7 @@ describe('WSConnection – close and lifecycle', () => {
       await expect(conn.connect()).resolves.toBeUndefined();
     } finally {
       conn?.close();
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
       srv.close();
     }
   });
@@ -287,7 +288,7 @@ describe('WSConnection – close and lifecycle', () => {
       }
     }
 
-    injectWebSocketImpl(CountingWebSocket);
+    injectMockWebSocket(CountingWebSocket);
     let conn: WSConnection | undefined;
     try {
       conn = new WSConnection(fakeUrl);
@@ -298,7 +299,7 @@ describe('WSConnection – close and lifecycle', () => {
       expect(constructed).toBe(1);
     } finally {
       conn?.close();
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -317,13 +318,13 @@ describe('WSConnection – close and lifecycle', () => {
       send() {}
     }
 
-    injectWebSocketImpl(NeverOpenWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(NeverOpenWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
       await expect(conn.connect(20)).rejects.toThrow('WebSocket connect timeout after 20ms');
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -342,7 +343,7 @@ describe('WSConnection – close and lifecycle', () => {
       send() {}
     }
 
-    injectWebSocketImpl(NeverOpenWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(NeverOpenWebSocket as unknown as typeof WebSocket);
     vi.useFakeTimers();
     try {
       const conn = new WSConnection(fakeUrl);
@@ -352,7 +353,7 @@ describe('WSConnection – close and lifecycle', () => {
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -415,13 +416,13 @@ describe('WSConnection – close and lifecycle', () => {
       send() {}
     }
 
-    injectWebSocketImpl(ErrorBeforeOpenWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(ErrorBeforeOpenWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
       await expect(conn.connect()).rejects.toThrow('Failed to open WebSocket');
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -449,7 +450,7 @@ describe('WSConnection – close and lifecycle', () => {
       send() {}
     }
 
-    injectWebSocketImpl(CloseBeforeOpenWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(CloseBeforeOpenWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -457,7 +458,7 @@ describe('WSConnection – close and lifecycle', () => {
         'WebSocket closed before open (code 4003, rejected)',
       );
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -490,7 +491,7 @@ describe('WSConnection – close and lifecycle', () => {
       }
     }
 
-    injectWebSocketImpl(TimeoutWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(TimeoutWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -511,7 +512,7 @@ describe('WSConnection – close and lifecycle', () => {
       expect(replacementSocket.readyState).toBe(TimeoutWebSocket.OPEN);
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -1820,7 +1821,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(SendFailWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(SendFailWebSocket as unknown as typeof WebSocket);
 
     try {
       const logger = createLogger();
@@ -1837,7 +1838,7 @@ describe('WSConnection – listener management', () => {
         e: expect.objectContaining({ message: 'send boom' }),
       });
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -1867,7 +1868,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(SendFailWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(SendFailWebSocket as unknown as typeof WebSocket);
 
     try {
       const logger = createLogger();
@@ -1885,7 +1886,7 @@ describe('WSConnection – listener management', () => {
         e: expect.objectContaining({ message: 'unsubscribe send boom' }),
       });
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -1950,7 +1951,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(ControlledWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(ControlledWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -1993,7 +1994,7 @@ describe('WSConnection – listener management', () => {
       expect(payloads).not.toContain('stale');
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -2031,7 +2032,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(BurstWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(BurstWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -2058,7 +2059,7 @@ describe('WSConnection – listener management', () => {
 
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -2097,7 +2098,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(BurstWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(BurstWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -2128,7 +2129,7 @@ describe('WSConnection – listener management', () => {
       expect(rpcErrorCb).toHaveBeenCalledWith(expect.any(Error));
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -2164,7 +2165,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(SmallBurstWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(SmallBurstWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -2179,7 +2180,7 @@ describe('WSConnection – listener management', () => {
       expect(socket.readyState).toBe(SmallBurstWebSocket.OPEN);
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 
@@ -2215,7 +2216,7 @@ describe('WSConnection – listener management', () => {
       }
     }
 
-    injectWebSocketImpl(SmallBurstWebSocket as unknown as typeof WebSocket);
+    injectMockWebSocket(SmallBurstWebSocket as unknown as typeof WebSocket);
 
     try {
       const conn = new WSConnection(fakeUrl);
@@ -2243,7 +2244,7 @@ describe('WSConnection – listener management', () => {
       expect(socket.readyState).toBe(SmallBurstWebSocket.OPEN);
       conn.close();
     } finally {
-      injectWebSocketImpl(WebSocket);
+      injectMockWebSocket(WebSocket);
     }
   });
 });

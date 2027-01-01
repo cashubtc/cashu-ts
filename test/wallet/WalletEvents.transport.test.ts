@@ -1,9 +1,10 @@
 import { Server, WebSocket } from 'mock-socket';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { Amount, WSConnection, injectWebSocketImpl } from '../../src';
+import { Amount, WSConnection } from '../../src';
 import type { MintQuoteBolt11Response } from '../../src';
 import { WalletEvents } from '../../src/wallet/WalletEvents';
+import { injectMockWebSocket } from '../_mock-websocket';
 
 let server: Server;
 let conn: WSConnection;
@@ -32,7 +33,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   modes.length = 0;
   cancel = undefined;
-  injectWebSocketImpl(WebSocket);
+  injectMockWebSocket(WebSocket);
   server = new Server('ws://localhost:3991');
   conn = new WSConnection('ws://localhost:3991');
   server.on('connection', (socket) =>

@@ -12,7 +12,6 @@ import {
   MintInfo,
   MeltQuoteState,
   WSConnection,
-  injectWebSocketImpl,
   RateLimitError,
   Amount,
   CTSError,
@@ -31,6 +30,7 @@ import type {
 import { NULL_LOGGER } from '../../src/logger';
 import { setRequestLogger } from '../../src/transport/request';
 import { MAX_KEYSET_LIST, MAX_MINT_INFO_LIST } from '../../src/utils/limits';
+import { injectMockWebSocket } from '../_mock-websocket';
 import { MINTINFORESP } from '../consts';
 
 type ReqArgs = {
@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  injectWebSocketImpl(WebSocket);
+  injectMockWebSocket(WebSocket);
 });
 
 describe('Mint normalization', () => {
@@ -2241,7 +2241,7 @@ describe('Mint normalization', () => {
   });
 
   it('connectWebSocket builds the expected URL and disconnectWebSocket closes the connection', async () => {
-    injectWebSocketImpl(WebSocket);
+    injectMockWebSocket(WebSocket);
     const server = new Server(fakeWsUrl, { mock: false });
     const mint = new Mint('https://mint.example/cashu');
     let serverSocket!: Client;
@@ -2269,7 +2269,7 @@ describe('Mint normalization', () => {
   });
 
   it('connectWebSocket appends /v1/ws when mintUrl has no path suffix', async () => {
-    injectWebSocketImpl(WebSocket);
+    injectMockWebSocket(WebSocket);
     const wsUrl = 'ws://mint.example/v1/ws';
     const server = new Server(wsUrl, { mock: false });
     const mint = new Mint('http://mint.example');
@@ -2287,7 +2287,7 @@ describe('Mint normalization', () => {
   });
 
   it('connectWebSocket resets the connection when ensureConnection fails', async () => {
-    injectWebSocketImpl(WebSocket);
+    injectMockWebSocket(WebSocket);
     const ensureSpy = vi
       .spyOn(WSConnection.prototype, 'ensureConnection')
       .mockRejectedValue(new Error('boom'));
