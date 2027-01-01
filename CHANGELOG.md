@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.15.1](https://github.com/cashubtc/cashu-ts/compare/v4.15.0...v4.15.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **mint:** reject a proof state entry outside NUT-07 ([#1782](https://github.com/cashubtc/cashu-ts/issues/1782)) ([015189e](https://github.com/cashubtc/cashu-ts/commit/015189e1b59ce62c2f55d49b6290586b0f06319c))
+* **transport:** allow reconnect after a WebSocket constructor throws ([#1775](https://github.com/cashubtc/cashu-ts/issues/1775)) ([38c4ca7](https://github.com/cashubtc/cashu-ts/commit/38c4ca77872c67edc7ebc7ea0c3b431aa17a9cdb))
+* **wallet:** keep a close-match selection covering the target after a swap ([#1796](https://github.com/cashubtc/cashu-ts/issues/1796)) ([fdfe2d4](https://github.com/cashubtc/cashu-ts/commit/fdfe2d4b880c7808e7ed354c1bee20098f49a75d))
+
 ## [4.15.0](https://github.com/cashubtc/cashu-ts/compare/v4.14.1...v4.15.0) (2026-12-19)
 
 
