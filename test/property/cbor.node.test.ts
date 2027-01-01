@@ -317,16 +317,16 @@ function damaged(bytes: Uint8Array): fc.Arbitrary<Uint8Array> {
 }
 
 describe('CBOR decoding', () => {
-  it('every well-formed encoding of an item decodes to that item', () => {
-    fc.assert(
+  it('every well-formed encoding of an item decodes to that item', async () => {
+    await fc.assert(
       fc.property(item, (i) => {
         expect(decodeCBOR(Uint8Array.from(bytesOf(i)))).toEqual(valueOf(i));
       }),
     );
   });
 
-  it('a well-formed encoding cut short is rejected', () => {
-    fc.assert(
+  it('a well-formed encoding cut short is rejected', async () => {
+    await fc.assert(
       fc.property(
         encoded.chain((bytes) =>
           fc.tuple(fc.constant(bytes), fc.integer({ min: 0, max: bytes.length - 1 })),
@@ -338,24 +338,24 @@ describe('CBOR decoding', () => {
     );
   });
 
-  it('a well-formed encoding followed by another byte is rejected', () => {
-    fc.assert(
+  it('a well-formed encoding followed by another byte is rejected', async () => {
+    await fc.assert(
       fc.property(encoded, fc.integer({ min: 0, max: 255 }), (bytes, byte) => {
         expect(() => decodeCBOR(Uint8Array.from([...bytes, byte]))).toThrow(CTSError);
       }),
     );
   });
 
-  it('an item with a malformed or invalid part is rejected', () => {
-    fc.assert(
+  it('an item with a malformed or invalid part is rejected', async () => {
+    await fc.assert(
       fc.property(broken, (bytes) => {
         expect(() => decodeCBOR(Uint8Array.from(bytes))).toThrow(CTSError);
       }),
     );
   });
 
-  it('damaged and arbitrary bytes decode or are rejected with a library error', () => {
-    fc.assert(
+  it('damaged and arbitrary bytes decode or are rejected with a library error', async () => {
+    await fc.assert(
       fc.property(fc.oneof(encoded.chain(damaged), fc.uint8Array({ maxLength: 32 })), (bytes) => {
         expectValidOrRejected(
           () => decodeCBOR(bytes),

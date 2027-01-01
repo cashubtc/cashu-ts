@@ -84,8 +84,8 @@ describe('LockBuilder', () => {
   ];
 
   for (const [field, build] of fields) {
-    it(`mutating the returned ${field} does not change a later toOptions`, () => {
-      fc.assert(
+    it(`mutating the returned ${field} does not change a later toOptions`, async () => {
+      await fc.assert(
         fc.property(lockRecipe, (r) => {
           const b = build(r);
           const first = b.toOptions();
@@ -97,8 +97,8 @@ describe('LockBuilder', () => {
     });
   }
 
-  it('mutating setter arguments after the call does not change toOptions', () => {
-    fc.assert(
+  it('mutating setter arguments after the call does not change toOptions', async () => {
+    await fc.assert(
       fc.property(lockRecipe, fc.boolean(), (generated, nutroot) => {
         const r = structuredClone(generated);
         const b = nutroot ? nutrootBuilder(r) : p2pkBuilder(r);
@@ -109,8 +109,8 @@ describe('LockBuilder', () => {
     );
   });
 
-  it('mutating a lock after fromOptions does not change the builder', () => {
-    fc.assert(
+  it('mutating a lock after fromOptions does not change the builder', async () => {
+    await fc.assert(
       fc.property(lockRecipe, fc.boolean(), (r, nutroot) => {
         const lock = (nutroot ? nutrootBuilder(r) : p2pkBuilder(r)).toOptions();
         const b = LockBuilder.fromOptions(lock);
@@ -123,8 +123,8 @@ describe('LockBuilder', () => {
 });
 
 describe('PaymentRequest', () => {
-  it('mutating the output of toRawRequest does not change the request', () => {
-    fc.assert(
+  it('mutating the output of toRawRequest does not change the request', async () => {
+    await fc.assert(
       fc.property(creqAOptions, (o) => {
         const request = new PaymentRequest(structuredClone(o));
         const expected = request.toEncodedCreqA();
@@ -171,8 +171,8 @@ describe('PaymentRequest', () => {
   ];
 
   for (const field of fields) {
-    it(`mutating the built ${field} does not change a later build`, () => {
-      fc.assert(
+    it(`mutating the built ${field} does not change a later build`, async () => {
+      await fc.assert(
         fc.property(requestRecipe, (generated) => {
           const b = requestBuilder(structuredClone(generated));
           const first = b.build();
@@ -184,8 +184,8 @@ describe('PaymentRequest', () => {
     });
   }
 
-  it('mutating a transport after addTransport does not change the built request', () => {
-    fc.assert(
+  it('mutating a transport after addTransport does not change the built request', async () => {
+    await fc.assert(
       fc.property(requestRecipe, (generated) => {
         const r = structuredClone(generated);
         const b = requestBuilder(r);
@@ -196,8 +196,8 @@ describe('PaymentRequest', () => {
     );
   });
 
-  it('mutating the mint list after addMint does not change the built request', () => {
-    fc.assert(
+  it('mutating the mint list after addMint does not change the built request', async () => {
+    await fc.assert(
       fc.property(requestRecipe, (generated) => {
         const r = structuredClone(generated);
         const b = requestBuilder(r);
@@ -230,22 +230,22 @@ describe('seed derivation', () => {
     expect(derive(c)).toEqual(createSecretAndBlindingFactorDeriver(pristine, id)(c));
   }
 
-  it('a legacy-keyset deriver ignores later writes to its seed and outputs', () => {
-    fc.assert(
+  it('a legacy-keyset deriver ignores later writes to its seed and outputs', async () => {
+    await fc.assert(
       fc.property(seed, legacyIds, counter, (s, id, c) => expectDeriverIgnoresSeedWrites(s, id, c)),
       { numRuns: runs(8) },
     );
   });
 
-  it('an HMAC-keyset deriver ignores later writes to its seed and outputs', () => {
-    fc.assert(
+  it('an HMAC-keyset deriver ignores later writes to its seed and outputs', async () => {
+    await fc.assert(
       fc.property(seed, hmacIds, counter, (s, id, c) => expectDeriverIgnoresSeedWrites(s, id, c)),
       { numRuns: runs(15) },
     );
   });
 
-  it('a keypair deriver ignores later writes to its seed', () => {
-    fc.assert(
+  it('a keypair deriver ignores later writes to its seed', async () => {
+    await fc.assert(
       fc.property(seed, counter, fc.constantFrom('P2PK', 'QuoteLock'), (pristine, c, purpose) => {
         const s = pristine.slice();
         const derive = createBip32KeyPairDeriver(s, purpose);

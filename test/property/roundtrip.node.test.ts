@@ -46,8 +46,8 @@ function bySecret(proofs: Proof[]): Proof[] {
 }
 
 describe('token round trip', () => {
-  it('decoding an encoded token returns the same token', () => {
-    fc.assert(
+  it('decoding an encoded token returns the same token', async () => {
+    await fc.assert(
       fc.property(token, ({ token, keysetIds }) => {
         const decoded = getDecodedToken(getEncodedToken(token), keysetIds);
         expect({ ...decoded, proofs: bySecret(decoded.proofs) }).toEqual(asTransported(token));
@@ -55,8 +55,8 @@ describe('token round trip', () => {
     );
   });
 
-  it('decoding a binary token returns the same token', () => {
-    fc.assert(
+  it('decoding a binary token returns the same token', async () => {
+    await fc.assert(
       fc.property(token, ({ token, keysetIds }) => {
         const decoded = getDecodedTokenBinary(getEncodedTokenBinary(token), keysetIds);
         expect({ ...decoded, proofs: bySecret(decoded.proofs) }).toEqual(asTransported(token));
@@ -66,8 +66,8 @@ describe('token round trip', () => {
 });
 
 describe('payment request round trip', () => {
-  it('decoding an encoded creqA request returns the same request', () => {
-    fc.assert(
+  it('decoding an encoded creqA request returns the same request', async () => {
+    await fc.assert(
       fc.property(creqAOptions, (options) => {
         const request = new PaymentRequest(options);
         expect(PaymentRequest.fromEncodedRequest(request.toEncodedCreqA())).toEqual(request);
@@ -75,8 +75,8 @@ describe('payment request round trip', () => {
     );
   });
 
-  it('decoding an encoded creqA request reads an empty supported-method list as absent', () => {
-    fc.assert(
+  it('decoding an encoded creqA request reads an empty supported-method list as absent', async () => {
+    await fc.assert(
       fc.property(creqAOptions, (options) => {
         const request = new PaymentRequest({ ...options, supportedMethods: [] });
         expect(PaymentRequest.fromEncodedRequest(request.toEncodedCreqA())).toEqual(request);
@@ -84,8 +84,8 @@ describe('payment request round trip', () => {
     );
   });
 
-  it('decoding an encoded creqB request returns the same request', () => {
-    fc.assert(
+  it('decoding an encoded creqB request returns the same request', async () => {
+    await fc.assert(
       fc.property(creqBOptions, (options) => {
         const request = new PaymentRequest(options);
         expect(PaymentRequest.fromEncodedRequest(encodeCreqBOrSkip(request))).toEqual(request);
@@ -106,8 +106,8 @@ const proofs = fc.uniqueArray(proof(hex(7).map((h) => '00' + h)), {
 const mintPubkey = fc.record({ mintPubkey: hex(33) }, { requiredKeys: [] });
 
 describe('preview round trip', () => {
-  it('deserializing a serialized melt preview returns the same preview', () => {
-    fc.assert(
+  it('deserializing a serialized melt preview returns the same preview', async () => {
+    await fc.assert(
       fc.property(
         text,
         fc.record(
@@ -134,8 +134,8 @@ describe('preview round trip', () => {
     );
   });
 
-  it('deserializing a serialized swap preview returns the same preview', () => {
-    fc.assert(
+  it('deserializing a serialized swap preview returns the same preview', async () => {
+    await fc.assert(
       fc.property(
         fc.record({ amount, fees: amount, inputs: proofs, send: output, keep: output }),
         mintPubkey,

@@ -117,8 +117,8 @@ describe.each([
   ['selectProofsRGLI', selectProofsRGLI],
   ['selectProofsRotating', selectProofsRotating],
 ] as Array<[string, SelectProofs]>)('%s', (_name, select) => {
-  it('keep and send together are exactly the input proofs', () => {
-    fc.assert(
+  it('keep and send together are exactly the input proofs', async () => {
+    await fc.assert(
       fc.property(scenario, (s) => {
         const { keep, send } = select(
           s.proofs,
@@ -132,8 +132,8 @@ describe.each([
     );
   });
 
-  it('a non-empty send pays the target, exactly when asked to', () => {
-    fc.assert(
+  it('a non-empty send pays the target, exactly when asked to', async () => {
+    await fc.assert(
       fc.property(scenario, (s) => {
         const { send } = select(
           s.proofs,
@@ -151,8 +151,8 @@ describe.each([
   });
 
   // Exact match is a randomized search that may return nothing, so only a close match must cover.
-  it('a close match is found whenever some subset of the pool covers the target', () => {
-    fc.assert(
+  it('a close match is found whenever some subset of the pool covers the target', async () => {
+    await fc.assert(
       fc.property(closeMatch, (s) => {
         fc.pre(s.target > 0 && subsetExists(s.proofs, s.keysets, s));
         const { send } = select(
@@ -168,8 +168,8 @@ describe.each([
   });
 
   // Too large a pool to enumerate subsets: every proof worth more than its fee is the widest cover.
-  it('a close match covers the target in a pool dominated by one denomination', () => {
-    fc.assert(
+  it('a close match covers the target in a pool dominated by one denomination', async () => {
+    await fc.assert(
       fc.property(skewed, (s) => {
         const [keyset] = s.keysets;
         const proofs: Proof[] = s.amounts.map((a, i) => ({
@@ -231,8 +231,8 @@ describe('Wallet.sendOffline', () => {
     }
   }
 
-  it('keep and send together are exactly the input proofs', () => {
-    fc.assert(
+  it('keep and send together are exactly the input proofs', async () => {
+    await fc.assert(
       fc.property(offline, (s) => {
         const { keep, send } = sendOffline(s, false);
         expect(secretsOf([...keep, ...send])).toEqual(secretsOf(s.proofs));
@@ -240,8 +240,8 @@ describe('Wallet.sendOffline', () => {
     );
   });
 
-  it('keep and send together are exactly the input proofs when a DLEQ is required', () => {
-    fc.assert(
+  it('keep and send together are exactly the input proofs when a DLEQ is required', async () => {
+    await fc.assert(
       fc.property(offline, (s) => {
         const { keep, send } = sendOffline(s, true);
         expect(secretsOf([...keep, ...send])).toEqual(secretsOf(s.proofs));
@@ -249,8 +249,8 @@ describe('Wallet.sendOffline', () => {
     );
   });
 
-  it('the send pays the amount, plus fees when asked to', () => {
-    fc.assert(
+  it('the send pays the amount, plus fees when asked to', async () => {
+    await fc.assert(
       fc.property(offline, fc.boolean(), (s, requireDleq) => {
         const { send } = sendOffline(s, requireDleq);
         const spec = [{ id: DUMMY_TEST_KEYSET.id, fee: s.fee, active: true }];
