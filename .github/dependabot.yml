@@ -22,12 +22,12 @@ updates:
       default-days: 7
       semver-major-days: 14
     ignore:
-      # 1.6.28 raised its typescript peer to >=6 in a patch release, which
-      # cannot install here (vitest-dev/eslint-plugin-vitest#985)
+      # 1.6.28 onwards needs typescript >=6, which cannot install here
+      # (vitest-dev/eslint-plugin-vitest#985). Drop this on the TypeScript 6 move.
       - dependency-name: '@vitest/eslint-plugin'
-        versions: ['1.6.28']
-    # A dependency joins the FIRST group it matches, so order matters here:
-    # the families come before the dependency-type catch-all.
+        versions: ['>=1.6.28']
+    # A dependency joins the group with the most specific matching pattern, and
+    # a group without patterns outranks a wildcard. Hence '*' on the catch-all.
     groups:
       # @noble/* and @scure/* pin each other exactly, so they move as one PR
       noble-scure:
@@ -38,7 +38,7 @@ updates:
         patterns: ['prettier', 'prettier-plugin-*']
       # The eslint family pins itself through peer ranges (@eslint/js 10 will
       # not install against eslint 9), and a bump here means new rules firing.
-      # Before the vitest group so @vitest/eslint-plugin lands with eslint.
+      # @vitest/eslint-plugin is named in full so it outranks '@vitest/*'.
       eslint:
         patterns:
           - 'eslint'
@@ -59,6 +59,7 @@ updates:
       # Everything else dev, minor and patch only, so dev majors arrive alone
       dev-tooling:
         dependency-type: development
+        patterns: ['*']
         update-types: ['minor', 'patch']
 
   # Keeps action pins in .github/workflows current (Node-runtime deprecations,
