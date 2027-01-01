@@ -95,10 +95,12 @@ export function assertSpendableVersion(keysetId: string, logger?: Logger): void 
   );
 }
 
+function isHexKeysetId(keysetId: string): boolean {
+  return (keysetId.length === 16 || keysetId.length === 66) && isValidHex(keysetId);
+}
+
 function hasVersionByte(keysetId: string, ...versions: string[]): boolean {
-  if (keysetId.length !== 16 && keysetId.length !== 66) return false;
-  if (!isValidHex(keysetId)) return false;
-  return versions.some((v) => keysetId.startsWith(v));
+  return isHexKeysetId(keysetId) && versions.some((v) => keysetId.startsWith(v));
 }
 
 /**
@@ -164,6 +166,10 @@ export function secpHashToCurveForKeyset(
  */
 function assertSecpKeysetId(fn: string, keysetId: unknown): asserts keysetId is string {
   if (typeof keysetId !== 'string') throw new CTSError(`${fn}: keyset id required`);
+  // Any other string would select the pre-v3 rule, whatever version it was meant to name.
+  if (!isLegacyKeysetId(keysetId) && !isHexKeysetId(keysetId)) {
+    throw new CTSError(`${fn}: invalid keyset id`);
+  }
   assertSpendableVersion(keysetId);
   if (isBlsKeyset(keysetId)) throw new CTSError(`${fn}: not a secp256k1 keyset`);
 }
@@ -172,7 +178,7 @@ function assertSecpKeysetId(fn: string, keysetId: unknown): asserts keysetId is 
  * `Y = hash_to_curve(secret)` on secp256k1, by the rule of the secret's keyset.
  *
  * @param secret The proof secret string as UTF-8 bytes.
- * @throws {@link CTSError} If the keyset id is missing or its version is not supported.
+ * @throws {@link CTSError} If the keyset id is missing, malformed or of an unsupported version.
  */
 export function hashToCurve(secret: Uint8Array, keysetId: string): WeierstrassPoint<bigint> {
   assertSecpKeysetId('hashToCurve', keysetId);

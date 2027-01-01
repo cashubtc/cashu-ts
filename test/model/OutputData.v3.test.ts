@@ -497,6 +497,9 @@ describe('NUT-00 BDHKE round-trip vector', () => {
     const oldBlind = blindMessage as unknown as (s: Uint8Array, r: bigint) => unknown;
     expect(() => oldBlind(utf8, 3n)).toThrow(/keyset id required/);
     expect(() => hashToCurve(utf8, '03' + '11'.repeat(32))).toThrow(/Upgrade/);
+    // A malformed id would otherwise hash by the pre-v3 rule.
+    expect(() => hashToCurve(utf8, '')).toThrow(/invalid keyset id/);
+    expect(() => blindMessage(utf8, V.keysetId.slice(0, 64))).toThrow(/invalid keyset id/);
     expect(() => blindMessage(new TextEncoder().encode('text'), V.keysetId)).toThrow(CTSError);
     expect(() => createRandomRawBlindedMessage(V.keysetId)).toThrow(CTSError);
   });

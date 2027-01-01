@@ -1720,7 +1720,9 @@ describe('WalletEvents', () => {
     });
 
     it('drops incoming payload silently when buffer full and no onDrop provided', async () => {
-      const proofs: Proof[] = [{ amount: Amount.from(1), id: 'd', secret: 's', C: 'c' }];
+      const proofs: Proof[] = [
+        { amount: Amount.from(1), id: '009a1f293253e41e', secret: 's', C: 'c' },
+      ];
       const ac = new AbortController();
       const iter = events.proofStatesStream(proofs, {
         maxBuffer: 1,
