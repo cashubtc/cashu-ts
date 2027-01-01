@@ -962,6 +962,29 @@ describe('incomplete DLEQ proofs', () => {
     expect(decoded.proofs[0].dleq).toBeUndefined();
   });
 
+  test('decode refuses an incomplete DLEQ on a v3 keyset', () => {
+    const v3Id = '02' + '5a'.repeat(32);
+    const proof = { a: 1n, s: SECRET, c: hexToBytes(C), d: { e: hexToBytes(E), s: hexToBytes(S) } };
+    const v4 =
+      'cashuB' +
+      encodeUint8ToBase64Url(
+        encodeCBOR({ m: MINT, u: 'sat', t: [{ i: hexToBytes(v3Id), p: [proof] }] }),
+      );
+    expect(() => utils.getDecodedToken(v4, [v3Id])).toThrow(/incomplete DLEQ/);
+    const v3Json =
+      'cashuA' +
+      encodeJsonToBase64Url({
+        token: [
+          {
+            mint: MINT,
+            proofs: [{ amount: 1, id: v3Id, secret: SECRET, C, dleq: { e: E, s: S } }],
+          },
+        ],
+        unit: 'sat',
+      });
+    expect(() => utils.getDecodedToken(v3Json, [v3Id])).toThrow(/incomplete DLEQ/);
+  });
+
   test('v4 decode keeps a complete DLEQ', () => {
     const encoded = utils.getEncodedToken({
       mint: MINT,

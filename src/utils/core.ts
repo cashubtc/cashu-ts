@@ -426,6 +426,13 @@ function isCompleteDleq(d: V4DLEQTemplate | undefined): d is V4DLEQTemplate {
   return d != undefined && d.e != undefined && d.s != undefined && d.r != undefined;
 }
 
+// NUT-00: a v3 token DLEQ without all of e, s and r fails verification.
+function assertNotV3Dleq(keysetId: string): void {
+  if (isNutrootKeyset(keysetId)) {
+    throw new CTSError('Invalid token: incomplete DLEQ on a v3 proof');
+  }
+}
+
 /**
  * Reads one cashuA proof, checking the type of each field it keeps.
  */
@@ -434,9 +441,13 @@ function readCashuAProof(raw: unknown): Proof {
     throw new CTSError('Invalid token');
   }
   const { dleq, witness, p2pk_e, spend_info, ...rest } = dropNullProofFields(raw);
+  const id = templateText(rest.id, 'keyset id');
+  const completeDleq =
+    isRecord(dleq) && [dleq.e, dleq.s, dleq.r].every((v) => typeof v === 'string' && v.length > 0);
+  if (dleq != undefined && !completeDleq) assertNotV3Dleq(id);
   return {
     ...rest,
-    id: templateText(rest.id, 'keyset id'),
+    id,
     secret: templateText(rest.secret, 'secret'),
     C: templateText(rest.C, 'proof C'),
     amount: Amount.from(rest.amount as AmountLike),
@@ -444,10 +455,9 @@ function readCashuAProof(raw: unknown): Proof {
     ...(p2pk_e ? { p2pk_e: templateText(p2pk_e, 'p2pk_e') } : {}),
     ...(spend_info !== undefined && { spend_info: readCashuASpendInfo(spend_info) }),
     // An incomplete or malformed DLEQ is useless and leaky, so it does not travel.
-    ...(isRecord(dleq) &&
-      [dleq.e, dleq.s, dleq.r].every((v) => typeof v === 'string' && v.length > 0) && {
-        dleq: { e: dleq.e as string, s: dleq.s as string, r: dleq.r as string },
-      }),
+    ...(completeDleq && {
+      dleq: { e: dleq.e as string, s: dleq.s as string, r: dleq.r as string },
+    }),
   };
 }
 
@@ -506,6 +516,7 @@ function fromV4CborTemplate(template: TokenV4Template): Token {
       const secret = templateText(p.s, 'secret');
       // NUT-00 carries the witness as serialized JSON text.
       const witness = p.w ? templateText(p.w, 'witness') : undefined;
+      if (p.d != undefined && !isCompleteDleq(p.d)) assertNotV3Dleq(id);
       proofs.push({
         secret,
         C: templateHex(p.c, 'proof C'),
