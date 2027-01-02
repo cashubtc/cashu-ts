@@ -30,6 +30,11 @@ export type MintQuoteBaseRequest = {
    * Optional. Public key to lock the quote to (NUT-20).
    */
   pubkey?: string;
+  /**
+   * Optional. Requested quote lifetime in seconds from quote creation. A mint that predates the
+   * field ignores it, so read the returned `expiry`.
+   */
+  expiry_seconds?: number;
 };
 
 /**

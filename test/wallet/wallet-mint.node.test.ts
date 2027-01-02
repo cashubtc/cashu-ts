@@ -3053,6 +3053,151 @@ describe('generic mint/melt methods', () => {
     });
   });
 
+  describe('requested mint quote expiry', () => {
+    const pk = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    const withMaxExpiry = (max: unknown) => ({
+      ...mintInfoResp,
+      nuts: {
+        ...mintInfoResp.nuts,
+        4: {
+          disabled: false,
+          methods: mintInfoResp.nuts['4'].methods.map((m: object) => ({
+            ...m,
+            options: { max_expiry_seconds: max },
+          })),
+        },
+      },
+    });
+    // Answers quote requests on every method, recording each body the mint receives.
+    function quoteServer(expiry: number | null) {
+      const bodies: Array<Record<string, unknown>> = [];
+      server.use(
+        http.post(mintUrl + '/v1/mint/quote/:method', async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          bodies.push(body);
+          return HttpResponse.json({
+            quote: 'q1',
+            request: 'lnbc10u1pfake', // HRP encodes 1,000 sat
+            unit: 'sat',
+            amount: body.amount ?? null,
+            pubkey: body.pubkey,
+            amount_paid: 0,
+            amount_issued: 0,
+            state: MintQuoteState.UNPAID,
+            expiry,
+          });
+        }),
+      );
+      return bodies;
+    }
+
+    test('sends expiry_seconds on each method and returns the quote expiry', async () => {
+      const bodies = quoteServer(1_700_000_600);
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+
+      const b11 = await wallet.createMintQuoteBolt11(1000, pk, { expirySeconds: 600 });
+      const b12 = await wallet.createMintQuoteBolt12(pk, { expirySeconds: 600 });
+      const onchain = await wallet.createMintQuoteOnchain(pk, { expirySeconds: 600 });
+      const generic = await wallet.createMintQuote('bolt11', {
+        amount: 1000n,
+        pubkey: pk,
+        expiry_seconds: 600,
+      });
+
+      expect(bodies.map((b) => b.expiry_seconds)).toEqual([600, 600, 600, 600]);
+      for (const quote of [b11, b12, onchain, generic]) {
+        expect(quote.expiry).toBe(1_700_000_600);
+      }
+    });
+
+    test('leaves expiry_seconds out when none is requested', async () => {
+      const bodies = quoteServer(null);
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+
+      const quote = await wallet.createMintQuoteOnchain(pk);
+
+      expect(quote.expiry).toBeNull();
+      expect(bodies).toHaveLength(1);
+      expect('expiry_seconds' in bodies[0]).toBe(false);
+    });
+
+    test.each([0, -60, 1.5, '600', null, Number.MAX_SAFE_INTEGER + 1])(
+      'refuses expirySeconds %s before any request',
+      async (bad) => {
+        const bodies = quoteServer(1_700_000_600);
+        const wallet = new Wallet(mint, { unit });
+        await wallet.loadMint();
+        const expirySeconds = bad as number;
+
+        await expect(wallet.createMintQuoteBolt11(1000, pk, { expirySeconds })).rejects.toThrow(
+          'expirySeconds must be a positive integer',
+        );
+        await expect(wallet.createMintQuoteBolt12(pk, { expirySeconds })).rejects.toThrow(
+          'expirySeconds must be a positive integer',
+        );
+        await expect(wallet.createMintQuoteOnchain(pk, { expirySeconds })).rejects.toThrow(
+          'expirySeconds must be a positive integer',
+        );
+        await expect(
+          wallet.createMintQuote('bolt11', { amount: 1000n, expiry_seconds: bad }),
+        ).rejects.toThrow('expirySeconds must be a positive integer');
+        expect(bodies).toHaveLength(0);
+      },
+    );
+
+    test('refuses a lifetime above the advertised maximum, and accepts the maximum', async () => {
+      server.use(http.get(mintUrl + '/v1/info', () => HttpResponse.json(withMaxExpiry(3600))));
+      const bodies = quoteServer(1_700_003_600);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+
+      await expect(wallet.createMintQuoteBolt11(1000, pk, { expirySeconds: 3601 })).rejects.toThrow(
+        'expirySeconds exceeds the maximum the mint accepts',
+      );
+      await expect(wallet.createMintQuoteBolt12(pk, { expirySeconds: 3601 })).rejects.toThrow(
+        'expirySeconds exceeds the maximum the mint accepts',
+      );
+      await expect(wallet.createMintQuoteOnchain(pk, { expirySeconds: 3601 })).rejects.toThrow(
+        'expirySeconds exceeds the maximum the mint accepts',
+      );
+      expect(bodies).toHaveLength(0);
+
+      await wallet.createMintQuoteBolt11(1000, pk, { expirySeconds: 3600 });
+      expect(bodies).toHaveLength(1);
+    });
+
+    test('sends anyway when the advertised maximum is unusable', async () => {
+      server.use(http.get(mintUrl + '/v1/info', () => HttpResponse.json(withMaxExpiry('3600'))));
+      const bodies = quoteServer(1_700_086_400);
+      const wallet = new Wallet(mintUrl, { unit });
+      await wallet.loadMint();
+
+      await wallet.createMintQuoteBolt12(pk, { expirySeconds: 86_400 });
+
+      expect(bodies[0].expiry_seconds).toBe(86_400);
+    });
+
+    test.each([null, 0])(
+      'fails when a lifetime was requested and the mint returns expiry %s',
+      async (expiry) => {
+        quoteServer(expiry);
+        const wallet = new Wallet(mint, { unit });
+        await wallet.loadMint();
+
+        await expect(wallet.createMintQuoteBolt12(pk, { expirySeconds: 600 })).rejects.toThrow(
+          'Mint returned a mint quote with no expiry',
+        );
+        await expect(wallet.createMintQuoteOnchain(pk, { expirySeconds: 600 })).rejects.toThrow(
+          'Mint returned a mint quote with no expiry',
+        );
+        // Without a request, no expiry is a valid answer.
+        await expect(wallet.createMintQuoteOnchain(pk)).resolves.toMatchObject({ quote: 'q1' });
+      },
+    );
+  });
+
   describe('invalid method validation', () => {
     test('rejects invalid method strings', async () => {
       const wallet = new Wallet(mint, { unit });

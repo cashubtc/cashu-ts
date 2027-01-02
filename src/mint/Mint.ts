@@ -318,6 +318,12 @@ class Mint {
     if (typeof payload.pubkey === 'string') {
       this.assertLockedTo(quote, payload.pubkey);
     }
+    // A zero or null expiry is no expiry: the mint ignored the requested lifetime.
+    failIf(
+      payload.expiry_seconds != null && !quote.expiry,
+      'Mint returned a mint quote with no expiry',
+      this._logger,
+    );
     return quote;
   }
 
