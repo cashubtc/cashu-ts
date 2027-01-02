@@ -289,6 +289,7 @@ export {
 } from './utils/core';
 export { normalizeMintQuoteUpdate } from './utils/normalizeNumbers';
 export * from './utils/verifyProofs';
+export { FountainDecoder, FountainEncoder } from './utils/fountain';
 export { JSONInt, type JSONIntApi } from './utils/JSONInt';
 // Public byte conversion is intentionally limited to strict hex codecs.
 export { bytesToHex, hexToBytes } from './utils/hex';
