@@ -48,7 +48,7 @@ export async function proofsFromRestoreResponse(
     if (signature.amount.isZero()) return;
     signed.push({ data, signature });
   });
-  // Unblinding pairing-verifies each v3 signature, so it yields like the rest of the scan. A
+  // Unblinding verifies each signature (DLEQ, or pairing on v4), so it yields like the rest of the scan. A
   // restore replays signatures the mint already holds, so an abort here loses nothing.
   const proofs = await mapInChunks(
     signed,

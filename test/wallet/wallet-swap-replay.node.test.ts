@@ -1,4 +1,3 @@
-import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import {
@@ -20,8 +19,8 @@ import {
   type SwapPreview,
 } from '../../src';
 import { computeMessageDigest, schnorrSignDigest } from '../../src/crypto/core';
-import { hashToCurveBls } from '../../src/crypto/curve_bls';
-import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
+import { getPubKeyFromPrivKey, pointFromHex } from '../../src/crypto/curve_secp';
+import { hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import {
   buildP2PKSigAllMessageV0,
   createP2PKsecret,
@@ -46,8 +45,8 @@ const mintInfo = {
     '11': { supported: true },
   },
 };
-const blsKeys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
-const v3Id = deriveKeysetId(blsKeys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
+const v3Keys = { '1': pub(5) };
+const v3Id = deriveKeysetId(v3Keys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
 const legacyKeys = { '1': pub(5) };
 const legacyId = deriveKeysetId(legacyKeys, { versionByte: 0 });
 
@@ -72,7 +71,7 @@ function walletCapturingSwaps(activeKeysetId: string) {
         input_fee_ppk: 0,
         keys: legacyKeys,
       },
-      { id: v3Id, unit: 'sat', active: activeKeysetId === v3Id, input_fee_ppk: 0, keys: blsKeys },
+      { id: v3Id, unit: 'sat', active: activeKeysetId === v3Id, input_fee_ppk: 0, keys: v3Keys },
     ],
   });
   return { wallet, bodies };
@@ -82,7 +81,7 @@ const v3Proof = (secret: string, spend_info: Proof['spend_info']): Proof => ({
   id: v3Id,
   amount: Amount.from(1),
   secret,
-  C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(5n).toHex(true),
+  C: pointFromHex(hashToCurveHexForKeyset(secret, v3Id)).multiply(5n).toHex(true),
   spend_info,
 });
 const bearer = (n: number) => v3Proof(pub(n), { k: priv(n) });

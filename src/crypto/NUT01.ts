@@ -8,15 +8,24 @@ import { deriveKeysetId } from '../utils';
 
 import { type UnblindedSignature } from './core';
 import {
+  assertNutrootSecret,
   BLS_FR_ORDER,
   createRandomBlsSecretKey,
   getG2PubKeyFromPrivKey,
   hashToCurveBls,
 } from './curve_bls';
-import { createRandomSecretKey, getPubKeyFromPrivKey, hashToCurve } from './curve_secp';
-import { isBlsKeyset } from './curves';
+import { createRandomSecretKey, getPubKeyFromPrivKey } from './curve_secp';
+import {
+  assertSpendableVersion,
+  isBlsKeyset,
+  isNutrootKeyset,
+  MAX_SUPPORTED_KEYSET_VERSION_BYTE,
+  secpHashToCurveForKeyset,
+} from './curves';
 
 const DERIVATION_PATH = "m/0'/0'/0'";
+// Above the 65 amount counters, so v3 keys share no path with another version's.
+const V3_KEY_BRANCH = 102;
 
 export type RawMintKeys = { [k: string]: Uint8Array };
 
@@ -80,6 +89,9 @@ export function createNewMintKeys(
     throw new CTSError('createNewMintKeys: pow2height must be an integer in [0, 64]');
   }
   const { expiry, input_fee_ppk, unit = 'sat', versionByte = 1 } = options || {};
+  if (versionByte > MAX_SUPPORTED_KEYSET_VERSION_BYTE) {
+    throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
+  }
   let counter = 0n;
   const pubKeys: RawMintKeys = {};
   const privKeys: RawMintKeys = {};
@@ -90,7 +102,7 @@ export function createNewMintKeys(
   while (counter < pow2height) {
     const index: string = (2n ** counter).toString();
     if (masterKey) {
-      if (versionByte === 2) {
+      if (versionByte === 3) {
         for (let attempt = 0; attempt < 1 << 16; attempt++) {
           const path = `${DERIVATION_PATH}/${counter}'/${attempt}'`;
           const k = masterKey.derive(path).privateKey;
@@ -102,21 +114,25 @@ export function createNewMintKeys(
           break;
         }
         /* v8 ignore next -- unreachable short of 2^16 consecutive rejections */
-        if (!privKeys[index]) throw new CTSError(`Could not derive v3 private key for ${index}`);
+        if (!privKeys[index]) throw new CTSError(`Could not derive v4 private key for ${index}`);
       } else {
         // v1/v2 keep the original unhardened path for back-compat with existing fixtures.
         // TODO v5: Harden the v1/v2 path and update TEST_PRIV_KEY_PUBS.
-        const path = `${DERIVATION_PATH}/${counter}`;
+        // v3 has a hardened branch of its own, clear of the amount counters the others use.
+        const path =
+          versionByte === 2
+            ? `${DERIVATION_PATH}/${V3_KEY_BRANCH}'/${counter}'`
+            : `${DERIVATION_PATH}/${counter}`;
         const k = masterKey.derive(path).privateKey;
         if (!k) throw new CTSError(`Could not derive Private key from: ${path}`);
         privKeys[index] = k;
       }
     } else {
-      privKeys[index] = versionByte === 2 ? createRandomBlsSecretKey() : createRandomSecretKey();
+      privKeys[index] = versionByte === 3 ? createRandomBlsSecretKey() : createRandomSecretKey();
     }
 
     pubKeys[index] =
-      versionByte === 2
+      versionByte === 3
         ? getG2PubKeyFromPrivKey(privKeys[index])
         : getPubKeyFromPrivKey(privKeys[index]);
     counter++;
@@ -134,10 +150,18 @@ export function createNewMintKeys(
  * Mint-side keyed verification: holds iff the proof's `C` equals `a · hashToCurve(secret)`.
  *
  * @remarks
- * Dispatches by keyset version. v0/v1/v2 keysets use secp256k1; v3 keysets use BLS12-381 G1. The
- * wallet-side pairing equivalent for v3 is {@link verifyUnblindedSignatureBls} in `./curve_bls`.
+ * Dispatches by keyset version. v0/v1/v2/v3 keysets use secp256k1; v4 keysets use BLS12-381 G1.
  */
 export function verifyUnblindedSignature(proof: UnblindedSignature, privKey: Uint8Array): boolean {
+  assertSpendableVersion(proof.id);
+  // NUT-00: a nutroot keyset signs point secrets only, so no other secret form verifies.
+  if (isNutrootKeyset(proof.id)) {
+    try {
+      assertNutrootSecret(proof.secret);
+    } catch {
+      return false;
+    }
+  }
   if (isBlsKeyset(proof.id)) {
     if (privKey.length !== 32) {
       throw new CTSError('Mint scalar must be 32 bytes in Fr*');
@@ -149,7 +173,7 @@ export function verifyUnblindedSignature(proof: UnblindedSignature, privKey: Uin
     const Y = hashToCurveBls(proof.secret);
     return Y.multiply(a).equals(proof.C);
   }
-  const Y: WeierstrassPoint<bigint> = hashToCurve(proof.secret);
+  const Y: WeierstrassPoint<bigint> = secpHashToCurveForKeyset(proof.secret, proof.id);
   const a = secp256k1.Point.Fn.fromBytes(privKey);
   const aY: WeierstrassPoint<bigint> = Y.multiply(a);
   return aY.equals(proof.C);

@@ -2,7 +2,12 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { bech32 } from '@scure/base';
 
-import { isBlsKeyset, isLegacyKeysetId, isNutrootSecret } from '../crypto';
+import {
+  isLegacyKeysetId,
+  isNutrootKeyset,
+  isNutrootSecret,
+  MAX_SUPPORTED_KEYSET_VERSION_BYTE,
+} from '../crypto';
 import { Amount, type AmountLike } from '../model/Amount';
 import { CTSError } from '../model/Errors';
 import { PaymentRequest } from '../model/PaymentRequest';
@@ -302,7 +307,7 @@ function getEncodedTokenV4(token: Token, removeDleq?: boolean): string {
  * does travel. Which rules apply follows the keyset (NUT-10), the same rule the transcript uses.
  */
 function isV3TransactionWitness(keysetId: string, secret: string): boolean {
-  return isBlsKeyset(keysetId) && isNutrootSecret(secret);
+  return isNutrootKeyset(keysetId) && isNutrootSecret(secret);
 }
 
 /**
@@ -421,6 +426,13 @@ function isCompleteDleq(d: V4DLEQTemplate | undefined): d is V4DLEQTemplate {
   return d != undefined && d.e != undefined && d.s != undefined && d.r != undefined;
 }
 
+// NUT-00: a v3 token DLEQ without all of e, s and r fails verification.
+function assertNotV3Dleq(keysetId: string): void {
+  if (isNutrootKeyset(keysetId)) {
+    throw new CTSError('Invalid token: incomplete DLEQ on a v3 proof');
+  }
+}
+
 /**
  * Reads one cashuA proof, checking the type of each field it keeps.
  */
@@ -429,9 +441,13 @@ function readCashuAProof(raw: unknown): Proof {
     throw new CTSError('Invalid token');
   }
   const { dleq, witness, p2pk_e, spend_info, ...rest } = dropNullProofFields(raw);
+  const id = templateText(rest.id, 'keyset id');
+  const completeDleq =
+    isRecord(dleq) && [dleq.e, dleq.s, dleq.r].every((v) => typeof v === 'string' && v.length > 0);
+  if (dleq != undefined && !completeDleq) assertNotV3Dleq(id);
   return {
     ...rest,
-    id: templateText(rest.id, 'keyset id'),
+    id,
     secret: templateText(rest.secret, 'secret'),
     C: templateText(rest.C, 'proof C'),
     amount: Amount.from(rest.amount as AmountLike),
@@ -439,10 +455,9 @@ function readCashuAProof(raw: unknown): Proof {
     ...(p2pk_e ? { p2pk_e: templateText(p2pk_e, 'p2pk_e') } : {}),
     ...(spend_info !== undefined && { spend_info: readCashuASpendInfo(spend_info) }),
     // An incomplete or malformed DLEQ is useless and leaky, so it does not travel.
-    ...(isRecord(dleq) &&
-      [dleq.e, dleq.s, dleq.r].every((v) => typeof v === 'string' && v.length > 0) && {
-        dleq: { e: dleq.e as string, s: dleq.s as string, r: dleq.r as string },
-      }),
+    ...(completeDleq && {
+      dleq: { e: dleq.e as string, s: dleq.s as string, r: dleq.r as string },
+    }),
   };
 }
 
@@ -501,6 +516,7 @@ function fromV4CborTemplate(template: TokenV4Template): Token {
       const secret = templateText(p.s, 'secret');
       // NUT-00 carries the witness as serialized JSON text.
       const witness = p.w ? templateText(p.w, 'witness') : undefined;
+      if (p.d != undefined && !isCompleteDleq(p.d)) assertNotV3Dleq(id);
       proofs.push({
         secret,
         C: templateHex(p.c, 'proof C'),
@@ -747,6 +763,9 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
     return b64.slice(0, 12);
   }
 
+  if (versionByte > MAX_SUPPORTED_KEYSET_VERSION_BYTE) {
+    throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
+  }
   switch (versionByte) {
     case 0: {
       const pubkeysConcat = mergeUInt8Arrays(
@@ -785,11 +804,12 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
       const hashHex = bytesToHex(hash);
       return '01' + hashHex;
     }
-    case 2: {
+    case 2:
+    case 3: {
       if (!unit) {
-        throw new CTSError(`Cannot compute keyset ID version 02: unit is required.`);
+        throw new CTSError(`Cannot compute keyset ID version 0${versionByte}: unit is required.`);
       }
-      // Per NUT-02 V3: length-framed preimage over raw bytes; unit MUST match
+      // Per NUT-02 V3 (and V4, which shares it): length-framed preimage over raw bytes; unit MUST match
       // [a-z0-9_-]+ and final_expiry is not committed to the id.
       if (!KEYSET_UNIT_RE.test(unit)) {
         throw new CTSError(`Invalid keyset unit: ${unit}`);
@@ -808,7 +828,7 @@ export function deriveKeysetId(keys: Keys, options?: DeriveKeysetIdOptions): str
         len32Framed(utf8ToBytes(unit)),
         len32Framed(minimalBytesBE(BigInt(input_fee_ppk ?? 0))),
       );
-      return '02' + bytesToHex(sha256(preimage));
+      return `0${versionByte}` + bytesToHex(sha256(preimage));
     }
     default:
       throw new CTSError(`Unrecognized keyset ID version: ${versionByte}`);
@@ -837,10 +857,10 @@ function len32Framed(b: Uint8Array): Uint8Array {
 }
 
 /**
- * True if the proof lives on a BLS (v3) keyset, so nutroot rules apply.
+ * True if the proof lives on a nutroot keyset (v3 or v4), so nutroot rules apply.
  */
-export function isBlsProof(proof: Pick<Proof, 'id'>): boolean {
-  return isBlsKeyset(proof.id);
+export function isNutrootProof(proof: Pick<Proof, 'id'>): boolean {
+  return isNutrootKeyset(proof.id);
 }
 
 /**

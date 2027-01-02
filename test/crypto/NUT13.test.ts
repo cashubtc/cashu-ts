@@ -8,7 +8,8 @@ import {
   deriveSecretAndBlindingFactor,
   findLegacyDerivationCollisions,
   getKeysetIdInt,
-  hashToCurveBls,
+  hashToCurveHexForKeyset,
+  hashToCurveNutroot,
   mnemonicToSeedSync,
 } from '../../src/crypto';
 import { getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
@@ -23,9 +24,12 @@ import {
 } from '../../src/crypto/NUT13';
 import { CTSError } from '../../src/model/Errors';
 import { decodeBase64ToUint8Legacy } from '../../src/utils';
+import { V4_ENABLED } from '../consts';
 import { nut13_v3 as nut13Vectors } from '../vectors/nutroot-v3.json';
 
 // The NUT-13 helpers take the 64-byte BIP-39 seed; pad a label out to that length.
+const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
+
 const seed64 = (label: string): Uint8Array => {
   const seed = new Uint8Array(64);
   seed.set(new TextEncoder().encode(label));
@@ -175,11 +179,11 @@ describe('deriveBlindingFactor', () => {
   });
 });
 
-describe('v3 (BLS) derivation', () => {
+describe('v3 derivation', () => {
   const seed = seed64('nut13 v3 test seed');
   const v3KeysetId = '02b7e077d020fabed456a6be138a8e20e9ef40b44d873fa12c005b656eb0cf99f6';
 
-  test('uses HMAC_SHA256 and produces a 32-byte blinding factor below BLS_FR_ORDER', () => {
+  test('uses HMAC_SHA256 and produces a 32-byte blinding factor below the curve order', () => {
     for (let counter = 0; counter < 8; counter++) {
       const { blindingFactor, secret, secretKey } = deriveSecretAndBlindingFactor(
         seed,
@@ -194,9 +198,23 @@ describe('v3 (BLS) derivation', () => {
       expect(bytesToHex(getPubKeyFromPrivKey(secretKey as Uint8Array))).toBe(bytesToHex(secret));
       const r = bytesToNumberBE(blindingFactor);
       expect(r).toBeGreaterThan(0n);
-      expect(r).toBeLessThan(BLS_FR_ORDER);
+      expect(r).toBeLessThan(SECP256K1_N);
     }
   });
+
+  test.skipIf(!V4_ENABLED)(
+    'a v4 (BLS) keyset samples its blinding factor below BLS_FR_ORDER',
+    () => {
+      const v4KeysetId = '03' + v3KeysetId.slice(2);
+      for (let counter = 0; counter < 8; counter++) {
+        const { blindingFactor, secret } = deriveSecretAndBlindingFactor(seed, v4KeysetId, counter);
+        expect(secret).toHaveLength(33);
+        const r = bytesToNumberBE(blindingFactor);
+        expect(r).toBeGreaterThan(0n);
+        expect(r).toBeLessThan(BLS_FR_ORDER);
+      }
+    },
+  );
 
   test('matches the shared nutroot-v3 nut13 vectors', () => {
     const vseed = hexToBytes(nut13Vectors.seed_hex);
@@ -214,11 +232,11 @@ describe('v3 (BLS) derivation', () => {
 
   test('point secrets hash to curve as raw bytes, pinned by the shared Y vector', () => {
     const output = nut13Vectors.outputs[0];
-    // The utf8 hex string and the raw 33 bytes must land on the same Y: JSON carries hex, the
-    // hash input is binary (nutroot secrets), and legacy non-point secrets still hash as utf8.
-    const yFromString = hashToCurveBls(new TextEncoder().encode(output.secret));
-    const yFromRaw = hashToCurveBls(hexToBytes(output.secret));
-    expect(yFromString.toHex(true)).toBe(output.Y);
+    // JSON carries hex, the hash input is binary (nutroot secrets), and legacy non-point secrets
+    // still hash as utf8.
+    const yFromString = hashToCurveHexForKeyset(output.secret, nut13Vectors.keyset_id);
+    const yFromRaw = hashToCurveNutroot(hexToBytes(output.secret));
+    expect(yFromString).toBe(output.Y);
     expect(yFromRaw.toHex(true)).toBe(output.Y);
   });
 
@@ -232,15 +250,14 @@ describe('v3 (BLS) derivation', () => {
   });
 
   test('the framed v3 message pins these values (nuts tests/13-tests.md "Version 3")', () => {
-    // Lock-in for the framed message: the (seed, keyset, counter) tuple is chosen so the 0x01
-    // branch rejects several attempts before succeeding, exercising the rejection loop.
+    // Lock-in for the framed message.
     const { blindingFactor, secret, secretKey } = deriveSecretAndBlindingFactor(
       seed,
       v3KeysetId,
       0,
     );
     expect(bytesToHex(blindingFactor)).toBe(
-      '156857a0bce1b2788895f1885a21c56cf000df0de1e855608c7ccb6d9e2d7728',
+      'e7c27b63d934716f67bc9519d1bf9aeb733285f9c331afb7b8291f6f5a852c4a',
     );
     expect(bytesToHex(secretKey as Uint8Array)).toBe(
       '47196dc081150ce13fd0e478b8b71831b825be389211c9c56a8062a61af70347',
@@ -476,8 +493,8 @@ describe('derivation kind selection', () => {
   test('throws for an unrecognized keyset id version, naming only the version byte', () => {
     // A pure-hex id with an unknown version prefix must throw; the message reports the 2-char
     // version slice exactly (anchored), pinning both the slice bounds and the message text.
-    expect(() => deriveSecretAndBlindingFactor(seed, '03ff', 0)).toThrow(
-      /^Unrecognized keyset ID version 03$/,
+    expect(() => deriveSecretAndBlindingFactor(seed, '04ff', 0)).toThrow(
+      /^Unrecognized keyset ID version 04$/,
     );
   });
 

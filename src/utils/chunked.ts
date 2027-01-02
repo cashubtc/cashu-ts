@@ -3,7 +3,7 @@ import { CallerAbortError, CTSError } from '../model/Errors';
 // Cap on items between yields; the time budget usually yields first on curve work.
 export const YIELD_CHUNK_SIZE = 32;
 // A few frames: a chunk that has used this much CPU yields before the next item. Measured on
-// v3 verification, 50 ms takes most of the batched-pairing win with stalls no spinner shows.
+// BLS verification, 50 ms takes most of the batched-pairing win with stalls no spinner shows.
 export const YIELD_BUDGET_MS = 50;
 
 export type ChunkOptions = {

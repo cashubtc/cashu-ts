@@ -1397,7 +1397,7 @@ describe('async melt preference body', () => {
     const wallet = new Wallet(mint, { unit, logger });
     await wallet.loadMint();
 
-    const unknownKeysetId = 'aaaaaaaaaaaaaaaa'; // not loaded by the test mint
+    const unknownKeysetId = '00aaaaaaaaaaaaaa'; // not loaded by the test mint
     const output = OutputData.createSingleRandomData(0, unknownKeysetId);
     const sig: SerializedBlindedSignature = {
       id: unknownKeysetId, // matches the output, so pair check passes

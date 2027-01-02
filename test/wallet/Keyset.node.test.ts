@@ -1,9 +1,10 @@
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { test, describe, expect } from 'vitest';
 
 import { bytesToHex, Keyset, type MintKeys, type Keys } from '../../src';
-import { getG2PubKeyFromPrivKey } from '../../src/crypto';
+import { getPubKeyFromPrivKey } from '../../src/crypto';
 import { deriveKeysetId } from '../../src/utils';
-import { PUBKEYS } from '../consts';
+import { PUBKEYS, V4_ENABLED } from '../consts';
 
 // Genuine v0 keyset id for PUBKEYS (independent derivation).
 const GENUINE_ID = deriveKeysetId(PUBKEYS, { versionByte: 0 });
@@ -61,7 +62,7 @@ describe('Keyset.verifyKeysetId', () => {
 
   test('returns false for uppercase hex in a v3 key, which derives the same id', () => {
     const sk = new Uint8Array(32).fill(7);
-    const keys = { 1: bytesToHex(getG2PubKeyFromPrivKey(sk)) };
+    const keys = { 1: bytesToHex(getPubKeyFromPrivKey(sk)) };
     const id = deriveKeysetId(keys, { versionByte: 2, unit: 'sat' });
     const upper = { 1: keys[1].toUpperCase() };
     expect(upper[1]).not.toBe(keys[1]);
@@ -71,8 +72,36 @@ describe('Keyset.verifyKeysetId', () => {
     expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: upper })).toBe(false);
   });
 
+  test('returns false for a v3 key that is not a compressed point', () => {
+    const sk = new Uint8Array(32).fill(7);
+    const uncompressed = {
+      1: secp256k1.Point.fromHex(bytesToHex(getPubKeyFromPrivKey(sk))).toHex(false),
+    };
+    const id = deriveKeysetId(uncompressed, { versionByte: 2, unit: 'sat' });
+    expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: uncompressed })).toBe(
+      false,
+    );
+  });
+
+  test.skipIf(V4_ENABLED)(
+    'returns false for a well-formed v4 keyset: the version is held back',
+    () => {
+      expect(() => deriveKeysetId({ 1: 'ab'.repeat(96) }, { versionByte: 3, unit: 'sat' })).toThrow(
+        /Unrecognized keyset ID version: 3/,
+      );
+      const v3Id = deriveKeysetId({ 1: 'ab'.repeat(96) }, { versionByte: 2, unit: 'sat' });
+      const keys = {
+        id: '03' + v3Id.slice(2),
+        unit: 'sat',
+        active: true,
+        keys: { 1: 'ab'.repeat(96) },
+      };
+      expect(Keyset.verifyKeysetId(keys)).toBe(false);
+    },
+  );
+
   test('returns false for a non-canonical denomination in a one-key v3 keyset', () => {
-    const key = bytesToHex(getG2PubKeyFromPrivKey(new Uint8Array(32).fill(7)));
+    const key = bytesToHex(getPubKeyFromPrivKey(new Uint8Array(32).fill(7)));
     const id = deriveKeysetId({ 1: key }, { versionByte: 2, unit: 'sat' });
 
     expect(Keyset.verifyKeysetId({ id, unit: 'sat', active: true, keys: { 1: key } })).toBe(true);

@@ -121,28 +121,8 @@ export {
   getValidSigners,
   meetsSignerThreshold,
 } from './crypto/core';
+export { isNutrootSecret, assertNutrootSecret } from './crypto/curve_bls';
 export {
-  type G1Point,
-  type G2Point,
-  BLS_HASH_TO_CURVE_DST,
-  BLS_FR_ORDER,
-  BLS_FP_ORDER,
-  hashToCurveBls,
-  isNutrootSecret,
-  assertNutrootSecret,
-  pointFromHexG1,
-  pointFromHexG2,
-  getG2PubKeyFromPrivKey,
-  createRandomBlsSecretKey,
-  blindMessageBls,
-  unblindSignatureBls,
-  constructUnblindedSignatureBls,
-  createBlindSignatureBls,
-  verifyUnblindedSignatureBls,
-  batchVerifyUnblindedSignatureBls,
-} from './crypto/curve_bls';
-export {
-  hashToCurve,
   hash_e,
   pointFromBytes,
   pointFromHex,
@@ -152,19 +132,15 @@ export {
   normalizeXOnlySecretKey,
   createRandomSecretKey,
   createBlindSignature,
-  createRandomRawBlindedMessage,
-  blindMessage,
   unblindSignature,
   constructUnblindedSignature,
 } from './crypto/curve_secp';
 export {
-  type CurvePoint,
-  asSecpPoint,
-  asBlsG1Point,
-  pointFromHexAuto,
-  pointToHex,
-  isBlsKeyset,
+  isNutrootKeyset,
+  hashToCurve,
   hashToCurveHexForKeyset,
+  blindMessage,
+  createRandomRawBlindedMessage,
   getKeysetIdInt,
 } from './crypto/curves';
 export {
@@ -273,7 +249,7 @@ export {
   findCashuPayload,
   type DeriveKeysetIdOptions,
   deriveKeysetId,
-  isBlsProof,
+  isNutrootProof,
   type NutrootSpendInfoShape,
   classifyNutrootSpendInfo,
   sortProofsById,

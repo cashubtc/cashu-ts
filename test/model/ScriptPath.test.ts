@@ -84,7 +84,7 @@ function fixture() {
     id: keysetId,
     amount: Amount.from(1),
     secret: locked.secret,
-    C: '11'.repeat(48),
+    C: '02' + '11'.repeat(32),
     spend_info: { E: locked.spendInfo.E, K: locked.spendInfo.K, tree: locked.spendInfo.tree },
   };
   const preview: SwapPreview = {
@@ -140,7 +140,7 @@ describe('ScriptPath signing packages', () => {
       id: keysetId,
       amount: Amount.from(1),
       secret: locked.secret,
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       spend_info: { E: locked.spendInfo.E, K: locked.spendInfo.K, tree: locked.spendInfo.tree },
     };
     const preview: SwapPreview = {
@@ -250,7 +250,7 @@ describe('ScriptPath signing packages', () => {
         id: keysetId,
         amount: Amount.from(1),
         secret: built.secret,
-        C: '11'.repeat(48),
+        C: '02' + '11'.repeat(32),
         spend_info: { K: pub(4), tree: built.spendInfo.tree },
       };
     };
@@ -310,7 +310,7 @@ describe('ScriptPath signing packages', () => {
       id: keysetId,
       amount: Amount.from(1),
       secret: built.secret,
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       spend_info: { E: built.spendInfo.E, K: built.spendInfo.K, tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
@@ -339,7 +339,7 @@ describe('ScriptPath signing packages', () => {
       id: keysetId,
       amount: Amount.from(1),
       secret: built.secret,
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {
@@ -433,7 +433,7 @@ describe('ScriptPath signing packages', () => {
       id: keysetId,
       amount: Amount.from(1),
       secret: built.secret,
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       spend_info: { k: bytesToHex(sk(4)), tree: built.spendInfo.tree },
     };
     const preview: SwapPreview = {

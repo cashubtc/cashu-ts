@@ -94,7 +94,7 @@ declare const state: Awaited<ReturnType<Wallet['checkProofsStates']>>[number];
 declare const ohttpFetch: import('@cashu/cashu-ts').RequestFetch;
 declare const fetchThroughOhttp: typeof fetch;
 declare function isPrivateHost(hostname: string): boolean;
-declare function fastBlsHashToCurveHex(secret: Uint8Array): string;
+declare function fastHashToCurveHex(secret: Uint8Array): string;
 declare function loadCountersFromDb(): Record<string, number>;
 declare function savePendingSend(serialized: unknown): Promise<void>;
 declare function savePendingReceive(serialized: unknown): Promise<void>;

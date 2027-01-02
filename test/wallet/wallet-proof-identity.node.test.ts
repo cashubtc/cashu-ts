@@ -25,13 +25,13 @@ const request = new PaymentRequest({ amount: 2, unit });
 
 function signedProof(secret: string): Proof {
   const message = new TextEncoder().encode(secret);
-  const { B_, r } = blindMessage(message, 3n);
+  const { B_, r } = blindMessage(message, id, 3n);
   const { e, s } = createDLEQProof(B_, mintKey);
   return {
     id,
     amount: Amount.from(1),
     secret,
-    C: hashToCurve(message).multiply(2n).toHex(true),
+    C: hashToCurve(message, id).multiply(2n).toHex(true),
     dleq: { e: bytesToHex(e), s: bytesToHex(s), r: r.toString(16).padStart(64, '0') },
   };
 }

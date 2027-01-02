@@ -1,4 +1,3 @@
-import { bls12_381 } from '@noble/curves/bls12-381.js';
 import { describe, expect, test, vi } from 'vitest';
 
 import {
@@ -11,8 +10,8 @@ import {
   deserializeMeltPreview,
   serializeMeltPreview,
 } from '../../src';
-import { hashToCurveBls } from '../../src/crypto/curve_bls';
-import { blindMessage, getPubKeyFromPrivKey } from '../../src/crypto/curve_secp';
+import { getPubKeyFromPrivKey, pointFromHex } from '../../src/crypto/curve_secp';
+import { blindMessage, hashToCurveHexForKeyset } from '../../src/crypto/curves';
 import {
   NUTROOT_NUMS_KEY,
   buildNutrootSecret,
@@ -53,7 +52,7 @@ const mintInfo = {
     '11': { supported: true },
   },
 };
-const keys = { '1': bls12_381.G2.Point.BASE.multiply(5n).toHex(true) };
+const keys = { '1': pub(5) };
 const id = deriveKeysetId(keys, { versionByte: 2, unit: 'sat', input_fee_ppk: 0 });
 const legacyKeys = { '1': pub(5) };
 const legacyId = deriveKeysetId(legacyKeys, { versionByte: 0 });
@@ -77,7 +76,7 @@ const proofFor = ({
   id,
   amount: Amount.from(1),
   secret,
-  C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(5n).toHex(true),
+  C: pointFromHex(hashToCurveHexForKeyset(secret, id)).multiply(5n).toHex(true),
   spend_info: spendInfo,
 });
 const requestFor = (receiverKey: string, leaves: NutrootLeaf[], blindKeys?: string[]) =>
@@ -229,7 +228,7 @@ describe('nutroot edge cases', () => {
       const outputs = [0, 1].map(() => {
         if (family === 'v3') return OutputData.createSingleNutrootData(pub(4), 0, id);
         const secret = new TextEncoder().encode('same-secret');
-        const { B_, r } = blindMessage(secret);
+        const { B_, r } = blindMessage(secret, legacyId);
         return new OutputData(
           { amount: Amount.zero(), id: legacyId, B_: B_.toHex(true) },
           r,
@@ -897,7 +896,7 @@ describe('nutroot edge cases', () => {
       id,
       amount: Amount.from(1),
       secret,
-      C: 'aa'.repeat(48),
+      C: '02' + 'aa'.repeat(32),
       spend_info: { K: pub(2), tree },
     };
     const loaded = (leaves: string[]) => {
@@ -948,7 +947,7 @@ describe('nutroot edge cases', () => {
       id,
       amount: Amount.from(1),
       secret: bytesToHex(nutrootTweakPubkey(K, root)),
-      C: 'aa'.repeat(48),
+      C: '02' + 'aa'.repeat(32),
       spend_info: { K: bytesToHex(K), u, tree },
     };
     const report = (w: Wallet) => w.spendOptions([proof], { privkey: priv(1) })[0];

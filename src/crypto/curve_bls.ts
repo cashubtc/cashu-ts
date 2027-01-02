@@ -74,8 +74,9 @@ export function hashToCurveBls(secret: Uint8Array): G1Point {
  * bytes; any other input hashes as given, which is how the BLS primitives' own test vectors drive
  * them. The v3 rule that a proof secret MUST be a point is enforced by {@link assertNutrootSecret}
  * where the keyset version is known, not here.
+ * @internal
  */
-function nutrootSecretHashInput(secretUtf8: Uint8Array): Uint8Array {
+export function nutrootSecretHashInput(secretUtf8: Uint8Array): Uint8Array {
   if (secretUtf8.length !== 66) return secretUtf8;
   let hex = '';
   for (const byte of secretUtf8) {
@@ -91,7 +92,7 @@ function nutrootSecretHashInput(secretUtf8: Uint8Array): Uint8Array {
  * Shape test for a nutroot secret: 33-byte compressed-point lowercase hex.
  *
  * @remarks
- * Dispatch, not validation: which rules apply follows the keyset, so pair with `isBlsKeyset`.
+ * Dispatch, not validation: which rules apply follows the keyset, so pair with `isNutrootKeyset`.
  * {@link assertNutrootSecret} checks the actual curve point.
  */
 export function isNutrootSecret(secret: string): boolean {
@@ -108,6 +109,10 @@ export function isNutrootSecret(secret: string): boolean {
  * @throws {CTSError} If the secret is not a 33-byte compressed point.
  */
 export function assertNutrootSecret(secret: Uint8Array | string): void {
+  // One byte per hex character, so the bytes hashed are the string checked below.
+  if (typeof secret !== 'string' && secret.length !== 66) {
+    throw new CTSError('v3 keysets take nutroot secrets only');
+  }
   // Lossy on purpose: a U+FFFD from bad bytes fails the hex check below like any other non-hex.
   const hex = typeof secret === 'string' ? secret : bytesToUtf8(secret);
   // Lowercase is the canonical wire form. Upper-case hex would name the same point while hashing

@@ -44,7 +44,7 @@ const v3Proof = (secret: string, spend_info?: SpendInfo): Proof => ({
   id: V3_KEYSET,
   amount: Amount.from(8),
   secret,
-  C: 'aa'.repeat(48),
+  C: '02' + 'aa'.repeat(32),
   ...(spend_info && { spend_info }),
 });
 

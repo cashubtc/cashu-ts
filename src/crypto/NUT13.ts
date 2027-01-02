@@ -12,7 +12,13 @@ import type { AbortOptions } from '../wallet/types';
 
 import { BLS_FR_ORDER } from './curve_bls';
 import { getPubKeyFromPrivKey, normalizeSecpPubkey } from './curve_secp';
-import { getKeysetIdInt, isBlsKeyset, LEGACY_KEYSET_ID_LENGTH } from './curves';
+import {
+  getKeysetIdInt,
+  isBlsKeyset,
+  isNutrootKeyset,
+  LEGACY_KEYSET_ID_LENGTH,
+  MAX_SUPPORTED_KEYSET_VERSION_BYTE,
+} from './curves';
 
 const STANDARD_DERIVATION_PATH = `m/129372'/0'`;
 
@@ -222,7 +228,9 @@ function getDerivationKind(keysetId: string): DerivationKind {
     return DerivationKind.DEPRECATED_BIP32;
   }
   const isValidHex = /^[a-fA-F0-9]+$/.test(keysetId);
-  const isHmacHexVersion = keysetId.startsWith('01') || keysetId.startsWith('02');
+  const hmacVersions =
+    MAX_SUPPORTED_KEYSET_VERSION_BYTE >= 0x03 ? ['01', '02', '03'] : ['01', '02'];
+  const isHmacHexVersion = hmacVersions.some((v) => keysetId.startsWith(v));
   if (isValidHex && isHmacHexVersion && keysetId.length % 2 !== 0) {
     throw new CTSError('Invalid hex string: odd length.');
   }
@@ -232,7 +240,7 @@ function getDerivationKind(keysetId: string): DerivationKind {
   if (isValidHex && keysetId.startsWith('00')) {
     return DerivationKind.DEPRECATED_BIP32;
   }
-  // Strict version gate: does not assume future keyset versions are BLS.
+  // Strict version gate: does not assume future keyset versions derive this way.
   if (isValidHex && isHmacHexVersion) {
     return DerivationKind.HMAC_SHA256;
   }
@@ -269,18 +277,19 @@ function deriveHmacSecretAndBlindingFactor(
   counter: number,
 ): DerivedSecretAndBlindingFactor {
   assertCounter(counter);
-  if (isBlsKeyset(keysetId)) {
+  if (isNutrootKeyset(keysetId)) {
     const secretKey = deriveV3Scalar(seed, keysetId, counter, DERIVATION_TYPE.secretKey);
     return {
       secret: getPubKeyFromPrivKey(secretKey),
       secretKey,
+      // The blinding factor is a scalar of the keyset's own curve.
       blindingFactor: deriveV3Scalar(
         seed,
         keysetId,
         counter,
         DERIVATION_TYPE.blindingFactor,
         undefined,
-        BLS_FR_ORDER,
+        isBlsKeyset(keysetId) ? BLS_FR_ORDER : SECP256K1_N,
       ),
     };
   }
@@ -354,7 +363,7 @@ function v2BaseMessage(keysetId: string, counter: number): Uint8Array {
  * scope (a keyset id, or the mint identity for `0x04`) is length-framed because it is the one
  * variable-length field and a type may append its own suffix; `attempt` sits ahead of the suffix
  * because every type samples. Rejection against `SECP256K1_N` is a ~2^-128 event, so the loop is on
- * one pattern with the blinding factor's `BLS_FR_ORDER` rather than a separate shape.
+ * one pattern with a v4 blinding factor's `BLS_FR_ORDER` rather than a separate shape.
  * @internal
  */
 function deriveV3Scalar(
@@ -472,7 +481,7 @@ export function deriveQuoteLockKey(
 }
 
 function assertV3Keyset(keysetId: string, what: string): void {
-  if (!isBlsKeyset(keysetId)) {
+  if (!isNutrootKeyset(keysetId)) {
     throw new CTSError(`${what} derivation is a v3 keyset operation`);
   }
 }
@@ -526,7 +535,7 @@ export async function recoverNutrootSecretKeys(
   maxCounter: number,
   options?: AbortOptions,
 ): Promise<Map<string, string>> {
-  if (!isBlsKeyset(keysetId)) {
+  if (!isNutrootKeyset(keysetId)) {
     throw new CTSError('Secret key recovery is a v3 keyset operation');
   }
   if (!Number.isSafeInteger(maxCounter) || maxCounter < 0) {

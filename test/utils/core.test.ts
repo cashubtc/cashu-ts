@@ -55,6 +55,7 @@ import {
   NUT02_V3_VECTOR1_KEYS,
   NUT02_V3_VECTOR2_KEYS,
   PUBKEYS,
+  V4_ENABLED,
 } from '../consts';
 import vectors from '../vectors/nutroot-v3.json';
 
@@ -660,8 +661,8 @@ describe('test keyset derivation', () => {
     expect(Keyset.verifyKeysetId(NUT02_V2_VECTOR2_KEYS)).toBe(true);
     expect(Keyset.verifyKeysetId(NUT02_V2_VECTOR3_KEYS)).toBe(true);
   });
-  // v3 keyset id derivation — matches Nutshell `derive_keyset_id_v3` (G2 pubkeys, prefix 02).
-  // Vectors mirror nuts/tests/02-tests.md "Version 3"; keys are K_i = i·G2.
+  // v3 keyset id derivation: length-framed preimage over the raw key bytes, prefix 02.
+  // Vectors mirror nuts/tests/02-tests.md "Version 3".
   test('derives NUT-02 version 3 vector 1', () => {
     const keysetId = utils.deriveKeysetId(NUT02_V3_VECTOR1_KEYS.keys, {
       versionByte: 2,
@@ -684,6 +685,23 @@ describe('test keyset derivation', () => {
       input_fee_ppk: NUT02_V3_VECTOR2_KEYS.input_fee_ppk,
     });
     expect(noExpiryId).toBe(keysetId);
+  });
+
+  test('derives NUT-02 version 3 vectors 3 and 4', () => {
+    const five = {
+      '1': '025cbdf0646e5db4eaa398f365f2ea7a0e3d419b7e0330e39ce92bddedcac4f9bc',
+      '2': '03f28773c2d975288bc7d1d205c3748651b075fbc6610e58cddeeddf8f19405aa8',
+      '4': '02c44d12c7065d812e8acf28d7cbb19f9011ecd9e9fdf281b0e6a3b5e87d22e7db',
+      '8': '02290798c2b6476830da12fe02287e9e777aa3fba1c355b17a722d362f84614fba',
+      '16': '02c40747cc9d012cb1a13b8148309c6de7ec25d6945d657146b9d5994b8feb1111',
+    };
+    expect(utils.deriveKeysetId(five, { versionByte: 2, unit: 'sat' })).toBe(
+      '02237a949cecc3b0dbb1df4727b403c55b436cb2561d530a5a483ca303e3a573f3',
+    );
+    const auth = { '1': '024bc4f845b6764692d0a9bfa81788809efc5e2aa9da5003bfb782bcf1d1ca4951' };
+    expect(utils.deriveKeysetId(auth, { versionByte: 2, unit: 'auth' })).toBe(
+      '020eb1760a990955d6587997472f7025a091e092913a9a84c6ac045e9a08891a33',
+    );
   });
 
   test('NUT-02 V3 derivation is case-insensitive in pubkey hex and rejects an invalid unit', () => {
@@ -944,6 +962,29 @@ describe('incomplete DLEQ proofs', () => {
     expect(decoded.proofs[0].dleq).toBeUndefined();
   });
 
+  test('decode refuses an incomplete DLEQ on a v3 keyset', () => {
+    const v3Id = '02' + '5a'.repeat(32);
+    const proof = { a: 1n, s: SECRET, c: hexToBytes(C), d: { e: hexToBytes(E), s: hexToBytes(S) } };
+    const v4 =
+      'cashuB' +
+      encodeUint8ToBase64Url(
+        encodeCBOR({ m: MINT, u: 'sat', t: [{ i: hexToBytes(v3Id), p: [proof] }] }),
+      );
+    expect(() => utils.getDecodedToken(v4, [v3Id])).toThrow(/incomplete DLEQ/);
+    const v3Json =
+      'cashuA' +
+      encodeJsonToBase64Url({
+        token: [
+          {
+            mint: MINT,
+            proofs: [{ amount: 1, id: v3Id, secret: SECRET, C, dleq: { e: E, s: S } }],
+          },
+        ],
+        unit: 'sat',
+      });
+    expect(() => utils.getDecodedToken(v3Json, [v3Id])).toThrow(/incomplete DLEQ/);
+  });
+
   test('v4 decode keeps a complete DLEQ', () => {
     const encoded = utils.getEncodedToken({
       mint: MINT,
@@ -1137,7 +1178,7 @@ describe('test zero-knowledge utilities', () => {
   // make up blinding factor
   const r = hexToNumber('123456'.padStart(64, '0'));
   // blind secret
-  const fakeBlindedMessage = blindMessage(fakeSecret, r);
+  const fakeBlindedMessage = blindMessage(fakeSecret, '009a1f293253e41e', r);
   // construct DLEQ
   const fakeDleq = createDLEQProof(fakeBlindedMessage.B_, privkey);
   // blind signature
@@ -1197,50 +1238,50 @@ describe('test zero-knowledge utilities', () => {
     });
     expect(invalid[0].error.message).toBe('not in this wallet');
   });
-  describe('v3 (BLS) proof signature verification', () => {
-    // v3 proofs carry point secrets, so C is signed over the point's own Y. The
+  describe.skipIf(!V4_ENABLED)('v4 (BLS) proof signature verification', () => {
+    // v4 proofs carry point secrets, so C is signed over the point's own Y. The
     // primitive's Nutshell vector is pinned in the curve_bls tests instead.
-    const v3Id = '02ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
-    const v3Secret = bytesToHex(secp256k1.getPublicKey(hexToBytes('11'.repeat(32)), true));
+    const v4Id = '03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
+    const v4Secret = bytesToHex(secp256k1.getPublicKey(hexToBytes('11'.repeat(32)), true));
     // K2 = a * G2 with a=2 (compressed G2, 192 hex); C = a * Y
     const aBytes = hexToBytes('0'.repeat(63) + '2');
-    const v3C = hashToCurveBls(new TextEncoder().encode(v3Secret)).multiply(2n).toHex(true);
-    const v3K2 = bytesToHex(getG2PubKeyFromPrivKey(aBytes));
-    const v3Proof: Proof = { amount: Amount.from(1), id: v3Id, secret: v3Secret, C: v3C };
+    const v4C = hashToCurveBls(new TextEncoder().encode(v4Secret)).multiply(2n).toHex(true);
+    const v4K2 = bytesToHex(getG2PubKeyFromPrivKey(aBytes));
+    const v4Proof: Proof = { amount: Amount.from(1), id: v4Id, secret: v4Secret, C: v4C };
 
-    test('valid for a v3 proof whose pairing equality holds', async () => {
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
-      expect(await firstError(v3Proof, keyset)).toBeUndefined();
+    test('valid for a v4 proof whose pairing equality holds', async () => {
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
+      expect(await firstError(v4Proof, keyset)).toBeUndefined();
     });
 
-    test('invalid for a v3 proof with tampered C', async () => {
-      const tampered = v3C.slice(0, v3C.length - 2) + (v3C.slice(-2) === 'aa' ? 'bb' : 'aa');
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
-      expect((await firstError({ ...v3Proof, C: tampered }, keyset))?.message).toMatch(
+    test('invalid for a v4 proof with tampered C', async () => {
+      const tampered = v4C.slice(0, v4C.length - 2) + (v4C.slice(-2) === 'aa' ? 'bb' : 'aa');
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
+      expect((await firstError({ ...v4Proof, C: tampered }, keyset))?.message).toMatch(
         /invalid mint signature/,
       );
     });
 
-    test('names a missing key for amount in a v3 keyset', async () => {
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
-      expect((await firstError({ ...v3Proof, amount: Amount.from(2) }, keyset))?.message).toMatch(
+    test('names a missing key for amount in a v4 keyset', async () => {
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
+      expect((await firstError({ ...v4Proof, amount: Amount.from(2) }, keyset))?.message).toMatch(
         /Undefined key for amount/,
       );
     });
 
-    test('a malformed amount on a v3 proof is one invalid entry', async () => {
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
-      const bad = { ...v3Proof, amount: 'x' } as unknown as Proof;
-      const { valid, invalid } = await verifyMintSignatures([v3Proof, bad], () => keyset);
-      expect(valid).toEqual([v3Proof]);
+    test('a malformed amount on a v4 proof is one invalid entry', async () => {
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
+      const bad = { ...v4Proof, amount: 'x' } as unknown as Proof;
+      const { valid, invalid } = await verifyMintSignatures([v4Proof, bad], () => keyset);
+      expect(valid).toEqual([v4Proof]);
       expect(invalid.map((i) => i.proof)).toEqual([bad]);
       expect(invalid[0].error.message).toMatch(/Invalid amount x/);
     });
 
-    test('an abort between v3 slices rejects', async () => {
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
+    test('an abort between v4 slices rejects', async () => {
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
       const ac = new AbortController();
-      const many = Array.from({ length: 6 }, () => v3Proof);
+      const many = Array.from({ length: 6 }, () => v4Proof);
       await expect(
         verifyMintSignatures(many, () => keyset, {
           chunkSize: 2,
@@ -1250,31 +1291,31 @@ describe('test zero-knowledge utilities', () => {
       ).rejects.toBeInstanceOf(CTSError);
     });
 
-    test('invalid when v3 keyset key is malformed (mirrors secp behaviour)', async () => {
+    test('invalid when v4 keyset key is malformed (mirrors secp behaviour)', async () => {
       // Wrong length (66 hex would be a secp point); pointFromHexG2 throws inside try/catch.
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: '00'.repeat(33) } };
-      expect((await firstError(v3Proof, keyset))?.message).toMatch(/invalid mint signature/);
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: '00'.repeat(33) } };
+      expect((await firstError(v4Proof, keyset))?.message).toMatch(/invalid mint signature/);
     });
 
-    test('verifyReceivedProofs rejects a v3 proof with an uncompressed G1 C', async () => {
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
-      const uncompressedC = hashToCurveBls(new TextEncoder().encode(v3Secret))
+    test('verifyReceivedProofs rejects a v4 proof with an uncompressed G1 C', async () => {
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
+      const uncompressedC = hashToCurveBls(new TextEncoder().encode(v4Secret))
         .multiply(2n)
         .toHex(false);
       expect(uncompressedC).toHaveLength(192);
       const { valid, invalid } = await utils.verifyReceivedProofs(
-        [{ ...v3Proof, C: uncompressedC }],
+        [{ ...v4Proof, C: uncompressedC }],
         () => keyset,
       );
       expect(valid).toHaveLength(0);
       expect(invalid).toHaveLength(1);
     });
 
-    test('verifyReceivedProofs rejects a v3 proof when keyset K2 is uncompressed G2', async () => {
-      const uncompressedK2 = bytesToHex(pointFromHexG2(v3K2).toBytes(false));
+    test('verifyReceivedProofs rejects a v4 proof when keyset K2 is uncompressed G2', async () => {
+      const uncompressedK2 = bytesToHex(pointFromHexG2(v4K2).toBytes(false));
       expect(uncompressedK2).toHaveLength(384);
-      const keyset = { id: v3Id, unit: 'sat', keys: { [1]: uncompressedK2 } };
-      const { valid, invalid } = await utils.verifyReceivedProofs([v3Proof], () => keyset);
+      const keyset = { id: v4Id, unit: 'sat', keys: { [1]: uncompressedK2 } };
+      const { valid, invalid } = await utils.verifyReceivedProofs([v4Proof], () => keyset);
       expect(valid).toHaveLength(0);
       expect(invalid).toHaveLength(1);
     });
@@ -1485,44 +1526,44 @@ describe('test zero-knowledge utilities', () => {
       );
     });
 
-    describe('v3 BLS batches', () => {
-      // Point secret with C = a * Y, the only shape a v3 keyset accepts.
-      const v3Id = '02ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
+    describe.skipIf(!V4_ENABLED)('v4 BLS batches', () => {
+      // Point secret with C = a * Y, the only shape a v4 keyset accepts.
+      const v4Id = '03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
       const pointSecret = (n: number) =>
         bytesToHex(secp256k1.getPublicKey(hexToBytes(n.toString(16).padStart(64, '0')), true));
-      const v3Secret = pointSecret(17);
-      const v3C = hashToCurveBls(new TextEncoder().encode(v3Secret)).multiply(2n).toHex(true);
-      const v3K2 = bytesToHex(getG2PubKeyFromPrivKey(hexToBytes('0'.repeat(63) + '2')));
-      const v3Proof: Proof = {
+      const v4Secret = pointSecret(17);
+      const v4C = hashToCurveBls(new TextEncoder().encode(v4Secret)).multiply(2n).toHex(true);
+      const v4K2 = bytesToHex(getG2PubKeyFromPrivKey(hexToBytes('0'.repeat(63) + '2')));
+      const v4Proof: Proof = {
         amount: Amount.from(1),
-        id: v3Id,
-        secret: v3Secret,
-        C: v3C,
+        id: v4Id,
+        secret: v4Secret,
+        C: v4C,
       };
-      const v3Keyset = { id: v3Id, unit: 'sat', keys: { [1]: v3K2 } };
+      const v4Keyset = { id: v4Id, unit: 'sat', keys: { [1]: v4K2 } };
 
-      test('single v3 proof verifies via direct pairing', async () => {
-        await expect(receiveError([v3Proof], () => v3Keyset)).resolves.toBeUndefined();
+      test('single v4 proof verifies via direct pairing', async () => {
+        await expect(receiveError([v4Proof], () => v4Keyset)).resolves.toBeUndefined();
       });
 
-      test('mixed-denomination v3 batch verifies in one pairing', async () => {
+      test('mixed-denomination v4 batch verifies in one pairing', async () => {
         // Same mint key (a=2), different secrets + amounts → realistic mixed-denomination receive.
         const aBytes = hexToBytes('0'.repeat(63) + '2');
         const K2hex = bytesToHex(getG2PubKeyFromPrivKey(aBytes));
         const makeProof = (amount: bigint, secret: string, r: bigint): Proof => {
           const s = new TextEncoder().encode(secret);
           const { B_ } = blindMessageBls(s, r);
-          const { C_ } = createBlindSignatureBls(B_, aBytes, v3Id);
+          const { C_ } = createBlindSignatureBls(B_, aBytes, v4Id);
           const C = unblindSignatureBls(C_, r);
           return {
             amount: Amount.from(amount),
-            id: v3Id,
+            id: v4Id,
             secret,
             C: bytesToHex(C.toBytes(true)),
           };
         };
         const keyset = {
-          id: v3Id,
+          id: v4Id,
           unit: 'sat',
           keys: { [1]: K2hex, [2]: K2hex, [4]: K2hex, [8]: K2hex, [16]: K2hex },
         };
@@ -1536,23 +1577,23 @@ describe('test zero-knowledge utilities', () => {
         await expect(receiveError(proofs, () => keyset)).resolves.toBeUndefined();
       });
 
-      test('tampered C in a 5-proof v3 batch is rejected and offender named', async () => {
+      test('tampered C in a 5-proof v4 batch is rejected and offender named', async () => {
         const aBytes = hexToBytes('0'.repeat(63) + '2');
         const K2hex = bytesToHex(getG2PubKeyFromPrivKey(aBytes));
         const makeProof = (amount: bigint, secret: string, r: bigint): Proof => {
           const s = new TextEncoder().encode(secret);
           const { B_ } = blindMessageBls(s, r);
-          const { C_ } = createBlindSignatureBls(B_, aBytes, v3Id);
+          const { C_ } = createBlindSignatureBls(B_, aBytes, v4Id);
           const C = unblindSignatureBls(C_, r);
           return {
             amount: Amount.from(amount),
-            id: v3Id,
+            id: v4Id,
             secret,
             C: bytesToHex(C.toBytes(true)),
           };
         };
         const keyset = {
-          id: v3Id,
+          id: v4Id,
           unit: 'sat',
           keys: { [1]: K2hex, [2]: K2hex, [4]: K2hex, [8]: K2hex, [16]: K2hex },
         };
@@ -1571,61 +1612,61 @@ describe('test zero-knowledge utilities', () => {
         });
       });
 
-      test('mixed-curve token: v0/v1/v2 path runs DLEQ, v3 path runs pairing', async () => {
-        const getKeyset = (id: string) => (id === v3Id ? v3Keyset : secpKeyset);
-        await expect(receiveError([serializedProof, v3Proof], getKeyset)).resolves.toBeUndefined();
+      test('mixed-curve token: v0/v1/v2 path runs DLEQ, v4 path runs pairing', async () => {
+        const getKeyset = (id: string) => (id === v4Id ? v4Keyset : secpKeyset);
+        await expect(receiveError([serializedProof, v4Proof], getKeyset)).resolves.toBeUndefined();
       });
 
-      test('v3 proof with malformed C surfaces offender id in error', async () => {
-        const bad: Proof = { ...v3Proof, C: 'gg'.repeat(48) };
-        await expect(receiveError([bad], () => v3Keyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
+      test('v4 proof with malformed C surfaces offender id in error', async () => {
+        const bad: Proof = { ...v4Proof, C: 'gg'.repeat(48) };
+        await expect(receiveError([bad], () => v4Keyset)).resolves.toMatchObject({
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v4Id}`)),
         });
       });
 
-      test('v3 receive rejects a signature-valid secret that is not a secp point', async () => {
+      test('v4 receive rejects a signature-valid secret that is not a secp point', async () => {
         const secret = `02${'ff'.repeat(32)}`;
         const bad: Proof = {
-          ...v3Proof,
+          ...v4Proof,
           secret,
           C: hashToCurveBls(new TextEncoder().encode(secret)).multiply(2n).toHex(true),
         };
-        await expect(receiveError([bad], () => v3Keyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
+        await expect(receiveError([bad], () => v4Keyset)).resolves.toMatchObject({
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v4Id}`)),
         });
       });
 
-      // Regression: a v3-prefixed keyset whose pubkey is actually a 33-byte secp key used to
+      // Regression: a v4-prefixed keyset whose pubkey is actually a 33-byte secp key used to
       // escape as an unhandled throw because only the G1 parse was wrapped.
-      test('v3-prefixed keyset with a non-G2 pubkey throws CTSError, not an unhandled error', async () => {
+      test('v4-prefixed keyset with a non-G2 pubkey throws CTSError, not an unhandled error', async () => {
         const secpPubHex = pubkey.toHex(true); // 33-byte / 66-hex secp key
-        const hostileKeyset = { id: v3Id, unit: 'sat', keys: { [1]: secpPubHex } };
-        await expect(receiveError([v3Proof], () => hostileKeyset)).resolves.toMatchObject({
-          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v3Id}`)),
+        const hostileKeyset = { id: v4Id, unit: 'sat', keys: { [1]: secpPubHex } };
+        await expect(receiveError([v4Proof], () => hostileKeyset)).resolves.toMatchObject({
+          message: expect.stringMatching(new RegExp(`invalid mint signature.*keyset ${v4Id}`)),
         });
-        await expect(receiveError([v3Proof], () => hostileKeyset)).resolves.toBeInstanceOf(
+        await expect(receiveError([v4Proof], () => hostileKeyset)).resolves.toBeInstanceOf(
           CTSError,
         );
       });
 
-      test('v3 proof with truncated K2 hex throws CTSError, not an unhandled error', async () => {
+      test('v4 proof with truncated K2 hex throws CTSError, not an unhandled error', async () => {
         const truncatedKeyset = {
-          id: v3Id,
+          id: v4Id,
           unit: 'sat',
-          keys: { [1]: v3K2.slice(0, -2) }, // chop one byte off the 96-byte G2 encoding
+          keys: { [1]: v4K2.slice(0, -2) }, // chop one byte off the 96-byte G2 encoding
         };
-        await expect(receiveError([v3Proof], () => truncatedKeyset)).resolves.toBeInstanceOf(
+        await expect(receiveError([v4Proof], () => truncatedKeyset)).resolves.toBeInstanceOf(
           CTSError,
         );
       });
 
-      test('requireDleq does not change the wording of a v3 failure', async () => {
+      test('requireDleq does not change the wording of a v4 failure', async () => {
         const tampered: Proof = {
-          ...v3Proof,
-          C: v3C.slice(0, -2) + (v3C.endsWith('aa') ? 'bb' : 'aa'),
+          ...v4Proof,
+          C: v4C.slice(0, -2) + (v4C.endsWith('aa') ? 'bb' : 'aa'),
         };
         await expect(
-          receiveError([tampered], () => v3Keyset, { requireDleq: true }),
+          receiveError([tampered], () => v4Keyset, { requireDleq: true }),
         ).resolves.toMatchObject({ message: expect.stringMatching(/invalid mint signature/) });
       });
     });
@@ -2919,7 +2960,7 @@ describe('verifyReceivedProofs: v3 spend info cascade', () => {
 });
 
 describe('nutroot proof helpers', () => {
-  const blsProof = (spend_info?: Proof['spend_info']): Proof => ({
+  const nutrootProof = (spend_info?: Proof['spend_info']): Proof => ({
     id: `02${'ab'.repeat(32)}`,
     amount: Amount.from(1),
     secret: `02${'cd'.repeat(32)}`,
@@ -2927,9 +2968,10 @@ describe('nutroot proof helpers', () => {
     ...(spend_info && { spend_info }),
   });
 
-  test('isBlsProof follows the keyset id', () => {
-    expect(utils.isBlsProof(blsProof())).toBe(true);
-    expect(utils.isBlsProof({ id: `00${'11'.repeat(16)}` })).toBe(false);
+  test('isNutrootProof follows the keyset id', () => {
+    expect(utils.isNutrootProof(nutrootProof())).toBe(true);
+    expect(utils.isNutrootProof({ id: `03${'ab'.repeat(32)}` })).toBe(V4_ENABLED);
+    expect(utils.isNutrootProof({ id: `00${'11'.repeat(16)}` })).toBe(false);
   });
 
   test('classifyNutrootSpendInfo picks bearer, script-only, receiver-keyed, disclosed, none', () => {
@@ -2938,18 +2980,18 @@ describe('nutroot proof helpers', () => {
     const K = `02${'33'.repeat(32)}`;
     const u = '44'.repeat(32);
     const tree = ['aa'];
-    expect(utils.classifyNutrootSpendInfo(blsProof({ k }))).toBe('bearer');
-    expect(utils.classifyNutrootSpendInfo(blsProof({ E }))).toBe('receiver-keyed');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ k }))).toBe('bearer');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ E }))).toBe('receiver-keyed');
     // K rides beside E as a completeness check; precedence keeps it receiver-keyed
-    expect(utils.classifyNutrootSpendInfo(blsProof({ E, K, tree }))).toBe('receiver-keyed');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ E, K, tree }))).toBe('receiver-keyed');
     // u is the NUMS claim; an E beside it only blinds leaf keys (NUT-18)
-    expect(utils.classifyNutrootSpendInfo(blsProof({ K, u, tree }))).toBe('script-only');
-    expect(utils.classifyNutrootSpendInfo(blsProof({ E, K, u, tree }))).toBe('script-only');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ K, u, tree }))).toBe('script-only');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ E, K, u, tree }))).toBe('script-only');
     // K without u: the key path is held elsewhere, tree or not
-    expect(utils.classifyNutrootSpendInfo(blsProof({ K, tree }))).toBe('disclosed');
-    expect(utils.classifyNutrootSpendInfo(blsProof({ K }))).toBe('disclosed');
-    expect(utils.classifyNutrootSpendInfo(blsProof({ tree }))).toBe('none');
-    expect(utils.classifyNutrootSpendInfo(blsProof())).toBe('none');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ K, tree }))).toBe('disclosed');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ K }))).toBe('disclosed');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof({ tree }))).toBe('none');
+    expect(utils.classifyNutrootSpendInfo(nutrootProof())).toBe('none');
   });
 });
 

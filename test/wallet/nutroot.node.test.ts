@@ -35,7 +35,7 @@ import {
 import type { CosignRequest } from '../../src/wallet/types';
 import vectors from '../vectors/nutroot-v3.json';
 
-const KEYSET = vectors.nut13_v3.keyset_id; // a BLS (v3) keyset id
+const KEYSET = vectors.nut13_v3.keyset_id; // a v3 keyset id
 
 // Deterministic key material, independent of any seed derivation.
 const PRIV_A = '11'.repeat(32);
@@ -56,7 +56,7 @@ function v3Proof(secret: string, spend_info?: Proof['spend_info']): Proof {
     id: KEYSET,
     amount: Amount.from(1),
     secret,
-    C: 'aa'.repeat(48),
+    C: '02' + 'aa'.repeat(32),
     ...(spend_info && { spend_info }),
   };
 }
@@ -64,7 +64,7 @@ function v3Proof(secret: string, spend_info?: Proof['spend_info']): Proof {
 const OUTPUT: SerializedBlindedMessage = {
   amount: Amount.from(1),
   id: KEYSET,
-  B_: 'bb'.repeat(48),
+  B_: '02' + 'bb'.repeat(32),
 };
 
 // The input digest of `inputs[0]` (or `ofSecret`) in the transaction over these inputs: each

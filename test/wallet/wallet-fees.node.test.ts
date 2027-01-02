@@ -61,7 +61,13 @@ const v3Proof = (
 ): Proof => {
   const { secret, spendInfo, ...bearer } = keyed;
   const spend_info = { ...bearer, ...spendInfo };
-  return { id: V3_KEYSET, amount: Amount.from(amount), secret, C: 'aa'.repeat(48), spend_info };
+  return {
+    id: V3_KEYSET,
+    amount: Amount.from(amount),
+    secret,
+    C: '02' + 'aa'.repeat(32),
+    spend_info,
+  };
 };
 
 describe('wallet.maxSpendableAfterFees', () => {

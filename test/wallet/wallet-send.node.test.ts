@@ -19,6 +19,7 @@ import {
   createHTLCsecret,
 } from '../../src';
 import { MAX_SECRET_LENGTH } from '../../src/utils/limits';
+import { V4_ENABLED } from '../consts';
 
 import { useTestServer, mint, mintUrl, unit, logger, mintInfoResp } from './_setup';
 
@@ -171,7 +172,7 @@ describe('sendOffline witness normalization', () => {
       id: v3Id,
       amount: Amount.from(1),
       secret: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
-      C: '11'.repeat(48),
+      C: '02' + '11'.repeat(32),
       witness: JSON.stringify({ signatures: ['00'.repeat(64)] }),
       spend_info: { k: '00'.repeat(31) + '01' },
     };
@@ -356,9 +357,11 @@ describe('sendOffline witness normalization', () => {
 });
 
 describe('sendOffline requireDleq', () => {
-  // v3 (BLS) proofs satisfy requireDleq via pairing equivalence — they carry no DLEQ proof
+  // v4 (BLS) proofs satisfy requireDleq via pairing equivalence: they carry no DLEQ proof
   // but the receive-side `verifyReceivedProofs` accepts them. sendOffline must mirror that.
+  // A v3 proof is secp256k1 and needs its DLEQ like any pre-v3 proof.
   const v3Id = '02ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
+  const v4Id = '03ce4c47836fd0e64f37a08254777b7fd0dedb95fc1ddd0acadf5600674c743c5d';
   const v3Secret = 'test_message';
   const v3C =
     'b7a4881059133fd91a8753600d9a5e524c65d6224f6fe2d5aef9e59f1507fdad90b3b4d48ee46da5c8dfaa0b88e28b69';
@@ -369,25 +372,45 @@ describe('sendOffline requireDleq', () => {
   const v3Keyset = { id: v3Id, unit, active: true, input_fee_ppk: 0, final_expiry: null };
   const v3Keys = { ...v3Keyset, keys: { '1': G2_BASE_HEX, '2': G2_BASE_HEX } };
 
-  function mockV3Keyset() {
+  function mockV3Keyset(id = v3Id) {
+    const keyset = { ...v3Keyset, id };
+    const keys = { ...v3Keys, id };
     server.use(
-      http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [v3Keyset] })),
-      http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [v3Keys] })),
-      http.get(mintUrl + '/v1/keys/' + v3Id, () => HttpResponse.json({ keysets: [v3Keys] })),
+      http.get(mintUrl + '/v1/keysets', () => HttpResponse.json({ keysets: [keyset] })),
+      http.get(mintUrl + '/v1/keys', () => HttpResponse.json({ keysets: [keys] })),
+      http.get(mintUrl + '/v1/keys/' + id, () => HttpResponse.json({ keysets: [keys] })),
     );
   }
 
-  test('accepts v3 proofs even when requireDleq is true (pairing replaces DLEQ)', async () => {
+  test.skipIf(!V4_ENABLED)(
+    'accepts v4 proofs even when requireDleq is true (pairing replaces DLEQ)',
+    async () => {
+      mockV3Keyset(v4Id);
+      const wallet = new Wallet(mint, { unit });
+      await wallet.loadMint();
+
+      const v4Proofs: Proof[] = [{ id: v4Id, amount: Amount.from(1), secret: v3Secret, C: v3C }];
+
+      const { send } = wallet.sendOffline(1, v4Proofs, { requireDleq: true });
+      expect(send).toHaveLength(1);
+      expect(send[0].id).toBe(v4Id);
+      expect(send[0].dleq).toBeUndefined();
+    },
+  );
+
+  test('a v3 proof needs its DLEQ when requireDleq is true', async () => {
     mockV3Keyset();
     const wallet = new Wallet(mint, { unit });
     await wallet.loadMint();
 
-    const v3Proofs: Proof[] = [{ id: v3Id, amount: Amount.from(1), secret: v3Secret, C: v3C }];
-
-    const { send } = wallet.sendOffline(1, v3Proofs, { requireDleq: true });
+    const bare: Proof = { id: v3Id, amount: Amount.from(1), secret: v3Secret, C: v3C };
+    expect(() => wallet.sendOffline(1, [bare], { requireDleq: true })).toThrow(
+      /Not enough funds available to send/,
+    );
+    const dleq = { e: '11'.repeat(32), s: '22'.repeat(32), r: '33'.repeat(32) };
+    const { send } = wallet.sendOffline(1, [{ ...bare, dleq }], { requireDleq: true });
     expect(send).toHaveLength(1);
-    expect(send[0].id).toBe(v3Id);
-    expect(send[0].dleq).toBeUndefined();
+    expect(send[0].dleq).toEqual(dleq);
   });
 
   test('keeps spend_info on offline-selected send proofs', async () => {

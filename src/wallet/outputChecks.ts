@@ -1,4 +1,4 @@
-import { isBlsKeyset } from '../crypto';
+import { isNutrootKeyset } from '../crypto';
 import { isValidSecpPubkey } from '../crypto/curve_secp';
 import { parseSecret } from '../crypto/NUT10';
 import { type P2PKOptions, p2pkOptionsToPRNut10, p2pkToSpendLeaves } from '../crypto/NUT11';
@@ -69,7 +69,7 @@ export function assertCreatorOutputs(
     `${method} returned amounts other than the split asked for`,
     logger,
   );
-  const v3 = isBlsKeyset(keysetId);
+  const v3 = isNutrootKeyset(keysetId);
   for (const [i, o] of outputs.entries()) {
     failIf(
       o.blindedMessage.id !== keysetId,
@@ -103,7 +103,7 @@ export function assertSuppliedOutputs(
   logger: Logger,
 ): void {
   for (const [i, o] of outputs.entries()) {
-    if (o.spendInfo !== undefined && isBlsKeyset(o.blindedMessage.id)) {
+    if (o.spendInfo !== undefined && isNutrootKeyset(o.blindedMessage.id)) {
       assertOutputSpendInfo(source, i, o, logger);
     }
   }
@@ -135,7 +135,7 @@ export type EncodedLock = { nutroot: NutrootOptions } | { p2pk: P2PKOptions };
  * depend on what the creator does with it.
  */
 export function encodeLockFor(lock: CashuLockOptions, keysetId: string): EncodedLock {
-  return isBlsKeyset(keysetId)
+  return isNutrootKeyset(keysetId)
     ? { nutroot: lockToNutrootOptions(lock) }
     : { p2pk: lockToP2PKOptions(lock) };
 }

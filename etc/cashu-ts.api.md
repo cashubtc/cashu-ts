@@ -4,7 +4,6 @@
 
 ```ts
 
-import { Fp2 } from '@noble/curves/abstract/tower.js';
 import { WeierstrassPoint } from '@noble/curves/abstract/weierstrass.js';
 
 // @public
@@ -140,12 +139,6 @@ export class AmountWithUnitError extends CTSError {
     constructor(message: string);
 }
 
-// @public (undocumented)
-export function asBlsG1Point(pt: G1Point): CurvePoint;
-
-// @public (undocumented)
-export function asSecpPoint(pt: WeierstrassPoint<bigint>): CurvePoint;
-
 // @public
 export function assertNutrootSecret(secret: Uint8Array | string): void;
 
@@ -237,35 +230,16 @@ export type BatchRestoreConfig = {
 };
 
 // @public
-export function batchVerifyUnblindedSignatureBls(items: Array<{
-    K2: G2Point;
-    C: G1Point;
-    secret: Uint8Array;
-}>): boolean;
-
-// @public
 export type Bip32KeyPurpose = 'P2PK' | 'QuoteLock';
 
 // @public
-export function blindMessage(secret: Uint8Array, r?: bigint): RawBlindedMessage;
-
-// @public
-export function blindMessageBls(secret: Uint8Array, r?: bigint): RawBlindedMessage;
+export function blindMessage(secret: Uint8Array, keysetId: string, r?: bigint): RawBlindedMessage;
 
 // @public (undocumented)
 export type BlindSignature = {
     C_: WeierstrassPoint<bigint>;
     id: string;
 };
-
-// @public
-export const BLS_FP_ORDER = 4002409555221667393417789825735904156556882819939007885332058136124031650490837864442687629129015664037894272559787n;
-
-// @public
-export const BLS_FR_ORDER = 52435875175126190479447740508185965837690552500527637822603658699938581184513n;
-
-// @public
-export const BLS_HASH_TO_CURVE_DST = "CASHU_BLS12_381_G1_XMD:SHA-256_SSWU_RO_";
 
 // @public
 export function buildMintBackupPayload(mints: string[], timestamp: number): string;
@@ -409,9 +383,6 @@ export class ConsoleLogger implements Logger {
 // @public (undocumented)
 export function constructUnblindedSignature(blindSig: BlindSignature, r: bigint, secret: Uint8Array, key: WeierstrassPoint<bigint>): UnblindedSignature;
 
-// @public (undocumented)
-export function constructUnblindedSignatureBls(blindSig: BlindSignature, r: bigint, secret: Uint8Array): UnblindedSignature;
-
 // @public
 export type CosignRequest = {
     digest: Uint8Array;
@@ -462,9 +433,6 @@ export function createBip32KeyPairDeriver(seed: Uint8Array, purpose: Bip32KeyPur
 export function createBlindSignature(B_: WeierstrassPoint<bigint>, privateKey: Uint8Array, id: string): BlindSignature;
 
 // @public
-export function createBlindSignatureBls(B_: G1Point, privateKey: Uint8Array, id: string): BlindSignature;
-
-// @public
 export const createDLEQProof: (B_: WeierstrassPoint<bigint>, a: Uint8Array) => DLEQ;
 
 // @public
@@ -490,11 +458,8 @@ export function createNewMintKeys(pow2height: IntRange<0, 65>, seed?: Uint8Array
 // @public
 export function createP2PKsecret(pubkey: string, tags?: string[][]): string;
 
-// @public (undocumented)
-export function createRandomBlsSecretKey(): Uint8Array;
-
 // @public
-export function createRandomRawBlindedMessage(): RawBlindedMessage;
+export function createRandomRawBlindedMessage(keysetId: string): RawBlindedMessage;
 
 // @public (undocumented)
 export function createRandomSecretKey(): Uint8Array<ArrayBufferLike>;
@@ -513,15 +478,6 @@ export class CTSError extends Error {
     // (undocumented)
     readonly cause?: unknown;
 }
-
-// @public
-export type CurvePoint = {
-    kind: 'secp';
-    pt: WeierstrassPoint<bigint>;
-} | {
-    kind: 'blsG1';
-    pt: G1Point;
-};
 
 // @public
 export function decodePaymentRequest(paymentRequest: string): PaymentRequest_2;
@@ -660,12 +616,6 @@ export function findLegacyDerivationCollisions(keysetIds: readonly string[]): st
 // @public
 export function findSigningKey(pubkey: string, privkeys: string | string[]): string;
 
-// @public (undocumented)
-export type G1Point = WeierstrassPoint<bigint>;
-
-// @public (undocumented)
-export type G2Point = WeierstrassPoint<Fp2>;
-
 // @public
 export function getDataField(secret: Secret | string): string;
 
@@ -682,9 +632,6 @@ export function getEncodedToken(token: Token, opts?: {
 
 // @public
 export function getEncodedTokenBinary(token: Token): Uint8Array;
-
-// @public
-export function getG2PubKeyFromPrivKey(privKey: Uint8Array): Uint8Array<ArrayBufferLike>;
 
 // @public
 export function getHTLCWitnessPreimage(witness: Proof['witness']): string | undefined;
@@ -828,11 +775,8 @@ export function hasCorrespondingKey(amount: AmountLike, keyset: Keys): boolean;
 // @public (undocumented)
 export function hash_e(pubkeys: Array<WeierstrassPoint<bigint>>): Uint8Array;
 
-// @public (undocumented)
-export function hashToCurve(secret: Uint8Array): WeierstrassPoint<bigint>;
-
-// @public (undocumented)
-export function hashToCurveBls(secret: Uint8Array): G1Point;
+// @public
+export function hashToCurve(secret: Uint8Array, keysetId: string): WeierstrassPoint<bigint>;
 
 // @public
 export function hashToCurveHexForKeyset(secret: string, keysetId: string): string;
@@ -902,12 +846,6 @@ export function isAuthError(e: unknown): e is MintOperationError & {
 };
 
 // @public
-export function isBlsKeyset(keysetId: string): boolean;
-
-// @public
-export function isBlsProof(proof: Pick<Proof, 'id'>): boolean;
-
-// @public
 export function isHTLCSpendAuthorised(proof: Proof, logger?: Logger, digest?: DigestInput): boolean;
 
 // @public
@@ -915,6 +853,12 @@ export function isMintOperationError(e: unknown): e is MintOperationError;
 
 // @public
 export function isNutrootConditionLeaf(leaf: NutrootLeaf | NutrootUnknownLeaf): leaf is NutrootConditionLeaf;
+
+// @public
+export function isNutrootKeyset(keysetId: string): boolean;
+
+// @public
+export function isNutrootProof(proof: Pick<Proof, 'id'>): boolean;
 
 // @public
 export function isNutrootSecret(secret: string): boolean;
@@ -2220,18 +2164,6 @@ export function pointFromBytes(bytes: Uint8Array): WeierstrassPoint<bigint>;
 export function pointFromHex(hex: string): WeierstrassPoint<bigint>;
 
 // @public
-export function pointFromHexAuto(hex: string): CurvePoint;
-
-// @public (undocumented)
-export function pointFromHexG1(hex: string): G1Point;
-
-// @public (undocumented)
-export function pointFromHexG2(hex: string): G2Point;
-
-// @public (undocumented)
-export function pointToHex(p: CurvePoint): string;
-
-// @public
 export type PostRestorePayload = {
     outputs: SerializedBlindedMessage[];
 };
@@ -2949,9 +2881,6 @@ export type UnblindedSignature = {
 export function unblindSignature(C_: WeierstrassPoint<bigint>, r: bigint, A: WeierstrassPoint<bigint>): WeierstrassPoint<bigint>;
 
 // @public
-export function unblindSignatureBls(C_: G1Point, r: bigint): G1Point;
-
-// @public
 export class UncancellableReadError extends NetworkError {
     constructor(message: string, options?: {
         cause?: unknown;
@@ -2971,10 +2900,11 @@ export class UnknownKeysetError extends CTSError {
 // @public (undocumented)
 export const verifyDLEQProof: (dleq: DLEQ, B_: WeierstrassPoint<bigint>, C_: WeierstrassPoint<bigint>, A: WeierstrassPoint<bigint>) => boolean;
 
-// @public (undocumented)
+// @public
 export const verifyDLEQProof_reblind: (secret: Uint8Array, // secret
 dleq: ProofDLEQ, C: WeierstrassPoint<bigint>, // unblinded e-cash signature point
-A: WeierstrassPoint<bigint>) => boolean;
+A: WeierstrassPoint<bigint>, // mint public key point
+keysetId: string) => boolean;
 
 // @public
 export function verifyHTLCHash(preimage: string, hash: string): boolean;
@@ -3008,9 +2938,6 @@ export function verifyReceivedProofs<T extends ProofLike>(proofs: T[], getKeyset
 
 // @public
 export function verifyUnblindedSignature(proof: UnblindedSignature, privKey: Uint8Array): boolean;
-
-// @public
-export function verifyUnblindedSignatureBls(K2: G2Point, C: G1Point, secret: Uint8Array): boolean;
 
 // @public
 export class Wallet {

@@ -7,7 +7,7 @@ import { CTSError } from '../model/Errors';
 import { bytesToHex, hexToBytes, isValidHex, JSONInt } from '../utils';
 
 import { taggedHash } from './core';
-import { hashToCurveHexForKeyset, isBlsKeyset } from './curves';
+import { hashToCurveHexForKeyset, isBlsKeyset, isNutrootKeyset } from './curves';
 import { minimalBE, readTlvRecords, tlvRecord } from './nutroot';
 
 /**
@@ -44,7 +44,7 @@ export type TranscriptProofInput = {
    */
   Y: string;
   /**
-   * The mint signature `C` hex (BLS G1 under v3 keysets).
+   * The mint signature `C` hex (BLS G1 under v4 keysets).
    */
   C: string;
 };
@@ -75,7 +75,7 @@ export type TranscriptBlindedOutput = {
   amount: bigint;
   keysetId: string;
   /**
-   * The blinded message `B_` hex (BLS G1 under v3 keysets).
+   * The blinded message `B_` hex (BLS G1 under v4 keysets).
    */
   B_: string;
 };
@@ -144,6 +144,13 @@ export function proofInputContainer(input: TranscriptProofInput): Uint8Array {
   const expected = isBlsKeyset(input.keysetId) ? 48 : 33;
   if (!isValidHex(Y) || Y.length !== expected * 2) {
     throw new CTSError(`Transcript proof Y must be a ${expected}-byte compressed point`);
+  }
+  // A v3 signature of another width would give a transcript the mint never computes.
+  if (
+    isNutrootKeyset(input.keysetId) &&
+    (!isValidHex(input.C) || input.C.length !== expected * 2)
+  ) {
+    throw new CTSError(`Transcript proof C must be a ${expected}-byte compressed point`);
   }
   return tlvRecord(
     CONTAINER_PROOF_INPUT,

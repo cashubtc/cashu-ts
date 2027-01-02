@@ -6,7 +6,7 @@ import {
   PaymentRequest,
   getDecodedToken,
   getEncodedTokenBinary,
-  isBlsProof,
+  isNutrootProof,
   parseSecret,
   verifyReceivedProofs,
   type Proof,
@@ -74,7 +74,7 @@ describe('null means absent', () => {
     ],
     fc.tuple(
       // The legacy payload form carries pre-v3 proofs only (NUT-18).
-      token.filter((t) => t.token.proofs.length > 0 && !t.token.proofs.some(isBlsProof)),
+      token.filter((t) => t.token.proofs.length > 0 && !t.token.proofs.some(isNutrootProof)),
       text,
     ),
     ([{ token }, id]) => ({

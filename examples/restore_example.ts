@@ -8,8 +8,8 @@
  * - The pre-v5 scan (`restoreEverything` below): restore every issued counter, drop the spent ones
  *   afterwards.
  * - The default: state check each batch, restore only what is live.
- * - The default again at `batchSize` 500, the practical cap: fewer round trips than the BLS and BIP32
- *   defaults, paid for by more overshoot. HMAC keysets already default to 500.
+ * - The default again at `batchSize` 500, the practical cap: fewer round trips than the BIP32
+ *   default, paid for by more overshoot. HMAC keysets already default to 500.
  *
  * `SCENARIO=` picks a wallet shape to churn (see `SCENARIOS` in main), each with a note on what
  * dominates its recovery and how to tune for it.
@@ -377,7 +377,7 @@ async function main() {
   console.log('\n--- Device lost! Recovering from seed on a fresh wallet ---');
   await recover('restore everything  ', true, expected, batchSize);
   await recover('state check first   ', false, expected, batchSize);
-  // A wider batch than the default (300 BLS, 200 BIP32), at the practical cap: many mints accept
+  // A wider batch than the BIP32 default (200), at the practical cap: many mints accept
   // no more than 500. Fewer round trips, more overshoot past the last used counter.
   const alt = Math.min(wallet.getMintInfo().maxArrayLength, 500);
   await recover(`state check @${alt}`.padEnd(20), false, expected, alt);

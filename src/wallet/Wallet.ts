@@ -14,6 +14,7 @@ import {
   hashToCurveHexForKeyset,
   assertSpendableVersion,
   isBlsKeyset,
+  isNutrootKeyset,
   MAX_SUPPORTED_KEYSET_VERSION_BYTE,
   isP2PKSigAll,
   buildP2PKSigAllMessageV0,
@@ -351,13 +352,14 @@ class Wallet {
    *   compatibility and maintenance are the integrator's responsibility.
    * @param options.hashToCurve Custom `Y = hash_to_curve(secret)` returning compressed hex, as
    *   `hashToCurveHexForKeyset` does: hash the secret string as UTF-8, except a v3 secret, which is
-   *   a point in hex and hashes as its raw 33 bytes. The keyset id selects the curve (v3 `02…` ids
-   *   are BLS12-381 G1, all others secp256k1). Use it to plug a WASM or native implementation: a
-   *   restore scan hashes every counter it visits, and the pure JS BLS hash dominates that cost.
-   *   Same support terms as `outputDataCreator`.
-   * @param options.requireSigDleq Fail mint/swap/melt responses when the mint advertises NUT-12
-   *   support but omits DLEQ proofs on returned blinded signatures. This is a fail-fast consistency
-   *   check, not protection against a malicious mint already consuming inputs or payments.
+   *   a point in hex and hashes as its raw 33 bytes under its own tag. The keyset id selects which.
+   *   Use it to plug a WASM or native implementation: a restore scan hashes every counter it
+   *   visits. Same support terms as `outputDataCreator`.
+   * @param options.requireSigDleq Fail mint/swap/melt responses that omit DLEQ proofs on returned
+   *   blinded signatures: on a v3 keyset always, and before v3 when the mint advertises NUT-12.
+   *   Without it such a signature is kept unverified, with a warning on v3. This is a fail-fast
+   *   consistency check, not protection against a malicious mint already consuming inputs or
+   *   payments.
    * @param options.strictCachedKeysets Never fetch keyset data inside operations; only the snapshot
    *   you load is used. Insufficient state throws the same typed errors as non-strict mode's
    *   terminal cases. Default false.
@@ -816,9 +818,9 @@ class Wallet {
    * pre-v3 outputs in a v3 mint request; several v3 keysets are fine.
    */
   private mintsOntoV3(outputs: SerializedBlindedMessage[]): boolean {
-    const v3 = outputs.some((o) => isBlsKeyset(o.id));
+    const v3 = outputs.some((o) => isNutrootKeyset(o.id));
     this.failIf(
-      v3 && !outputs.every((o) => isBlsKeyset(o.id)),
+      v3 && !outputs.every((o) => isNutrootKeyset(o.id)),
       'A mint request with a v3 output cannot have pre-v3 outputs (NUT-04)',
     );
     return v3;
@@ -1672,7 +1674,7 @@ class Wallet {
 
     // NUT-12: wallets MUST verify any DLEQ on a received proof (the spec default).
     // `requireDleq: true` opts into the stricter "DLEQ must also be present" policy.
-    // For v3 (BLS) proofs the single multi-pairing replaces per-proof DLEQ verification.
+    // For v4 (BLS) proofs the single multi-pairing replaces per-proof DLEQ verification.
     const verified = await verifyReceivedProofs(proofs, (id) => this._keyChain.getKeyset(id), {
       requireDleq,
       signal: config?.signal,
@@ -1745,7 +1747,7 @@ class Wallet {
     const { requireDleq = false, includeFees = false, exactMatch = true } = config || {};
     let skipped: Proof[] = [];
     if (requireDleq) {
-      // v3 (BLS, `02…`) proofs satisfy `requireDleq` via the pairing check rather than a DLEQ,
+      // v4 (BLS, `03…`) proofs satisfy `requireDleq` via the pairing check rather than a DLEQ,
       // the same split `verifyReceivedProofs` makes on receive.
       const all = normalizedProofs;
       normalizedProofs = all.filter((p) => isBlsKeyset(p.id) || hasCompleteDleq(p));
@@ -1853,12 +1855,12 @@ class Wallet {
         requireDleq: false, // safety
       });
       // Plain throws: the catch below falls back to a swap, so none of these is an error.
-      const legacy = send.filter((p) => !isBlsKeyset(p.id));
+      const legacy = send.filter((p) => !isNutrootKeyset(p.id));
       if (this.spendOptions(legacy).some((o) => !o.canSpendKeyPath)) {
         throw new CTSError('A locked legacy proof requires a swap');
       }
       // Only bearer material can be forwarded to a new holder without a v3 swap.
-      const v3 = send.filter((p) => isBlsKeyset(p.id));
+      const v3 = send.filter((p) => isNutrootKeyset(p.id));
       const bearerKeys = collectSpendInfoKeys(v3, undefined, this._logger);
       for (const proof of v3) {
         if (!bearerKeys.has(proof.secret)) {
@@ -2080,7 +2082,7 @@ class Wallet {
     // Construct proofs. Each signature names the keyset it was made under, which custom outputs
     // may have chosen per output; unblinding must use that one.
     await this._ensureKeysetsForSignatures(signatures);
-    // Unblinding pairing-verifies each v3 signature, so it yields. No signal: the mint has
+    // Unblinding verifies each signature (DLEQ, or pairing on v4), so it yields. No signal: the mint has
     // signed, and stopping now would strand the proofs.
     const swapProofs = await mapInChunks(swapTransaction.outputData, (d, i) =>
       d.toProof(signatures[i], this.keysetForSignature(signatures[i].id)),
@@ -2145,7 +2147,7 @@ class Wallet {
     // A signed script path input keeps its witness: planning it again would re-sign, and call any
     // co-signer a second time.
     const scriptPath = (options?.scriptPath ?? []).filter(
-      (plan) => !inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id))?.witness,
+      (plan) => !inputs.find((p) => p.secret === plan.secret && isNutrootKeyset(p.id))?.witness,
     );
     const { payload } = this.createSwapTransaction(inputs, keepOutputs, sendOutputs);
     const privkeys = privkey === undefined ? [] : [privkey].flat();
@@ -2334,15 +2336,15 @@ class Wallet {
       const privkeys = this.receiverKeysFor(nutrootOption, options?.privkey);
       // NUT-18: each proof follows the option for its keyset, so nut10 is read for a pre-v3 proof.
       const nut10Lock =
-        pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) ? pr.toP2PKOptions() : undefined;
+        pr.nut10 && proofs.some((p) => !isNutrootKeyset(p.id)) ? pr.toP2PKOptions() : undefined;
       this.failIf(
-        !!pr.nut10 && proofs.some((p) => !isBlsKeyset(p.id)) && !nut10Lock,
+        !!pr.nut10 && proofs.some((p) => !isNutrootKeyset(p.id)) && !nut10Lock,
         `cannot check the request's nut10 lock kind '${pr.nut10?.kind}'`,
       );
       const cache = keyTrialCache();
       for (const p of proofs) {
         // The keyset alone picks the family: a v3 keyset spends only point secrets.
-        if (isBlsKeyset(p.id)) {
+        if (isNutrootKeyset(p.id)) {
           this.failIf(!isNutrootSecret(p.secret), 'v3 proof: the secret is not a nutroot secret');
           this.failIfNullish(nutrootOption, 'v3 proof: the request carries no nutroot option');
           verifyNutrootRequestTree(nutrootOption, p.spend_info, privkeys, cache);
@@ -2405,7 +2407,7 @@ class Wallet {
    */
   private lockMintRefusals(lock: CashuLockOptions, keysetId: string): string[] {
     const info = this.getMintInfo();
-    if (!isBlsKeyset(keysetId)) {
+    if (!isNutrootKeyset(keysetId)) {
       const refusals: string[] = [];
       if (!info.isSupported(11).supported) {
         refusals.push('Mint does not support NUT-11: the lock would be spendable by anyone');
@@ -2441,7 +2443,7 @@ class Wallet {
     const { id } = this.getOutputKeyset(keysetId);
     const [refusal] = this.lockMintRefusals(options, id);
     if (refusal) throw new CTSError(refusal);
-    const issue = lockEncodeIssue(options, isBlsKeyset(id) ? 'nutroot' : 'p2pk');
+    const issue = lockEncodeIssue(options, isNutrootKeyset(id) ? 'nutroot' : 'p2pk');
     if (issue) throw issue;
   }
 
@@ -2743,7 +2745,7 @@ class Wallet {
     const cost = (o: LeafSpendOption) =>
       o.leaf.type === 'hashlock' ? 2 : justOpened(o.leaf) ? 1 : 0;
     const blsProofs = normalizeProofAmounts(
-      proofs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret)),
+      proofs.filter((p) => isNutrootKeyset(p.id) && isNutrootSecret(p.secret)),
     );
     const spends = proofSpendOptions(blsProofs, opts, this._nutrootState());
     for (const [i, proof] of blsProofs.entries()) {
@@ -2771,7 +2773,7 @@ class Wallet {
   private _normalizeWitness(proof: Proof): string | undefined {
     if (!proof.witness) return undefined;
     // Nutroot (v3) point secrets carry transaction witnesses (key or script path): keep them.
-    if (isBlsKeyset(proof.id) && isNutrootSecret(proof.secret)) {
+    if (isNutrootKeyset(proof.id) && isNutrootSecret(proof.secret)) {
       return typeof proof.witness !== 'string' ? JSON.stringify(proof.witness) : proof.witness;
     }
     const witness =
@@ -3054,6 +3056,7 @@ class Wallet {
     }
     const response = { outputs, signatures };
     await this._ensureKeysetsForSignatures(response.signatures);
+    response.signatures.forEach((s, i) => !s.amount.isZero() && this.checkV3SignatureDleq(s, i));
     // counters here are contiguous from `start`, so the index maps straight onto one
     const { proofs, lastIndex } = await proofsFromRestoreResponse(
       outputData,
@@ -3195,6 +3198,7 @@ class Wallet {
 
     const response = await this.mint.restore({ outputs: outputsForWire(outputs) }, { signal });
     await this._ensureKeysetsForSignatures(response.signatures);
+    response.signatures.forEach((s, i) => !s.amount.isZero() && this.checkV3SignatureDleq(s, i));
     // outputCounters is ascending, so the last signed index carries the highest live counter
     const { proofs, lastIndex } = await proofsFromRestoreResponse(
       outputs,
@@ -3699,13 +3703,33 @@ class Wallet {
         !blank && !signatures[i].amount.equals(outputData[i].blindedMessage.amount),
         `Mint returned signature with wrong amount at index ${i}: expected ${outputData[i].blindedMessage.amount.toString()}, got ${signatures[i].amount.toString()}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
       );
-      // v3 (BLS) signatures intentionally omit DLEQ — pairing verification replaces it.
-      const isV3 = isBlsKeyset(signatures[i].id);
+      // v4 (BLS) signatures intentionally omit DLEQ: pairing verification replaces it.
+      if (isBlsKeyset(signatures[i].id) || signatures[i].dleq) continue;
+      this.checkV3SignatureDleq(signatures[i], i);
       this.failIf(
-        requiresDleq && !isV3 && !signatures[i].dleq,
+        requiresDleq,
         `Mint supports NUT-12, but returned a signature without DLEQ proof at index ${i}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
       );
     }
+  }
+
+  /**
+   * NUT-00: a v3 signature always carries a DLEQ, whatever the mint advertises.
+   *
+   * @remarks
+   * One without is kept unverified with a warning, as its inputs are already spent, unless the
+   * wallet was built with `requireSigDleq`.
+   */
+  private checkV3SignatureDleq(signature: SerializedBlindedSignature, index: number): void {
+    if (signature.dleq || isBlsKeyset(signature.id) || !isNutrootKeyset(signature.id)) return;
+    this.failIf(
+      this._requireSigDleq,
+      `Mint returned a v3 signature without DLEQ proof at index ${index}. Inputs may already be spent; if the wallet is seeded, try restoring (NUT-09) to recover.`,
+    );
+    this._logger.warn('Mint returned a v3 signature without a DLEQ proof: kept unverified', {
+      index,
+      keysetId: signature.id,
+    });
   }
 
   private validateMintQuoteAvailableAmount(
@@ -5131,7 +5155,7 @@ class Wallet {
     // Attach nutroot transaction witnesses (v3 keysets). The digest binds the melt output's
     // amount (quote amount plus the selected fee reserve) and any selected fee index, so a slim
     // quote object cannot sign v3 inputs: fail fast rather than send them unsigned.
-    if (inputs.some((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret))) {
+    if (inputs.some((p) => isNutrootKeyset(p.id) && isNutrootSecret(p.secret))) {
       const quoteAmount =
         'amount' in meltPreview.quote ? (meltPreview.quote.amount as AmountLike) : undefined;
       this.failIfNullish(
@@ -5294,7 +5318,7 @@ class Wallet {
    * Get an array of the states of proofs from the mint (as an array of CheckStateEnum's)
    *
    * @param proofs Each proof must carry `id` and `secret`. The keyset id selects the hash-to-curve
-   *   variant: v0/v1/v2 use secp256k1; v3 (`02…`) uses BLS12-381 G1.
+   *   rule: the secret string before v3, the secret's raw 33 bytes under its own tag on v3.
    * @param opts.budgetMs Milliseconds of hashing between yields to the event loop. Default 50;
    *   lower it when running several checks at once so together they stay within a frame budget.
    * @returns NUT-07 state for each proof, in same order.
@@ -5348,7 +5372,7 @@ class Wallet {
   }
 
   /**
-   * Checks that the mint signed each proof (DLEQ, or pairing on v3), loading keys as needed.
+   * Checks that the mint signed each proof (by its DLEQ), loading keys as needed.
    *
    * @remarks
    * `verifyMintSignatures` with this wallet's keysets: chunked, yielding, never throwing per proof.

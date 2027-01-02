@@ -876,7 +876,7 @@ describe('multi mint', async () => {
 });
 
 describe('unsupported keyset diagnostics', () => {
-  const future = { ...dummyKeysetResp.keysets[0], id: '03' + '11'.repeat(32) };
+  const future = { ...dummyKeysetResp.keysets[0], id: '04' + '11'.repeat(32) };
 
   test('an unbound wallet preserves the upgrade diagnosis and remains available for restore', async () => {
     const wallet = new Wallet(mint);
@@ -892,7 +892,7 @@ describe('unsupported keyset diagnostics', () => {
       mintInfoResp,
       KeyChain.mintToCacheDTO(mintUrl, [...dummyKeysetResp.keysets, future], dummyKeysResp.keysets),
     );
-    expect(wallet.keyChain.getKeyset(future.id).version).toBe(3);
+    expect(wallet.keyChain.getKeyset(future.id).version).toBe(4);
     expect(() => wallet.getKeyset(future.id)).toThrow(/Upgrade/);
   });
 });

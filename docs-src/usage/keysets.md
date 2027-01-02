@@ -24,18 +24,18 @@ A keyset id is derived from the public keys, so it identifies the keys, not the 
 
 ## Which keyset, which curve
 
-`wallet.keysetId` is the keyset the wallet builds outputs on, and `wallet.keyChain.getKeysets()` lists everything the mint offers for the wallet's unit, each with `unit`, `isActive`, `fee` and `version`, the id's first byte. That byte selects the curve: `02` is BLS12-381 and takes nutroot locks, `00` and `01` are secp256k1; `isBlsKeyset(id)` answers the same question from a bare id.
+`wallet.keysetId` is the keyset the wallet builds outputs on, and `wallet.keyChain.getKeysets()` lists everything the mint offers for the wallet's unit, each with `unit`, `isActive`, `fee` and `version`, the id's first byte. That byte selects the rules: `02` takes nutroot secrets and locks, `00` and `01` the NUT-10 ones. `isNutrootKeyset(id)` answers the same question from a bare id.
 
 ```ts
-import { isBlsKeyset } from '@cashu/cashu-ts';
+import { isNutrootKeyset } from '@cashu/cashu-ts';
 
 for (const k of wallet.keyChain.getKeysets()) {
-  console.log(k.id, k.unit, k.isActive, k.fee, isBlsKeyset(k.id) ? 'bls' : 'secp');
+  console.log(k.id, k.unit, k.isActive, k.fee, isNutrootKeyset(k.id) ? 'nutroot' : 'p2pk');
 }
 console.log('bound to', wallet.keysetId);
 ```
 
-BLS keysets carry no DLEQ: NUT-12 is defined for secp256k1, so a `02` proof arrives with `dleq` absent even from a mint that advertises NUT-12. The pairing check on the signature gives the same guarantee, and `requireDleq` (on receive and the offline send modes) accepts `02` proofs on that basis rather than reporting them unverifiable.
+A mint signing on a `02` keyset always sends a DLEQ, whether or not it advertises NUT-12, and cashu-ts verifies it when unblinding. A signature that arrives without one is kept unverified and logged as a warning, because the inputs are already spent by then. Set `requireSigDleq` to fail on it.
 
 An auto-bound wallet picks the cheapest active keyset for its unit, newest version first, and outputs, change included, are built on it. A wallet holding proofs on an older keyset therefore moves that value onto the bound one on its first send. That is intended.
 

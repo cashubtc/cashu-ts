@@ -5,9 +5,10 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils.js';
 import {
   asBlsG1Point,
   assertNutrootSecret,
+  assertSpendableVersion,
   asSecpPoint,
-  blindMessage,
   blindMessageBls,
+  blindPoint,
   buildP2PKTags,
   constructUnblindedSignatureBls,
   createSecretAndBlindingFactorDeriver,
@@ -17,13 +18,15 @@ import {
   deriveSecretAndBlindingFactor,
   getPubKeyFromPrivKey,
   isBlsKeyset,
+  isNutrootKeyset,
   normalizeP2PKOptions,
   normalizeSecpPubkey,
-  pointFromHex,
   pointFromHexAuto,
   pointFromHexG1,
   pointFromHexG2,
   pointToHex,
+  secpHashToCurveForKeyset,
+  secpPointForKeyset,
   verifyDLEQProof,
   verifyUnblindedSignatureBls,
   type CurvePoint,
@@ -174,6 +177,7 @@ export class OutputData implements OutputDataLike {
     if (sig.id !== keyset.id) {
       throw new CTSError(`Mint signature keyset id ${sig.id} does not match keys for ${keyset.id}`);
     }
+    assertSpendableVersion(sig.id);
 
     // Blanks (amount=0, e.g. NUT-08 fee change, NUT-09 restore) declare neither amount nor
     // keyset up front; the mint's choice is authoritative for both, including one rotated in
@@ -186,14 +190,21 @@ export class OutputData implements OutputDataLike {
         `Mint signature keyset id ${sig.id} does not match output ${this.blindedMessage.id}`,
       );
     }
+    // A blank may come back on another keyset, but not one that hashes the secret differently:
+    // the proof would carry a signature its own keyset's rules cannot verify.
+    if (isNutrootKeyset(sig.id) !== isNutrootKeyset(this.blindedMessage.id)) {
+      throw new CTSError(
+        `Mint signature keyset id ${sig.id} takes a different secret form than output ${this.blindedMessage.id}`,
+      );
+    }
     if (!requested.isZero() && !sig.amount.equals(requested)) {
       throw new CTSError(
         `Mint signature amount ${sig.amount.toString()} does not match requested amount ${requested.toString()}. ${RECOVERY_HINT}`,
       );
     }
 
-    // v3 (BLS12-381) path: multiplicative unblinding, then pairing equality
-    // `e(C, G2_gen) == e(Y, K2)` to confirm the mint actually signed this output. v3 carries no
+    // v4 (BLS12-381) path: multiplicative unblinding, then pairing equality
+    // `e(C, G2_gen) == e(Y, K2)` to confirm the mint actually signed this output. v4 carries no
     // DLEQ — the pairing is the only check that the returned `C_` is a real signature, so it
     // MUST run here. Without it, a malicious mint can return garbage `C_`, the wallet stores an
     // invalid `C`, marks inputs spent, and the user loses funds. Mirrors the secp DLEQ check below.
@@ -236,8 +247,8 @@ export class OutputData implements OutputDataLike {
       if (!AHex) {
         throw new CTSError(`Amount ${sig.amount.toString()} not in keyset`);
       }
-      A = pointFromHex(AHex);
-      C_ = pointFromHex(sig.C_);
+      A = secpPointForKeyset(AHex, sig.id);
+      C_ = secpPointForKeyset(sig.C_, sig.id);
       // NUT-12: the mint issues `{e, s}`, the wallet completes it with the `r` it blinded with.
       if (sig.dleq) {
         dleq = {
@@ -252,13 +263,21 @@ export class OutputData implements OutputDataLike {
       });
     }
 
-    // NUT-12: Verify DLEQ proof if present. Only secp keysets carry DLEQ.
+    // Verify the DLEQ proof if present. A signature without one is kept unverified: the inputs
+    // are already spent, so refusing it could only lose a good proof.
     if (dleq) {
-      const bAuto = pointFromHexAuto(this.blindedMessage.B_);
-      if (bAuto.kind === 'secp') {
-        if (!verifyDLEQProof(dleq, bAuto.pt, C_, A)) {
-          throw new CTSError('DLEQ verification failed on mint response');
-        }
+      // A malformed scalar or point throws inside the curve library: that is a failed proof too.
+      let holds: boolean;
+      try {
+        const bAuto = pointFromHexAuto(this.blindedMessage.B_);
+        // A v3 output that is not a secp256k1 point has no DLEQ to check, so nothing vouches for it.
+        holds =
+          bAuto.kind === 'secp' ? verifyDLEQProof(dleq, bAuto.pt, C_, A) : !isNutrootKeyset(sig.id);
+      } catch (e) {
+        throw new CTSError('DLEQ verification failed on mint response', { cause: e });
+      }
+      if (!holds) {
+        throw new CTSError('DLEQ verification failed on mint response');
       }
     }
 
@@ -299,7 +318,7 @@ export class OutputData implements OutputDataLike {
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputData[] {
-    return isBlsKeyset(keyset.id)
+    return isNutrootKeyset(keyset.id)
       ? OutputData.createNutrootData(lockToNutrootOptions(lock), amount, keyset, customSplit)
       : OutputData.createP2PKData(lockToP2PKOptions(lock), amount, keyset, customSplit);
   }
@@ -409,7 +428,7 @@ export class OutputData implements OutputDataLike {
   }
 
   static createSingleRandomData(amount: AmountLike, keysetId: string): OutputData {
-    if (isBlsKeyset(keysetId)) {
+    if (isNutrootKeyset(keysetId)) {
       // nutroot secrets are points, so a random secret is a random keypair: the key
       // rides as spend info because it signs the spend witness later.
       const amountValue = Amount.from(amount);
@@ -449,7 +468,7 @@ export class OutputData implements OutputDataLike {
     keysetId: string,
     spendInfo?: SpendInfo,
   ): OutputData {
-    if (!isBlsKeyset(keysetId)) {
+    if (!isNutrootKeyset(keysetId)) {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
     assertNutrootSecret(secretHex);
@@ -484,7 +503,7 @@ export class OutputData implements OutputDataLike {
     keyset: HasKeysetKeys,
     customSplit?: AmountLike[],
   ): OutputData[] {
-    if (!isBlsKeyset(keyset.id)) {
+    if (!isNutrootKeyset(keyset.id)) {
       throw new CTSError('Nutroot outputs require a v3 keyset');
     }
     return splitAmount(amount, keyset.keys, customSplit).map((a) => {
@@ -647,7 +666,7 @@ function createSingleDeterministicDataFromBytes(
 }
 
 /**
- * Curve dispatch for output blinding: v3 (`02…`) keysets use multiplicative BLS12-381 G1;
+ * Curve dispatch for output blinding: v4 (`03…`) keysets use multiplicative BLS12-381 G1;
  * everything else uses secp256k1 additive blinding.
  */
 function blindMessageForKeyset(
@@ -655,11 +674,12 @@ function blindMessageForKeyset(
   keysetId: string,
   r?: bigint,
 ): { r: bigint; B_: CurvePoint } {
+  assertSpendableVersion(keysetId);
+  if (isNutrootKeyset(keysetId)) assertNutrootSecret(secret);
   if (isBlsKeyset(keysetId)) {
-    assertNutrootSecret(secret);
     const out = blindMessageBls(secret, r);
     return { r: out.r, B_: asBlsG1Point(out.B_) };
   }
-  const out = blindMessage(secret, r);
+  const out = blindPoint(secpHashToCurveForKeyset(secret, keysetId), r);
   return { r: out.r, B_: asSecpPoint(out.B_) };
 }

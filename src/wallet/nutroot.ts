@@ -1,4 +1,9 @@
-import { assertNutrootSecret, isBlsKeyset, isNutrootSecret, schnorrSignDigest } from '../crypto';
+import {
+  assertNutrootSecret,
+  isNutrootKeyset,
+  isNutrootSecret,
+  schnorrSignDigest,
+} from '../crypto';
 import {
   createRandomSecretKey,
   getPubKeyFromPrivKey,
@@ -87,7 +92,7 @@ export type ScriptPathSpend = {
  */
 export function dropTransactionWitnesses(proofs: Proof[]): Proof[] {
   return proofs.map((proof) => {
-    if (!isBlsKeyset(proof.id) || !isNutrootSecret(proof.secret)) return proof;
+    if (!isNutrootKeyset(proof.id) || !isNutrootSecret(proof.secret)) return proof;
     const { witness, ...withoutWitness } = proof;
     void witness;
     return withoutWitness;
@@ -112,7 +117,7 @@ export async function attachTransactionWitnesses(
   state: NutrootWalletState,
   signal?: AbortSignal,
 ): Promise<void> {
-  const v3Inputs = payload.inputs.filter((p) => isBlsKeyset(p.id) && isNutrootSecret(p.secret));
+  const v3Inputs = payload.inputs.filter((p) => isNutrootKeyset(p.id) && isNutrootSecret(p.secret));
   if (v3Inputs.length === 0) return;
   // Each input has its own input digest over the shared transcript (NUT-00), which names
   // inputs by Y, so hash each nutroot secret once here.
@@ -130,7 +135,9 @@ export async function attachTransactionWitnesses(
   const { transactionMessage, proofs: inputContexts } = inputsForPayload({
     inputs: payload.inputs.map((p) => {
       const Y = Ys.get(p.secret);
-      return Y !== undefined && isBlsKeyset(p.id) ? { amount: p.amount, id: p.id, C: p.C, Y } : p;
+      return Y !== undefined && isNutrootKeyset(p.id)
+        ? { amount: p.amount, id: p.id, C: p.C, Y }
+        : p;
     }),
     outputs: payload.outputs ?? [],
     ...(meltQuote && { meltQuote }),
@@ -139,7 +146,7 @@ export async function attachTransactionWitnesses(
   // path even where both are available. Everything but the signature was settled before the
   // request was built; only the digest was missing, and now it is not.
   for (const [secret, spend] of scriptSpends ?? []) {
-    const input = payload.inputs.find((p) => p.secret === secret && isBlsKeyset(p.id));
+    const input = payload.inputs.find((p) => p.secret === secret && isNutrootKeyset(p.id));
     if (!input) {
       fail('Script path plan names a secret not in this transaction', state.logger);
     }
@@ -218,7 +225,7 @@ function spendOptionsOf(
   state: NutrootWalletState,
   preimage?: string,
 ): ProofSpendOptions {
-  if (!isBlsKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache, preimage);
+  if (!isNutrootKeyset(proof.id)) return legacySpendOptions(proof, privkeys, now, cache, preimage);
   assertNutrootSecret(proof.secret);
 
   // Key path: the spend-info key, bearer or receiver-keyed. Nothing scans the seed: every v3
@@ -409,7 +416,7 @@ export function planHashlockLeaves(
 ): ScriptPathPlan[] {
   const now = Math.floor(Date.now() / 1000);
   return inputs.flatMap((proof) => {
-    if (!isBlsKeyset(proof.id) || proof.witness || skip.has(proof.secret)) return [];
+    if (!isNutrootKeyset(proof.id) || proof.witness || skip.has(proof.secret)) return [];
     if (!proof.spend_info?.tree?.length) return [];
     const { script } = spendOptionsOf(proof, privkeys, now, cache, state, preimage);
     const open = script.find((o) => o.satisfiable && o.leaf.type === 'hashlock');
@@ -439,7 +446,7 @@ export function prepareScriptPathSpends(
   for (const plan of plans) {
     // Same-text legacy and nutroot secrets are different proofs (NUT-10): only a v3 input can carry
     // the plan's tree.
-    const proof = inputs.find((p) => p.secret === plan.secret && isBlsKeyset(p.id));
+    const proof = inputs.find((p) => p.secret === plan.secret && isNutrootKeyset(p.id));
     if (!proof) {
       throw new CTSError(`Script path plan names a secret not in this transaction`);
     }

@@ -168,7 +168,7 @@ describe('checkProofsStates batching', () => {
     // states come back in input order regardless of batch completion order
     const enc = new TextEncoder();
     many.forEach((p, i) => {
-      expect(states[i].Y).toBe(hashToCurve(enc.encode(p.secret)).toHex(true));
+      expect(states[i].Y).toBe(hashToCurve(enc.encode(p.secret), p.id).toHex(true));
     });
   });
 
@@ -325,7 +325,7 @@ describe('unsupported proof state versions', () => {
       const hash = vi.fn(() => '02' + 'ab'.repeat(32));
       const wallet = new Wallet(mint, custom ? { hashToCurve: hash } : undefined);
       await expect(
-        wallet.checkProofsStates([{ id: '03' + '11'.repeat(32), secret: 'test' }]),
+        wallet.checkProofsStates([{ id: '04' + '11'.repeat(32), secret: 'test' }]),
       ).rejects.toThrow(/Upgrade/);
       expect(check).not.toHaveBeenCalled();
       expect(hash).not.toHaveBeenCalled();
@@ -333,12 +333,17 @@ describe('unsupported proof state versions', () => {
   );
 
   test('the shared hash function refuses future ids and keeps supported curve dispatch', () => {
-    expect(() => hashToCurveHexForKeyset('test', '03' + '11'.repeat(32))).toThrow(/Upgrade/);
-    for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
-      expect(hashToCurveHexForKeyset('test', id)).toBe(
-        hashToCurve(new TextEncoder().encode('test')).toHex(true),
-      );
+    // v4 (BLS) is held back, so 03 is refused like any later version.
+    for (const version of ['03', '04']) {
+      expect(() => hashToCurveHexForKeyset('test', version + '11'.repeat(32))).toThrow(/Upgrade/);
     }
-    expect(hashToCurveHexForKeyset('test', '02' + '11'.repeat(32))).toHaveLength(96);
+    const legacyY = hashToCurve(new TextEncoder().encode('test'), '00bd033559de27d0').toHex(true);
+    for (const id of ['I2yN+iRYfkzT', '00bd033559de27d0', '01' + '11'.repeat(32)]) {
+      expect(hashToCurveHexForKeyset('test', id)).toBe(legacyY);
+    }
+    // A v3 keyset hashes under its own tag, so the same secret gives another Y.
+    const v3Y = hashToCurveHexForKeyset('test', '02' + '11'.repeat(32));
+    expect(v3Y).toMatch(/^0[23][0-9a-f]{64}$/);
+    expect(v3Y).not.toBe(legacyY);
   });
 });

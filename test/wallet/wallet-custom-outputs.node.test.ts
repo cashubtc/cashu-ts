@@ -41,7 +41,7 @@ function keysFor(pair: KeysetPair, keysetUnit = unit) {
 function signatureFor(pair: KeysetPair, secret: string, amount: Amount): string {
   const key = pair.privKeys[amount.toString()];
   return createBlindSignature(
-    hashToCurve(new TextEncoder().encode(secret)),
+    hashToCurve(new TextEncoder().encode(secret), pair.keysetId),
     key,
     pair.keysetId,
   ).C_.toHex(true);

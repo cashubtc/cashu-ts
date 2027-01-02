@@ -42,7 +42,7 @@ import {
   deriveP2BKSecretKeys,
   getEncodedToken,
   hexToNumber,
-  isBlsKeyset,
+  isNutrootKeyset,
   numberToHexPadded64,
   sumProofs,
   type HasKeysetKeys,
@@ -70,7 +70,7 @@ vi.setConfig({
 // hands the wallet the v3 keyset by default (getCheapestKeyset prefers the highest
 // version), so wallets here bind to the pre-v3 keyset explicitly.
 const legacyKeysetId = await new Mint(mintUrl).getKeySets().then(({ keysets }) => {
-  const preV3 = keysets.filter((k) => k.unit === unit && k.active && !isBlsKeyset(k.id));
+  const preV3 = keysets.filter((k) => k.unit === unit && k.active && !isNutrootKeyset(k.id));
   return preV3[preV3.length - 1]?.id;
 });
 
@@ -84,7 +84,7 @@ const testPreV3 = legacyKeysetId ? test : test.skip;
 function expectSpentWitnesses(states: ProofState[], proofs: Proof[]) {
   states.forEach((state, i) => {
     expect(state.state).toBe(CheckStateEnum.SPENT);
-    if (isBlsKeyset(proofs[i].id)) {
+    if (isNutrootKeyset(proofs[i].id)) {
       expect(state.witness).toBeTruthy();
       expect(state.input_digest).toMatch(/^[0-9a-f]{64}$/);
     } else {
@@ -95,13 +95,6 @@ function expectSpentWitnesses(states: ProofState[], proofs: Proof[]) {
 
 function newWallet(options: Record<string, unknown> = {}): Wallet {
   return new Wallet(mintUrl, { unit, keysetId: legacyKeysetId, ...options });
-}
-
-// True if the wallet's keyset is BLS12-381 (v3+). The DLEQ tests below only apply
-// to secp256k1 keysets (v0/v1/v2) — BLS keysets replace DLEQ with pairing verification and
-// emit no DLEQ proof on signatures.
-function isV3Mint(wallet: Wallet): boolean {
-  return isBlsKeyset(legacyKeysetId ?? wallet.keyChain.getCheapestKeyset().id);
 }
 
 // Helper to wait until mint quote is paid
@@ -180,12 +173,12 @@ async function lockedMintQuote(
 describe('mint api', () => {
   testPreV3('suite binds to a pre-v3 keyset when the mint serves one', async () => {
     const { keysets } = await new Mint(mintUrl).getKeySets();
-    const servesV3 = keysets.some((k) => k.unit === unit && k.active && isBlsKeyset(k.id));
+    const servesV3 = keysets.some((k) => k.unit === unit && k.active && isNutrootKeyset(k.id));
     if (!servesV3) return; // mint has no v3 keyset: nothing to bind away from
     expect(legacyKeysetId).toBeDefined();
     const wallet = newWallet();
     await wallet.loadMint();
-    expect(isBlsKeyset(wallet.keysetId)).toBe(false);
+    expect(isNutrootKeyset(wallet.keysetId)).toBe(false);
   });
   test('get keys', async () => {
     const mint = new Mint(mintUrl);
@@ -822,7 +815,6 @@ describe('dleq', () => {
     if (NUT12 == undefined || !NUT12.supported) {
       return; //skip
     }
-    if (isV3Mint(wallet)) return; // v3 proofs use pairing verification, no DLEQ
     const mintRequest = await lockedMintQuote(wallet, 3000);
     await untilMintQuotePaid(wallet, mintRequest);
     const proofs = await wallet.mintProofsBolt11(3000, mintRequest.quote, {
@@ -842,7 +834,6 @@ describe('dleq', () => {
     if (NUT12 == undefined || !NUT12.supported) {
       return; //skip
     }
-    if (isV3Mint(wallet)) return; // v3 proofs use pairing verification, no DLEQ
     const mintRequest = await lockedMintQuote(wallet, 8);
     await untilMintQuotePaid(wallet, mintRequest);
     const proofs = await wallet.mintProofsBolt11(8, mintRequest.quote, {
@@ -869,7 +860,6 @@ describe('dleq', () => {
     if (NUT12 == undefined || !NUT12.supported) {
       return; //skip
     }
-    if (isV3Mint(wallet)) return; // v3 proofs use pairing verification, no DLEQ
     const mintRequest = await lockedMintQuote(wallet, 8);
     await untilMintQuotePaid(wallet, mintRequest);
     const proofs = await wallet.mintProofsBolt11(8, mintRequest.quote, {
@@ -888,7 +878,6 @@ describe('dleq', () => {
     if (NUT12 == undefined || !NUT12.supported) {
       return; //skip
     }
-    if (isV3Mint(wallet)) return; // v3 proofs use pairing verification, no DLEQ
     const mintRequest = await lockedMintQuote(wallet, 8);
     await untilMintQuotePaid(wallet, mintRequest);
     let proofs = await wallet.mintProofsBolt11(8, mintRequest.quote, {
@@ -912,7 +901,6 @@ describe('dleq', () => {
     if (NUT12 == undefined || !NUT12.supported) {
       return; //skip
     }
-    if (isV3Mint(wallet)) return; // v3 proofs use pairing verification, no DLEQ
     const mintRequest = await lockedMintQuote(wallet, 8);
     await untilMintQuotePaid(wallet, mintRequest);
     const proofs = await wallet.mintProofsBolt11(8, mintRequest.quote, {
